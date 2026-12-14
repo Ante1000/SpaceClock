@@ -79,7 +79,7 @@ static const char *NTP_SERVER_2 = "pl.pool.ntp.org";
 // ...time server if your location is Australia / Oceania:
 //static const char *NTP_SERVER_1 = "au.pool.ntp.org";
 //static const char *NTP_SERVER_2 = "oceania.pool.ntp.org";
-#define NTP_DAILY_HOUR_UTC  7        // daily NTP sync + drift measurement at HH:15 UTC
+#define NTP_DAILY_HOUR_UTC  8        // daily NTP sync + drift measurement at HH:15 UTC
 
 // Data downloads (ionosonde, K/SFI) happen only in this window of the day, in LOCAL time
 // (TZ_LOCAL_STRING). TO is exclusive: 8..24 = 08:00-23:59 local.
