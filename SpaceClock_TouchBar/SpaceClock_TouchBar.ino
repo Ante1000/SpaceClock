@@ -266,6 +266,11 @@ static lv_obj_t *cardDiag, *lblDrift, *lblAdj;  // diagnostic mode (TFT1)
 static bool      diagMode  = false;
 static int       lastAdjMs = 0;                 // last correction passed to adjtime() [ms per 10 min]
 
+// Alternative LUF display: long press on TFT2 (page 1) while foE is available
+#define LUF_ALT_MS 3000
+static bool     lufAltActive  = false;
+static uint32_t lufAltUntilMs = 0;
+
 static int page = 0;                            // 0 = page 1 (navy), 1 = page 2 (green)
 
 // ----------------------------------------------------------------------------
@@ -362,36 +367,31 @@ static float solarZenithRad(float latDeg, float lonDeg, time_t t)
     return acosf(cz);
 }
 
-// Night-time LUF estimate for ~50 deg N (used when foE is missing and the sun is below the horizon).
-// Seasonal base + K index + SFI + very low foF2, limited to 1.5..6 MHz and never above the MUF.
-// month: 1..12 (already shifted by 6 for the southern hemisphere); k, sfi, fof2, mufd: NAN if unknown.
-static float estimateNightLuf(int month, float k, float sfi, float fof2, float mufd)
+// Night-time LUF base for ~50 deg N (used when foE is missing): seasonal base + K index + SFI + very
+// low foF2. Range of the result is 1.8 .. 4.9 MHz, so no extra clamping is needed.
+// month: 1..12 (already shifted by 6 for the southern hemisphere); k, sfi, fof2: NAN if unknown.
+static float nightLufBase(int month, float k, float sfi, float fof2)
 {
     float luf = 2.2f;                                         // spring / autumn
     if (month == 11 || month == 12 || month == 1 || month == 2) luf = 1.8f;   // winter: lowest atmospheric noise
     else if (month >= 5 && month <= 8) luf = 2.8f;           // summer: thunderstorm noise (QRN)
 
-    if (!isnan(k) && k > 2.0f)      luf += 0.25f * (k - 2.0f);   // geomagnetic disturbance
-    if (!isnan(sfi) && sfi > 120.0f) luf += 0.15f;               // high solar flux
+    if (!isnan(k) && k > 2.0f)       luf += 0.25f * (k - 2.0f);   // geomagnetic disturbance
+    if (!isnan(sfi) && sfi > 120.0f) luf += 0.15f;                // high solar flux
     if (!isnan(fof2) && fof2 > 0.0f && fof2 < 2.5f) luf += 0.20f; // very low night foF2
-
-    luf = fminf(fmaxf(luf, 1.5f), 6.0f);
-
-    if (!isnan(mufd) && mufd > 0.0f)        { if (luf > mufd) luf = mufd; }
-    else if (!isnan(fof2) && fof2 > 0.0f)   { const float approxMuf = fof2 * 2.8f; if (luf > approxMuf) luf = approxMuf; }
     return luf;
 }
 
-// LUF when foE is not available (shown as "*LUF").
-//  - Sun below the horizon at the ionosonde: estimateNightLuf() (SFI is optional there).
-//  - Sun above the horizon: the larger of the zenith-angle formula (needs SFI) and the night
-//    value, so there is no jump at sunrise/sunset; limited to the MUF.
-// The last known SFI/K are used even when older than INDICES_STALE_MS; with no SFI ever
-// downloaded the daytime result is NAN (shown as "--"). NAN also if no position / no RTC.
+// LUF when foE is not available (shown as "*LUF"), one formula for day and night:
+//   LUF = max( night base, 1.6 + 5.5 * cos(z)^0.375 * sqrt(1 + 0.004 * (SFI - 70)) ),  limited to the MUF
+// where z is the solar zenith angle at the ionosonde; cos(z) is taken as 0 with the sun below the
+// horizon, so at night the second term is 1.6 and the night base always wins.
+// The last known SFI/K are used even when older than INDICES_STALE_MS. Daytime without any SFI
+// gives NAN (shown as "--"); at night SFI is not required. NAN also if no position / no RTC.
 static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, int k, float fof2, float mufd, time_t now)
 {
     if (isnan(latDeg) || isnan(lonDeg) || !timeIsValid(now)) return NAN;
-    const float zRad = solarZenithRad(latDeg, lonDeg, now);
+    const float c = fmaxf(cosf(solarZenithRad(latDeg, lonDeg, now)), 0.0f);
 
     struct tm u;
     gmtime_r(&now, &u);
@@ -400,15 +400,17 @@ static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, int k, float fof
 
     const float sfiF = (sfi > 0) ? (float)sfi : NAN;
     const float kF   = (k >= 0) ? (float)k : NAN;
-    float luf = estimateNightLuf(month, kF, sfiF, fof2, mufd);
+    float luf = nightLufBase(month, kF, sfiF, fof2);
 
-    if (zRad < (float)M_PI / 2.0f) {                          // daytime
+    if (c > 0.0f) {                                           // sun above the horizon
         if (isnan(sfiF)) return NAN;
-        const float c = cosf(zRad);
-        float day = 1.6f + 5.5f * powf(c, 0.375f) * sqrtf(1.0f + 0.004f * (sfiF - 70.0f));
+        const float day = 1.6f + 5.5f * powf(c, 0.375f) * sqrtf(1.0f + 0.004f * (sfiF - 70.0f));
         if (day > luf) luf = day;
-        if (!isnan(mufd) && mufd > 0.0f && luf > mufd) luf = mufd;
     }
+
+    // never above the propagation ceiling
+    if (!isnan(mufd) && mufd > 0.0f)       { if (luf > mufd) luf = mufd; }
+    else if (!isnan(fof2) && fof2 > 0.0f)  { const float approxMuf = fof2 * 2.8f; if (luf > approxMuf) luf = approxMuf; }
     return luf;
 }
 
@@ -1305,13 +1307,16 @@ static void refreshSolar()
     const int  month  = currentMonth();
 
     const bool haveFoe = !isnan(d.foe) && d.foe > 0.0f;
-    const bool lufStar = ionoOk && !haveFoe;        // no foE: LUF from the solar zenith angle (changes with time)
+    // Long press on TFT2 (page 1) with foE available: show the foE-less LUF (with "*") for LUF_ALT_MS
+    if (lufAltActive && (int32_t)(lufAltUntilMs - nowMs) <= 0) lufAltActive = false;
+    const bool altActive = lufAltActive && ionoOk && haveFoe;
+    const bool lufStar = ionoOk && (!haveFoe || altActive);   // "*LUF": computed without foE (changes with time)
     const time_t nowT  = time(nullptr);
     const long   minuteKey = lufStar ? (long)(nowT / 60) : 0;
 
     static int  lastState  = -1;
     static long lastMinute = -1;
-    const int state = (ionoOk ? 2 : 0) + (idxOk ? 1 : 0) + 4 * month + (lufStar ? 64 : 0) + 1000 * sfiLimitNow(month);
+    const int state = (ionoOk ? 2 : 0) + (idxOk ? 1 : 0) + 4 * month + (lufStar ? 64 : 0) + 1000 * sfiLimitNow(month) + (altActive ? 100000 : 0);
     if (!fresh && state == lastState && minuteKey == lastMinute) return;
     lastState  = state;
     lastMinute = minuteKey;
@@ -1319,7 +1324,7 @@ static void refreshSolar()
     float luf = NAN, muf = NAN;
     if (ionoOk) {
         muf = d.mufd;
-        if (haveFoe) {
+        if (haveFoe && !altActive) {
             IonoReading r = { d.fof2, d.mufd, d.foe };
             luf = (float)estimate_luf(&r);          // the author's method (needs foE)
         } else {
@@ -1553,6 +1558,10 @@ static void handleTouch()
 
     if (down && !longHandled && (nowMs - pressMs) >= LONG_PRESS_MS) {
         longHandled = true;                         // after this the release is no longer a tap
+        if (page == 0 && (region == REG_TFT2_LEFT || region == REG_TFT2_RIGHT)) {
+            lufAltActive  = true;                   // page 1: show the foE-less LUF for 3 s (only has an effect if foE exists)
+            lufAltUntilMs = nowMs + LUF_ALT_MS;
+        }
         if (page == 1) {
             if (region == REG_TFT2_RIGHT) useSan = !useSan;        // SAN digits <-> normal digits
             if (region == REG_TFT2_LEFT)  useLocal = !useLocal;    // UTC <-> local time
