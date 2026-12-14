@@ -112,7 +112,7 @@ static const float qthLong = 19.95f;
 #define STORM_LETTER_SPACE   -1                 // slightly tighter letters, so a larger font fits
 #define STORM_COL_APPROACH    0xFFFFFF          // "APR. STORM" (level 1): white
 #define STORM_COL_STORM       0xFFD400          // level 2: yellow
-#define STORM_COL_SEVERE      0xFF3030          // level 3: red
+#define STORM_COL_SEVERE      0xFF6B6B          // level 3: light red (easier to read than pure red)
 
 // TEST ONLY: 1 = no storm requests, simulated answers are fed in instead, one step every STORM_TEST_STEP_MS:
 // N=1, N=2, N=3, N=3 + C=3, all 0, all 0 (storm mode ends). Works outside the download window too.
