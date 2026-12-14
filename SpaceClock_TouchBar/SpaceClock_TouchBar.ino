@@ -1180,7 +1180,9 @@ static void buildUi()
             lv_txt_get_size(&sz, one, FONT_VALUE, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
             if (sz.x > wMax) wMax = sz.x;
         }
-        lv_obj_set_width(lblSS, 2 * wMax);
+        lv_obj_set_style_text_letter_space(lblSS, 0, 0);
+        lv_label_set_long_mode(lblSS, LV_LABEL_LONG_CLIP);   // never wrap: a too narrow label would push the 2nd digit to a new line
+        lv_obj_set_width(lblSS, 2 * wMax + 6);              // + margin for letter spacing / kerning of the pair
         lv_obj_set_style_text_align(lblSS, LV_TEXT_ALIGN_LEFT, 0);
     }
     lv_obj_add_flag(timeRow, LV_OBJ_FLAG_HIDDEN);
