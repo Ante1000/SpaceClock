@@ -265,6 +265,7 @@ static lv_obj_t *lblTime, *lblTimeCap, *lblTimeCap2, *sanBox, *lblBand, *lblBand
 static lv_obj_t *timeRow, *lblHH, *lblC1, *lblMM, *lblC2, *lblSS;   // clock with wider spaces around the colons
 static lv_obj_t *lblUnit;                       // "MHz" / "*MHz"
 static lv_obj_t *cardDiag, *lblDrift, *lblAdj;  // diagnostic mode (TFT1)
+static lv_obj_t *lblTemp;                       // diagnostic mode (TFT2): internal chip temperature
 static bool      diagMode  = false;
 static int       backlightLevel = BACKLIGHT_LEVEL;   // changed in the diagnostic mode
 static int       lastAdjMs = 0;                 // last correction passed to adjtime() [ms per 10 min]
@@ -1126,6 +1127,7 @@ static void setDiag(bool on)
     diagMode = on;
     diagDriftTxt[0] = diagAdjTxt[0] = '\0';          // force a redraw of the values
     applyView();
+    applyClockMode(timeIsValid(time(nullptr)));      // clock <-> temperature on TFT2
 }
 
 static void buildUi()
@@ -1156,6 +1158,10 @@ static void buildUi()
     lv_label_set_text(lblTime, "--:--:--");         // shown until the RTC is set
     makeBoldCaption(lblTimeCap, &lblTimeCap2, FONT_CAPTION, COL_GREEN_CAPTION, "RTC UTC");
     lv_obj_t *timeBlock = lv_obj_get_parent(lblTime);
+
+    lblTemp = makeLabel(timeBlock, FONT_UNIT, COL_VALUE, "TEMP=--.-C");   // diagnostic mode instead of the clock
+    lv_obj_align(lblTemp, LV_ALIGN_BOTTOM_MID, 0, -4);
+    lv_obj_add_flag(lblTemp, LV_OBJ_FLAG_HIDDEN);
 
     // normal digits: HH : MM : SS as separate labels in a row, so the gaps around the colons can be wider
     timeRow = lv_obj_create(timeBlock);
@@ -1370,6 +1376,16 @@ static void updateDiag()
     snprintf(b, sizeof(b), "%d", lastAdjMs);
     if (strcmp(a, diagDriftTxt) != 0) { strcpy(diagDriftTxt, a); lv_label_set_text(lblDrift, a); }
     if (strcmp(b, diagAdjTxt)   != 0) { strcpy(diagAdjTxt, b);   lv_label_set_text(lblAdj, b); }
+
+    static uint32_t lastTempMs = 0;                  // chip temperature on TFT2, read once a second
+    static char     tempTxt[16] = "";
+    const uint32_t  nowMs = millis();
+    if (tempTxt[0] == '\0' || (nowMs - lastTempMs) >= 1000) {
+        lastTempMs = nowMs;
+        char t[16];
+        snprintf(t, sizeof(t), "TEMP=%.1fC", temperatureRead());
+        if (strcmp(t, tempTxt) != 0) { strcpy(tempTxt, t); lv_label_set_text(lblTemp, t); }
+    }
 }
 
 // Shows the right clock object: dashes (RTC not set), normal digits or SAN digits
@@ -1377,9 +1393,12 @@ static void applyClockMode(bool valid)
 {
     const bool san    = useSan && valid;
     const bool normal = valid && !useSan;
-    setHidden(lblTime, valid);
-    setHidden(timeRow, !normal);
-    setHidden(sanBox,  !san);
+    setHidden(lblTimeCap,  diagMode);               // diagnostic mode: temperature instead of the clock
+    setHidden(lblTimeCap2, diagMode);
+    setHidden(lblTemp,     !diagMode);
+    setHidden(lblTime, valid || diagMode);
+    setHidden(timeRow, !normal || diagMode);
+    setHidden(sanBox,  !san || diagMode);
     if (san) lv_obj_invalidate(sanBox);
 }
 
@@ -1558,25 +1577,19 @@ static void handleTouch()
         longHandled = false;
     }
 
-    // Two fingers held at once, one on TFT1 and one on TFT2: diagnostic mode on / off.
-    if (active == 2) {
+    // Two fingers held at once, one on TFT1 and one on TFT2: enter the diagnostic mode.
+    // (Leaving it: long press on TFT1, see below.)
+    if (active == 2 && !diagMode) {
         const TouchRegion r0 = classifyTouch(tp.tp[0].y);
         const TouchRegion r1 = classifyTouch(tp.tp[1].y);
         const bool t1_0 = (r0 == REG_TFT1_LEFT || r0 == REG_TFT1_RIGHT);
         const bool t1_1 = (r1 == REG_TFT1_LEFT || r1 == REG_TFT1_RIGHT);
         if (t1_0 != t1_1) {                         // exactly one of them is on TFT1
             longHandled = true;                     // this touch is no longer a tap / long press
-            if (diagMode) {
-                if (!diagFired) {                   // leaving the diagnostic mode: no waiting needed
-                    diagFired = true;
-                    setDiag(false);
-                }
-            } else {
-                if (bothMs == 0) bothMs = nowMs;
-                if (!diagFired && (nowMs - bothMs) >= DIAG_PRESS_MS) {
-                    diagFired = true;               // entering: hold for DIAG_PRESS_MS
-                    setDiag(true);
-                }
+            if (bothMs == 0) bothMs = nowMs;
+            if (!diagFired && (nowMs - bothMs) >= DIAG_PRESS_MS) {
+                diagFired = true;
+                setDiag(true);
             }
         } else {
             bothMs = 0;
@@ -1584,6 +1597,13 @@ static void handleTouch()
     } else {
         bothMs = 0;
         if (active == 0) diagFired = false;
+    }
+
+    // Diagnostic mode: long press on TFT1 leaves it
+    if (diagMode && down && !longHandled && (nowMs - pressMs) >= LONG_PRESS_MS &&
+        (region == REG_TFT1_LEFT || region == REG_TFT1_RIGHT)) {
+        longHandled = true;
+        setDiag(false);
     }
 
     if (down && !longHandled && !diagMode && (nowMs - pressMs) >= LONG_PRESS_MS) {
