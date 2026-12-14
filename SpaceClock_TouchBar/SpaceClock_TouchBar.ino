@@ -5,13 +5,14 @@
  * Left display = TFT2, right display = TFT1.
  *
  *   PAGE 1 (navy)  :  TFT2: LUF - MUF MHz             TFT1: K   SFI
- *   PAGE 2 (green) :  TFT2: RTC clock                 TFT1: NCDXF band + beacon transmitting now
+ *   PAGE 2 (green) :  TFT2: RTC clock (UTC / local)   TFT1: NCDXF band + beacon transmitting now
  *
  * Touch:
  *   - short tap on TFT2 (left display)             : switch PAGE 1 <-> PAGE 2
  *   - PAGE 2, tap on the left half of TFT1         : NCDXF band down  (20 -> 17 -> 15 -> 12 -> 10 m is "up")
  *   - PAGE 2, tap on the right half of TFT1        : NCDXF band up
  *   - PAGE 2, long press on the right part of TFT2 : clock digits: normal <-> SAN
+ *   - PAGE 2, two fingers at once, one on the left and one on the right part of TFT2 : clock UTC <-> local time
  *
  * Data (downloaded in a background task, the UI never blocks):
  *   - NTP sync of the RTC (UTC) + drift measurement + temperature/drift RTC correction
@@ -54,16 +55,17 @@
 #define WIFI_PASSWORD    "YOUR_WIFI_PASSWORD"
 #define WIFI_TIMEOUT_MS  20000UL
 
-// The RTC always runs on UTC. This string only selects what the clock on PAGE 2 shows:
-// "UTC0" = UTC, or e.g. "CET-1CEST,M3.5.0,M10.5.0/3" = local time. Beacons always use UTC.
-#define TZ_STRING        "UTC0"
+// The RTC always runs on UTC and the PAGE 2 clock starts in UTC. A two-finger touch on TFT2
+// switches it to local time (this time zone) and back. Beacons always use UTC.
+// The local time zone is also used for the download window below.
+#define TZ_LOCAL_STRING  "CET-1CEST,M3.5.0,M10.5.0/3"
 
 static const char *NTP_SERVER_1 = "tempus2.gum.gov.pl";
 static const char *NTP_SERVER_2 = "pl.pool.ntp.org";
 #define NTP_DAILY_HOUR_UTC  7        // daily NTP sync + drift measurement at HH:15 UTC
 
-// Data downloads (ionosonde, K/SFI) happen only in this window of the day, hours in the time
-// zone set by TZ_STRING below (with the default "UTC0" that is UTC). TO is exclusive: 8..24 = 08:00-23:59.
+// Data downloads (ionosonde, K/SFI) happen only in this window of the day, in LOCAL time
+// (TZ_LOCAL_STRING). TO is exclusive: 8..24 = 08:00-23:59 local.
 // Ionosonde data (MUF/foF2/foE) is fetched every 30 min (HH:15, HH:45), K and SFI every hour (HH:45).
 // Outside the window nothing is downloaded (except the first session after power-up and the daily NTP sync).
 #define DOWNLOAD_HOUR_FROM  8
@@ -203,7 +205,12 @@ static const uint8_t SAN_DIGITS[10][8] = {
 #define SAN_CELL 3                              // size of one bitmap pixel on the screen
 #define SAN_GAP  3                              // gap between characters
 static uint8_t sanDigit[6] = { 0, 0, 0, 0, 0, 0 };
-static bool    useSan = false;
+static bool    useSan   = false;
+static bool    useLocal = false;                // false = clock shows UTC, true = local time
+
+// Touch regions. NOTE: must stay above the first function - the Arduino IDE inserts
+// auto-generated function prototypes there and they need this type.
+enum TouchRegion { REG_TFT2_LEFT, REG_TFT2_RIGHT, REG_TFT1_LEFT, REG_TFT1_RIGHT };
 
 // ----------------------------------------------------------------------------
 TFT_GC9D01N_Class tft;
@@ -216,7 +223,7 @@ static lv_color_t        *frame_buf = nullptr;
 static lv_obj_t *cardBands, *cardSolar;         // page 1
 static lv_obj_t *cardTime,  *cardBeacon;        // page 2
 static lv_obj_t *lblLuf, *lblMuf, *lblK, *lblSfi;
-static lv_obj_t *lblTime, *sanBox, *lblBand, *lblBeacon;
+static lv_obj_t *lblTime, *lblTimeCap, *sanBox, *lblBand, *lblBeacon;
 
 static int page = 0;                            // 0 = page 1 (navy), 1 = page 2 (green)
 
@@ -317,7 +324,7 @@ static bool syncTime(bool daily)
         const int64_t localBeforeUs = ((int64_t)tvBefore.tv_sec * 1000000LL) + tvBefore.tv_usec;
         const int64_t monoBeforeUs  = esp_timer_get_time();
         // Force a new synchronization with the NTP server
-        configTzTime(TZ_STRING, NTP_SERVER_1, NTP_SERVER_2);
+        configTzTime(TZ_LOCAL_STRING, NTP_SERVER_1, NTP_SERVER_2);
         uint32_t startMs = millis();
         while (!ntpSyncReceived && (uint32_t)(millis() - startMs) < timeoutMs) {
             vTaskDelay(pdMS_TO_TICKS(20));
@@ -811,9 +818,9 @@ static lv_obj_t *makeLabel(lv_obj_t *parent, const lv_font_t *font, uint32_t col
 }
 
 // Block: caption (e.g. "LUF") at the top edge of the card, a large value below it (e.g. "3.5").
-// Returns the value label; the caption label is returned through capOut (optional).
+// Returns the value label; the caption label is returned through capOut (may be nullptr).
 static lv_obj_t *makeBlock(lv_obj_t *parent, const char *caption, lv_coord_t width, uint32_t capColor,
-                           lv_obj_t **capOut = nullptr)
+                           lv_obj_t **capOut)
 {
     lv_obj_t *b = lv_obj_create(parent);
     lv_obj_remove_style_all(b);
@@ -906,22 +913,22 @@ static void buildUi()
     // ---- Page 1 (navy) ----
     // TFT2 (left): LUF - MUF  MHz
     cardBands = makeCard(0, COL_BLUE_TOP, COL_BLUE_BOTTOM, COL_BLUE_BORDER);
-    lblLuf = makeBlock(cardBands, "LUF", 40, COL_BLUE_CAPTION);
+    lblLuf = makeBlock(cardBands, "LUF", 40, COL_BLUE_CAPTION, nullptr);
     lv_obj_t *dash = makeLabel(cardBands, FONT_DASH, COL_BLUE_CAPTION, "-");
     lv_obj_set_style_translate_y(dash, 4, 0);       // align to the height of the digits
-    lblMuf = makeBlock(cardBands, "MUF", 30, COL_BLUE_CAPTION);
+    lblMuf = makeBlock(cardBands, "MUF", 30, COL_BLUE_CAPTION, nullptr);
     lv_obj_t *unit = makeLabel(cardBands, FONT_UNIT, COL_UNIT, "MHz");
     lv_obj_set_style_translate_y(unit, 6, 0);       // vertically centered against the LUF-MUF digits
 
     // TFT1 (right): K  SFI
     cardSolar = makeCard(HALF_W, COL_BLUE_TOP, COL_BLUE_BOTTOM, COL_BLUE_BORDER);
-    lblK   = makeBlock(cardSolar, "K", 30, COL_BLUE_CAPTION);
-    lblSfi = makeBlock(cardSolar, "SFI", 50, COL_BLUE_CAPTION);
+    lblK   = makeBlock(cardSolar, "K", 30, COL_BLUE_CAPTION, nullptr);
+    lblSfi = makeBlock(cardSolar, "SFI", 50, COL_BLUE_CAPTION, nullptr);
 
     // ---- Page 2 (dark green) ----
     // TFT2 (left): RTC clock (normal font digits or SAN digits)
     cardTime = makeCard(0, COL_GREEN_TOP, COL_GREEN_BOTTOM, COL_GREEN_BORDER);
-    lblTime = makeBlock(cardTime, "RTC", 150, COL_GREEN_CAPTION);
+    lblTime = makeBlock(cardTime, "RTC UTC", 150, COL_GREEN_CAPTION, &lblTimeCap);
     lv_label_set_text(lblTime, "--:--:--");
     lv_obj_t *timeBlock = lv_obj_get_parent(lblTime);
     sanBox = lv_obj_create(timeBlock);              // SAN digits: same place as the value label
@@ -1031,13 +1038,18 @@ static void updateClock()
 {
     static time_t lastKey = (time_t)-1;
     static bool   lastSan = false;
+    static bool   lastLocal = false;
     const time_t now   = time(nullptr);
     const bool   valid = timeIsValid(now);
     const time_t key   = valid ? now : 0;
-    if (key == lastKey && useSan == lastSan) return;    // refresh only once per second
+    if (key == lastKey && useSan == lastSan && useLocal == lastLocal) return;    // refresh only once per second
     const bool modeChanged = (useSan != lastSan) || (lastKey == (time_t)-1) || ((key == 0) != (lastKey == 0));
-    lastKey = key;
-    lastSan = useSan;
+    if (useLocal != lastLocal || lastKey == (time_t)-1) {
+        lv_label_set_text(lblTimeCap, useLocal ? "RTC LOCAL" : "RTC UTC");
+    }
+    lastKey   = key;
+    lastSan   = useSan;
+    lastLocal = useLocal;
 
     if (!valid) {
         lv_label_set_text(lblTime, "--:--:--");
@@ -1046,7 +1058,8 @@ static void updateClock()
     }
 
     struct tm t;
-    localtime_r(&now, &t);
+    if (useLocal) localtime_r(&now, &t);                // local time zone (TZ_LOCAL_STRING)
+    else          gmtime_r(&now, &t);                   // UTC
     if (useSan) {
         sanDigit[0] = t.tm_hour / 10; sanDigit[1] = t.tm_hour % 10;
         sanDigit[2] = t.tm_min  / 10; sanDigit[3] = t.tm_min  % 10;
@@ -1115,7 +1128,7 @@ static void scheduler()
     gmtime_r(&now, &t);
     const int token = t.tm_yday * 1440 + t.tm_hour * 60 + t.tm_min;
 
-    struct tm lt;                                             // hour of the day in the TZ_STRING zone
+    struct tm lt;                                             // local hour of the day (TZ_LOCAL_STRING)
     localtime_r(&now, &lt);
     const bool inWindow = (lt.tm_hour >= DOWNLOAD_HOUR_FROM && lt.tm_hour < DOWNLOAD_HOUR_TO);
 
@@ -1142,11 +1155,10 @@ static void scheduler()
 
 // ----------------------------------------------------------------------------
 //  Touch
-//    TFT2 (left):  short tap = switch page; long press on the right part = SAN digits (page 2)
+//    TFT2 (left):  short tap = switch page; long press on the right part = SAN digits (page 2);
+//                  two fingers (left part + right part) = clock UTC <-> local (page 2)
 //    TFT1 (right): page 2 only: left half = band down, right half = band up
 // ----------------------------------------------------------------------------
-enum TouchRegion { REG_TFT2_LEFT, REG_TFT2_RIGHT, REG_TFT1_LEFT, REG_TFT1_RIGHT };
-
 static TouchRegion classifyTouch(int y)
 {
     const bool lowPanel = (y < TOUCH_SPLIT_Y);                // panel at the low end of the Y axis
@@ -1170,13 +1182,15 @@ static void handleTouch()
     static bool        wasDown     = false;
     static uint32_t    pressMs     = 0;
     static bool        longHandled = false;
+    static bool        twoFired    = false;
     static TouchRegion region      = REG_TFT2_LEFT;
 
     FT6336U_TouchPointType tp = ft6336u.scan();
 
     int idx = -1;                                   // first active point
-    if (tp.tp[0].status != release)      idx = 0;
-    else if (tp.tp[1].status != release) idx = 1;
+    int active = 0;                                 // number of fingers on the glass
+    if (tp.tp[0].status != release)      { idx = 0; active++; }
+    if (tp.tp[1].status != release)      { if (idx < 0) idx = 1; active++; }
 
     const bool     down  = (idx >= 0);
     const uint32_t nowMs = millis();
@@ -1189,6 +1203,24 @@ static void handleTouch()
             if (region == REG_TFT1_LEFT)  bandStep(-1);
             if (region == REG_TFT1_RIGHT) bandStep(+1);
         }
+    }
+
+    // Two fingers on TFT2, one on its left part and one on its right part: UTC <-> local time.
+    // Fires once per gesture and cancels the tap / long press of this touch.
+    if (active == 2) {
+        const TouchRegion r0 = classifyTouch(tp.tp[0].y);
+        const TouchRegion r1 = classifyTouch(tp.tp[1].y);
+        const bool onTft2 = (r0 == REG_TFT2_LEFT || r0 == REG_TFT2_RIGHT) &&
+                            (r1 == REG_TFT2_LEFT || r1 == REG_TFT2_RIGHT);
+        if (onTft2) {
+            longHandled = true;
+            if (!twoFired && r0 != r1) {
+                twoFired = true;
+                if (page == 1) useLocal = !useLocal;
+            }
+        }
+    } else if (active == 0) {
+        twoFired = false;
     }
 
     if (down && !longHandled && (nowMs - pressMs) >= LONG_PRESS_MS) {
@@ -1240,8 +1272,8 @@ void setup()
     buildUi();
     showSolarData(NAN, NAN, -1, -1);
 
-    // The RTC runs on UTC; TZ_STRING only affects how the clock on page 2 is displayed
-    setenv("TZ", TZ_STRING, 1);
+    // The RTC runs on UTC; the TZ variable only matters for localtime_r() (local clock, download window)
+    setenv("TZ", TZ_LOCAL_STRING, 1);
     tzset();
 
     // Stored daily drift estimate (flash)
