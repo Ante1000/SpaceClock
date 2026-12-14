@@ -47,6 +47,7 @@
 #include <HTTPClient.h>
 #include <esp_timer.h>
 #include <esp_sntp.h>
+#include <esp_sleep.h>
 #include <Preferences.h>
 #include <TFT_GC9D01N.h>   // defines e.g. TFT1_CS=14, TFT2_CS=13, TFT_WIDTH=40, TFT_HEIGHT=160
 #include <FT6336U.h>
@@ -80,6 +81,15 @@ static const char *NTP_SERVER_2 = "pl.pool.ntp.org";
 // ...time server if your location is Australia / Oceania:
 //static const char *NTP_SERVER_1 = "au.pool.ntp.org";
 //static const char *NTP_SERVER_2 = "oceania.pool.ntp.org";
+// Display off (backlight 0) from this local hour up to DOWNLOAD_HOUR_FROM (1..8 = 01:00-07:59 local)
+#define DISPLAY_OFF_HOUR_FROM  1
+
+// Light sleep between the loop passes (saves power). Never while WiFi is on / a network session runs,
+// while a finger is on the glass, or while the backlight is dimmed (PWM stops in light sleep and would
+// flicker): so it is used with the backlight at 255 or switched off.
+// NOTE: light sleep drops the USB-CDC serial connection (use a board with a UART bridge or set to 0 while debugging).
+#define LIGHT_SLEEP_ENABLE     1
+#define LIGHT_SLEEP_SLICE_MS   30                // longest sleep: the touch panel is polled at least this often
 #define NTP_DAILY_HOUR_UTC  8        // daily NTP sync + drift measurement at HH:15 UTC
 
 // Data downloads (storm check, ionosonde, K/SFI) happen only in this window of the day, in LOCAL time
@@ -308,6 +318,8 @@ static lv_obj_t *cardDiag, *lblDrift, *lblAdj;  // diagnostic mode (TFT1)
 static lv_obj_t *cardStorm, *lblStorm;          // storm warning over TFT1
 static lv_obj_t *lblTemp, *lblStormInfo;        // diagnostic mode (TFT2): chip temperature, CAPE/LI of the centre point                       // diagnostic mode (TFT2): internal chip temperature
 static bool      diagMode  = false;
+static bool      touchHeld = false;             // a finger is on the glass
+static int       backlightApplied = -1;         // last value written to the backlight (-1: unknown)
 static int       backlightLevel = BACKLIGHT_LEVEL;   // changed in the diagnostic mode
 static int       lastAdjMs = 0;                 // last correction passed to adjtime() [ms per 10 min]
 
@@ -1379,7 +1391,7 @@ static void buildUi()
     lv_obj_set_width(lblStorm, HALF_W - 4);                    // fixed width: no resize artifacts
     lv_label_set_long_mode(lblStorm, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_align(lblStorm, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_translate_y(lblStorm, 5, 0);               // the warning sits 5 px lower
+    lv_obj_set_style_translate_y(lblStorm, 3, 0);               // the warning sits 3 px lower
     lv_obj_add_flag(cardStorm, LV_OBJ_FLAG_HIDDEN);
 
     applyView();
@@ -1997,7 +2009,7 @@ static void handleTouch()
                 backlightLevel += (region == REG_TFT2_RIGHT) ? BACKLIGHT_STEP : -BACKLIGHT_STEP;
                 if (backlightLevel > 255) backlightLevel = 255;
                 if (backlightLevel < BACKLIGHT_MIN) backlightLevel = BACKLIGHT_MIN;
-                tft.backlight(backlightLevel);
+                backlightApplied = -1;                           // applied in the main loop
                 prefs.begin("spaceclock", false);                 // keep the setting over power cycles
                 prefs.putUChar("backlight", (uint8_t)backlightLevel);
                 prefs.end();
@@ -2013,6 +2025,7 @@ static void handleTouch()
         }
     }
     wasDown = down;
+    touchHeld = down;
 }
 
 // ----------------------------------------------------------------------------
@@ -2032,6 +2045,7 @@ void setup()
 
     tft.begin();                                // init of both panels (CS1 and CS2 are then both LOW)
     tft.backlight(backlightLevel);
+    backlightApplied = backlightLevel;
 
     pinMode(TFT1_CS, OUTPUT);
     pinMode(TFT2_CS, OUTPUT);
@@ -2077,6 +2091,53 @@ void setup()
     updateBeacon(true);
 }
 
+// Display off in the night hours (local time), otherwise the stored brightness
+static void updateBacklight()
+{
+    static uint32_t lastMs = 0;
+    const uint32_t nowMs = millis();
+    if (backlightApplied >= 0 && (nowMs - lastMs) < 1000) return;      // checked once a second (or right after a change)
+    lastMs = nowMs;
+    int want = backlightLevel;
+    const time_t now = time(nullptr);
+    if (timeIsValid(now) && DISPLAY_OFF_HOUR_FROM < DOWNLOAD_HOUR_FROM) {
+        struct tm lt;
+        localtime_r(&now, &lt);
+        if (lt.tm_hour >= DISPLAY_OFF_HOUR_FROM && lt.tm_hour < DOWNLOAD_HOUR_FROM) want = 0;
+    }
+    if (want != backlightApplied) {
+        backlightApplied = want;
+        tft.backlight(want);
+    }
+}
+
+// Waits for the next pass of loop(): light sleep when allowed, otherwise a short delay
+static void idleWait()
+{
+#if LIGHT_SLEEP_ENABLE
+    const bool wifiOff = (WiFi.getMode() == WIFI_OFF);
+    const bool pwmSafe = (backlightApplied == 0) || (backlightApplied >= 255);   // PWM is not running in light sleep
+    if (!netBusy && wifiOff && !touchHeld && pwmSafe) {
+        uint32_t waitMs = LIGHT_SLEEP_SLICE_MS;
+        struct timeval tv;                                       // wake at the next full second
+        gettimeofday(&tv, nullptr);
+        const uint32_t toSecond = (uint32_t)((1000000UL - (uint32_t)tv.tv_usec) / 1000UL) + 2;
+        if (toSecond < waitMs) waitMs = toSecond;
+        if (stormMode) {                                         // blue LED edges
+            const uint32_t m = millis() % STORM_LED_PERIOD_MS;
+            const uint32_t toEdge = (m < STORM_LED_ON_MS) ? (STORM_LED_ON_MS - m) : (STORM_LED_PERIOD_MS - m);
+            if (toEdge < waitMs) waitMs = toEdge;
+        }
+        if (waitMs < 1) waitMs = 1;
+        Serial.flush();
+        esp_sleep_enable_timer_wakeup((uint64_t)waitMs * 1000ULL);
+        esp_light_sleep_start();
+        return;
+    }
+#endif
+    delay(5);
+}
+
 void loop()
 {
 #if !LV_TICK_CUSTOM
@@ -2098,5 +2159,6 @@ void loop()
     stormLedUpdate();
     stormTextUpdate();
     lv_timer_handler();
-    delay(5);
+    updateBacklight();
+    idleWait();
 }
