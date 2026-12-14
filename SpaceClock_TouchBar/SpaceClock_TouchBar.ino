@@ -21,7 +21,7 @@
  *   - MUF(3000), foF2 and foE from the KC2G ionosonde network (PQ052, fallback SO148)
  *   - K index and SFI from hamqsl.com
  *   - LUF is estimated from foE / MUF / foF2 (see estimate_luf()); when foE is missing the label
- *     becomes "*LUF" and LUF is computed from the solar zenith angle and SFI (lufWithoutFoe())
+ *     becomes "*LUF": a night model (K, SFI, season) or the solar zenith angle + SFI by day (lufWithoutFoe())
  *   - NCDXF beacon schedule is computed from the RTC (UTC)
  *
  * Required libraries (all are in the lib/ folder of the repository
@@ -362,17 +362,53 @@ static float solarZenithRad(float latDeg, float lonDeg, time_t t)
     return acosf(cz);
 }
 
-// LUF when foE is not available (shown as "*LUF"): depends on the solar zenith angle at the
-// ionosonde station and on SFI. The last known SFI is used even when it is older than
-// INDICES_STALE_MS; if SFI has never been downloaded there is no result (NAN, shown as "--").
-// NAN also if no position / no RTC.
-static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, time_t now)
+// Night-time LUF estimate for ~50 deg N (used when foE is missing and the sun is below the horizon).
+// Seasonal base + K index + SFI + very low foF2, limited to 1.5..6 MHz and never above the MUF.
+// month: 1..12 (already shifted by 6 for the southern hemisphere); k, sfi, fof2, mufd: NAN if unknown.
+static float estimateNightLuf(int month, float k, float sfi, float fof2, float mufd)
 {
-    if (isnan(latDeg) || isnan(lonDeg) || sfi <= 0 || !timeIsValid(now)) return NAN;
+    float luf = 2.2f;                                         // spring / autumn
+    if (month == 11 || month == 12 || month == 1 || month == 2) luf = 1.8f;   // winter: lowest atmospheric noise
+    else if (month >= 5 && month <= 8) luf = 2.8f;           // summer: thunderstorm noise (QRN)
+
+    if (!isnan(k) && k > 2.0f)      luf += 0.25f * (k - 2.0f);   // geomagnetic disturbance
+    if (!isnan(sfi) && sfi > 120.0f) luf += 0.15f;               // high solar flux
+    if (!isnan(fof2) && fof2 > 0.0f && fof2 < 2.5f) luf += 0.20f; // very low night foF2
+
+    luf = fminf(fmaxf(luf, 1.5f), 6.0f);
+
+    if (!isnan(mufd) && mufd > 0.0f)        { if (luf > mufd) luf = mufd; }
+    else if (!isnan(fof2) && fof2 > 0.0f)   { const float approxMuf = fof2 * 2.8f; if (luf > approxMuf) luf = approxMuf; }
+    return luf;
+}
+
+// LUF when foE is not available (shown as "*LUF").
+//  - Sun below the horizon at the ionosonde: estimateNightLuf() (SFI is optional there).
+//  - Sun above the horizon: the larger of the zenith-angle formula (needs SFI) and the night
+//    value, so there is no jump at sunrise/sunset; limited to the MUF.
+// The last known SFI/K are used even when older than INDICES_STALE_MS; with no SFI ever
+// downloaded the daytime result is NAN (shown as "--"). NAN also if no position / no RTC.
+static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, int k, float fof2, float mufd, time_t now)
+{
+    if (isnan(latDeg) || isnan(lonDeg) || !timeIsValid(now)) return NAN;
     const float zRad = solarZenithRad(latDeg, lonDeg, now);
-    const float sfiUsed = (float)sfi;
-    float c = fmaxf(cosf(zRad), 0.0f);
-    float luf = 1.6f + 5.5f * powf(c, 0.375f) * sqrtf(1.0f + 0.004f * (sfiUsed - 70.0f));
+
+    struct tm u;
+    gmtime_r(&now, &u);
+    int month = u.tm_mon + 1;
+    if (latDeg < 0.0f) month = (month + 5) % 12 + 1;          // southern hemisphere: seasons swapped
+
+    const float sfiF = (sfi > 0) ? (float)sfi : NAN;
+    const float kF   = (k >= 0) ? (float)k : NAN;
+    float luf = estimateNightLuf(month, kF, sfiF, fof2, mufd);
+
+    if (zRad < (float)M_PI / 2.0f) {                          // daytime
+        if (isnan(sfiF)) return NAN;
+        const float c = cosf(zRad);
+        float day = 1.6f + 5.5f * powf(c, 0.375f) * sqrtf(1.0f + 0.004f * (sfiF - 70.0f));
+        if (day > luf) luf = day;
+        if (!isnan(mufd) && mufd > 0.0f && luf > mufd) luf = mufd;
+    }
     return luf;
 }
 
@@ -1287,7 +1323,7 @@ static void refreshSolar()
             IonoReading r = { d.fof2, d.mufd, d.foe };
             luf = (float)estimate_luf(&r);          // the author's method (needs foE)
         } else {
-            luf = lufWithoutFoe(d.lat, d.lon, d.idxOk ? d.sfi : -1, nowT);
+            luf = lufWithoutFoe(d.lat, d.lon, d.idxOk ? d.sfi : -1, d.idxOk ? d.k : -1, d.fof2, d.mufd, nowT);
         }
     }
     showSolarData(luf, muf, idxOk ? d.k : -1, idxOk ? d.sfi : -1, ionoOk && d.fallback, month, lufStar);
