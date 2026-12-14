@@ -84,9 +84,9 @@ static const char *NTP_SERVER_2 = "pl.pool.ntp.org";
 // Display off (backlight 0) from this local hour up to DOWNLOAD_HOUR_FROM (1..8 = 01:00-07:59 local)
 #define DISPLAY_OFF_HOUR_FROM  1
 
-// Light sleep between the loop passes (saves power). Never while WiFi is on / a network session runs,
-// while a finger is on the glass, or while the backlight is dimmed (PWM stops in light sleep and would
-// flicker): so it is used with the backlight at 255 or switched off.
+// Light sleep between the loop passes (saves power): ONLY while the display is switched off (night hours,
+// backlight 0), so the backlight PWM is not a problem. Never while WiFi is on / a network session runs
+// or while a finger is on the glass.
 // NOTE: light sleep drops the USB-CDC serial connection (use a board with a UART bridge or set to 0 while debugging).
 #define LIGHT_SLEEP_ENABLE     1
 #define LIGHT_SLEEP_SLICE_MS   30                // longest sleep: the touch panel is polled at least this often
@@ -2116,8 +2116,8 @@ static void idleWait()
 {
 #if LIGHT_SLEEP_ENABLE
     const bool wifiOff = (WiFi.getMode() == WIFI_OFF);
-    const bool pwmSafe = (backlightApplied == 0) || (backlightApplied >= 255);   // PWM is not running in light sleep
-    if (!netBusy && wifiOff && !touchHeld && pwmSafe) {
+    const bool displayOff = (backlightApplied == 0);             // only with the display off
+    if (!netBusy && wifiOff && !touchHeld && displayOff) {
         uint32_t waitMs = LIGHT_SLEEP_SLICE_MS;
         struct timeval tv;                                       // wake at the next full second
         gettimeofday(&tv, nullptr);
