@@ -110,6 +110,12 @@ static const float qthLong = 19.95f;
 #define STORM_TEXT_PERIOD_MS   10000            // warning text: shown for STORM_TEXT_SHOW_MS every 10 s
 #define STORM_TEXT_SHOW_MS     1000
 
+// TEST ONLY: 1 = no storm requests, simulated answers are fed in instead, one step every STORM_TEST_STEP_MS:
+// N=1, N=2, N=3, N=3 + C=3, all 0, all 0 (storm mode ends). Works outside the download window too.
+// Set to 0 for normal operation.
+#define STORM_TEST             1
+#define STORM_TEST_STEP_MS     30000
+
 // KC2G ionosonde stations: the primary one and a fallback (taken from the original program)
 // define your nearest ionosonde stations (primary and backup); station codes are listed at https://prop.kc2g.com
 static const char *IONO_URL         = "https://prop.kc2g.com/api/stations.json";
@@ -1699,11 +1705,11 @@ static void scheduler()
     localtime_r(&now, &lt);
     const bool inWindow = (lt.tm_hour >= DOWNLOAD_HOUR_FROM && lt.tm_hour < DOWNLOAD_HOUR_TO);
 
-    if (stormMode && !inWindow) stormEnd(false);          // nothing is downloaded outside the window
+    if (stormMode && !inWindow && !STORM_TEST) stormEnd(false);          // nothing is downloaded outside the window
 
     if (stormMode) {
         // storm mode: fast storm checks only (no ionosonde / K/SFI)
-        if (!netBusy && (int32_t)(millis() - stormNextPollMs) >= 0) {
+        if (!STORM_TEST && !netBusy && (int32_t)(millis() - stormNextPollMs) >= 0) {
             stormNextPollMs = millis() + STORM_POLL_ACTIVE_MIN * 60000UL;
             requestNet(REQ_STORM);
         }
@@ -1723,6 +1729,7 @@ static void scheduler()
             }
         }
         if (t.tm_hour == NTP_DAILY_HOUR_UTC && t.tm_min == 15) req |= REQ_NTP | REQ_DAILY;
+        if (STORM_TEST) req &= ~REQ_STORM;
         if (req) {
             lastNetToken = token;
             requestNet(req);
@@ -1734,6 +1741,31 @@ static void scheduler()
         rtcCorrection();
     }
 }
+
+#if STORM_TEST
+// Feeds the simulated storm answers into the normal processing path (first step 5 s after power-up)
+static void stormTestStep()
+{
+    static uint32_t nextMs = 5000;
+    static int step = 0;
+    if ((int32_t)(millis() - nextMs) < 0) return;
+    nextMs = millis() + STORM_TEST_STEP_MS;
+    //                               C  N  E  S  W
+    static const int seq[6][5] = { { 0, 1, 0, 0, 0 },     // N = 1
+                                   { 0, 2, 0, 0, 0 },     // N = 2
+                                   { 0, 3, 0, 0, 0 },     // N = 3
+                                   { 3, 3, 0, 0, 0 },     // N = 3 and C = 3
+                                   { 0, 0, 0, 0, 0 },     // clear (1st of 2)
+                                   { 0, 0, 0, 0, 0 } };   // clear (2nd) -> storm mode ends
+    const int *v = seq[step];
+    Serial.printf("[STORM-TEST] step %d: C%d N%d E%d S%d W%d\n", step, v[0], v[1], v[2], v[3], v[4]);
+    portENTER_CRITICAL(&g_mux);
+    g_storm = { v[0], v[1], v[2], v[3], v[4], true };
+    g_stormNew = true;
+    portEXIT_CRITICAL(&g_mux);
+    step = (step + 1) % 6;
+}
+#endif
 
 // Blue LED: 50 ms pulse every 2 s in storm mode
 static void stormLedUpdate()
@@ -1999,6 +2031,9 @@ void loop()
     updateBeacon(false);
     refreshSolar();
     updateDiag();
+#if STORM_TEST
+    stormTestStep();
+#endif
     stormProcessResult();
     scheduler();
     stormLedUpdate();
