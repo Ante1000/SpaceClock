@@ -11,8 +11,10 @@
  *   - short tap on TFT2 (left display)             : switch PAGE 1 <-> PAGE 2
  *   - PAGE 2, tap on the left half of TFT1         : NCDXF band down  (20 -> 17 -> 15 -> 12 -> 10 m is "up")
  *   - PAGE 2, tap on the right half of TFT1        : NCDXF band up
- *   - PAGE 2, long press on the right part of TFT2 : clock digits: normal <-> SAN
- *   - PAGE 2, two fingers at once, one on the left and one on the right part of TFT2 : clock UTC <-> local time
+ *   - PAGE 2, long press on the right half of TFT2 : clock digits: normal <-> SAN
+ *   - PAGE 2, long press on the left half of TFT2  : clock UTC <-> local time
+ *   - two fingers held at once, one on TFT1 and one on TFT2 (1 s) : diagnostic mode (orange);
+ *     any touch leaves it
  *
  * Data (downloaded in a background task, the UI never blocks):
  *   - NTP sync of the RTC (UTC) + drift measurement + temperature/drift RTC correction
@@ -55,13 +57,27 @@
 #define WIFI_PASSWORD    "YOUR_WIFI_PASSWORD"
 #define WIFI_TIMEOUT_MS  20000UL
 
-// The RTC always runs on UTC and the PAGE 2 clock starts in UTC. A two-finger touch on TFT2
-// switches it to local time (this time zone) and back. Beacons always use UTC.
+// The RTC always runs on UTC and the PAGE 2 clock starts in UTC. A long press on the left
+// half of TFT2 switches it to local time (this time zone) and back. Beacons always use UTC.
 // The local time zone is also used for the download window below.
+// set your local time parameters (POSIX TZ string):
 #define TZ_LOCAL_STRING  "CET-1CEST,M3.5.0,M10.5.0/3"
 
-static const char *NTP_SERVER_1 = "tempus2.gum.gov.pl";
+// Time servers (NTP). Keep the pair that is closest to you, comment out the others.
+static const char *NTP_SERVER_1 = "tempus2.gum.gov.pl";      // Poland (GUM)
 static const char *NTP_SERVER_2 = "pl.pool.ntp.org";
+// ...time server if your location is Europe (Germany: PTB, France: pool):
+//static const char *NTP_SERVER_1 = "ptbtime1.ptb.de";
+//static const char *NTP_SERVER_2 = "fr.pool.ntp.org";
+// ...time server if your location is the Americas (USA: NIST, plus the regional pool):
+//static const char *NTP_SERVER_1 = "time.nist.gov";
+//static const char *NTP_SERVER_2 = "north-america.pool.ntp.org";   // South America: "south-america.pool.ntp.org"
+// ...time server if your location is Asia (Japan: NICT, plus the regional pool):
+//static const char *NTP_SERVER_1 = "ntp.nict.jp";
+//static const char *NTP_SERVER_2 = "asia.pool.ntp.org";
+// ...time server if your location is Australia / Oceania:
+//static const char *NTP_SERVER_1 = "au.pool.ntp.org";
+//static const char *NTP_SERVER_2 = "oceania.pool.ntp.org";
 #define NTP_DAILY_HOUR_UTC  7        // daily NTP sync + drift measurement at HH:15 UTC
 
 // Data downloads (ionosonde, K/SFI) happen only in this window of the day, in LOCAL time
@@ -72,6 +88,7 @@ static const char *NTP_SERVER_2 = "pl.pool.ntp.org";
 #define DOWNLOAD_HOUR_TO    24
 
 // KC2G ionosonde stations: the primary one and a fallback (taken from the original program)
+// define your nearest ionosonde stations (primary and backup); station codes are listed at https://prop.kc2g.com
 static const char *IONO_URL         = "https://prop.kc2g.com/api/stations.json";
 static const char *STATION_PRIMARY  = "PQ052";   // Pruhonice, Czechia
 static const char *STATION_FALLBACK = "SO148";   // Sopron, Hungary
@@ -88,6 +105,7 @@ static const char *HTTP_USER_AGENT  = "ESP32-SpaceClock";
 #define RTC_TEMP_COEF   1.0f                     // ms per degree C per hour
 
 #define LONG_PRESS_MS   600                      // long press threshold on the clock
+#define DIAG_PRESS_MS   1000                     // two-finger hold (TFT1 + TFT2) that opens the diagnostic mode
 
 // ----------------------------------------------------------------------------
 //  Pins and board geometry
@@ -134,6 +152,15 @@ static const lv_coord_t HALF_W = UI_W / 2;      // width of one display (160)
 #define COL_GREEN_BORDER  0x4FCB82
 #define COL_GREEN_CAPTION 0x9BE3B6
 
+// diagnostic mode - dark orange
+#define COL_ORANGE_TOP     0x9A4A0A
+#define COL_ORANGE_BOTTOM  0x4A2204
+#define COL_ORANGE_BORDER  0xF59E0B
+#define COL_ORANGE_CAPTION 0xFCD9A0
+
+#define COL_OK         0x4ADE80                 // green: good value
+#define COL_WARN       0xFB923C                 // orange: warning
+#define COL_BAD        0xF87171                 // red: bad value
 #define COL_VALUE      0xFFFFFF
 #define COL_UNIT       0xFFC857                 // amber - "MHz"
 
@@ -168,9 +195,10 @@ struct SpaceData {
     float    fof2, mufd, foe;     // MHz, NAN when missing
     int      k, sfi;
     bool     ionoOk, idxOk;
-    uint32_t ionoMs, idxMs;       // millis() of the last successful download
+    uint32_t ionoMs, idxMs;       // millis() of the observation (ionosonde) / of the download (indices)
+    bool     fallback;            // ionosonde data comes from the backup station
 };
-static SpaceData      g_data = { NAN, NAN, NAN, -1, -1, false, false, 0, 0 };
+static SpaceData      g_data = { NAN, NAN, NAN, -1, -1, false, false, 0, 0, false };
 static volatile bool  g_dirty = false;                 // new data waiting to be displayed
 static portMUX_TYPE   g_mux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -190,20 +218,26 @@ static int bandIdx = 0;
 // ----------------------------------------------------------------------------
 //  Digits in the SAN system (5x8 bitmaps, drawn with rectangles)
 // ----------------------------------------------------------------------------
-static const uint8_t SAN_DIGITS[10][8] = {
-    { 0b11111, 0b11111, 0b11011, 0b11011, 0b11011, 0b11011, 0b11111, 0b11111 },  // 0
-    { 0b00110, 0b00110, 0b00110, 0b00110, 0b00110, 0b00110, 0b00110, 0b00110 },  // 1
-    { 0b11111, 0b11111, 0b00000, 0b00000, 0b00000, 0b00000, 0b11111, 0b11111 },  // 2
-    { 0b11111, 0b11111, 0b00011, 0b00011, 0b00011, 0b00011, 0b11111, 0b11111 },  // 3
-    { 0b11011, 0b11011, 0b11011, 0b11011, 0b11011, 0b11011, 0b11111, 0b11111 },  // 4
-    { 0b11000, 0b11000, 0b11000, 0b11000, 0b11000, 0b11000, 0b11111, 0b11111 },  // 5
-    { 0b11111, 0b11111, 0b11000, 0b11000, 0b11000, 0b11000, 0b11000, 0b11000 },  // 6
-    { 0b11111, 0b11111, 0b00011, 0b00011, 0b00011, 0b00011, 0b00011, 0b00011 },  // 7
-    { 0b11111, 0b11111, 0b11011, 0b11011, 0b11011, 0b11011, 0b11011, 0b11011 },  // 8
-    { 0b00011, 0b00011, 0b00011, 0b00011, 0b00011, 0b00011, 0b11111, 0b11111 }   // 9
+// Every digit is a combination of strokes (same shapes as the original 5x8 bitmaps).
+enum { SEG_TOP = 1, SEG_BOTTOM = 2, SEG_LEFT = 4, SEG_RIGHT = 8, SEG_CENTER = 16 };
+static const uint8_t SAN_SEGMENTS[10] = {
+    SEG_TOP | SEG_BOTTOM | SEG_LEFT | SEG_RIGHT,   // 0
+    SEG_CENTER,                                    // 1
+    SEG_TOP | SEG_BOTTOM,                          // 2
+    SEG_TOP | SEG_BOTTOM | SEG_RIGHT,              // 3
+    SEG_LEFT | SEG_RIGHT | SEG_BOTTOM,             // 4
+    SEG_LEFT | SEG_BOTTOM,                         // 5
+    SEG_TOP | SEG_LEFT,                            // 6
+    SEG_TOP | SEG_RIGHT,                           // 7
+    SEG_TOP | SEG_LEFT | SEG_RIGHT,                // 8
+    SEG_RIGHT | SEG_BOTTOM                         // 9
 };
-#define SAN_CELL 3                              // size of one bitmap pixel on the screen
-#define SAN_GAP  3                              // gap between characters
+#define SAN_W          15                       // digit width  [px]
+#define SAN_H          24                       // digit height [px]
+#define SAN_STROKE      3                       // stroke thickness [px] (was 6)
+#define SAN_DOT         3                       // colon dot size [px]
+#define SAN_GAP         3                       // gap between two digits
+#define SAN_COLON_GAP   6                       // gap between a digit and a colon
 static uint8_t sanDigit[6] = { 0, 0, 0, 0, 0, 0 };
 static bool    useSan   = false;
 static bool    useLocal = false;                // false = clock shows UTC, true = local time
@@ -223,7 +257,12 @@ static lv_color_t        *frame_buf = nullptr;
 static lv_obj_t *cardBands, *cardSolar;         // page 1
 static lv_obj_t *cardTime,  *cardBeacon;        // page 2
 static lv_obj_t *lblLuf, *lblMuf, *lblK, *lblSfi;
-static lv_obj_t *lblTime, *lblTimeCap, *sanBox, *lblBand, *lblBeacon;
+static lv_obj_t *lblTime, *lblTimeCap, *lblTimeCap2, *sanBox, *lblBand, *lblBand2, *lblBeacon;
+static lv_obj_t *timeRow, *lblHH, *lblC1, *lblMM, *lblC2, *lblSS;   // clock with wider spaces around the colons
+static lv_obj_t *lblUnit;                       // "MHz" / "*MHz"
+static lv_obj_t *cardDiag, *lblDrift, *lblAdj;  // diagnostic mode (TFT1)
+static bool      diagMode  = false;
+static int       lastAdjMs = 0;                 // last correction passed to adjtime() [ms per 10 min]
 
 static int page = 0;                            // 0 = page 1 (navy), 1 = page 2 (green)
 
@@ -399,6 +438,7 @@ static void rtcCorrection()
     float compensationTemp = roundf((RTC_TEMP_REF_C - rc) * RTC_TEMP_COEF);
     // compensationTemp is per hour -> /6 for 10 min; driftAv is per 24 h -> /144 for 10 min
     int calculatedDrift = (int)(-(compensationTemp / 6.0f) - (driftAv / 144.0f));
+    lastAdjMs = calculatedDrift;                // shown in the diagnostic mode
     Serial.print("[RTC] chip temp ");
     Serial.print(rc);
     Serial.print(" C, correction ");
@@ -421,6 +461,34 @@ static float jsonNumber(const String &s, const char *key)
     char c = s[p];
     if (!(isdigit((unsigned char)c) || c == '-' || c == '.')) return NAN;   // e.g. null
     return (float)atof(s.c_str() + p);
+}
+
+// Days since 1970-01-01 for a civil date (no timegm() on every toolchain)
+static long daysFromCivil(int y, int m, int d)
+{
+    y -= (m <= 2);
+    const long era = (y >= 0 ? y : y - 399) / 400;
+    const long yoe = y - era * 400;
+    const long doy = (153L * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    const long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097L + doe - 719468L;
+}
+
+// Age of a KC2G record (field "time", UTC) in seconds; -1 if unknown (RTC not set / no field).
+// stations.json also contains stations that stopped reporting long ago, so the age matters.
+static long recordAgeSec(const String &rec)
+{
+    const time_t now = time(nullptr);
+    if (!timeIsValid(now)) return -1;
+    int k = rec.indexOf("\"time\"");
+    if (k < 0) return -1;
+    const char *q = strchr(rec.c_str() + k + 6, '"');       // opening quote of the value
+    if (!q) return -1;
+    int Y, M, D, h, m, sec;
+    if (sscanf(q + 1, "%d-%d-%dT%d:%d:%d", &Y, &M, &D, &h, &m, &sec) != 6) return -1;
+    const long obs = daysFromCivil(Y, M, D) * 86400L + h * 3600L + m * 60L + sec;
+    const long age = (long)now - obs;
+    return (age < 0) ? 0 : age;
 }
 
 static String xmlTag(const String &xml, const char *tag)
@@ -561,19 +629,27 @@ static bool readIono()
     http.writeToStream(&scanner);
     http.end();
 
-    // Take all three values from ONE station: the primary one if it has a MUF, otherwise the fallback.
+    // Take all three values from ONE station: the primary one if it has a fresh MUF, otherwise the fallback.
     const String *rec = nullptr;
     const char   *used = nullptr;
+    bool  usedFallback = false;
+    long  ageSec = -1;
     for (int i = 0; i < 2 && !rec; i++) {
         if (!scanner.hasEntry(i)) continue;
-        float m = jsonNumber(scanner.entry(i), "\"mufd\"");
-        if (!isnan(m) && m > 0.5f) {
-            rec  = &scanner.entry(i);
-            used = (i == 0) ? STATION_PRIMARY : STATION_FALLBACK;
+        const float m = jsonNumber(scanner.entry(i), "\"mufd\"");
+        if (isnan(m) || m <= 0.5f) continue;
+        const long age = recordAgeSec(scanner.entry(i));
+        if (age >= 0 && age > (long)(IONO_STALE_MS / 1000UL)) {
+            Serial.printf("[IONO] station %s record is %ld s old - skipped\n", (i == 0) ? STATION_PRIMARY : STATION_FALLBACK, age);
+            continue;
         }
+        rec          = &scanner.entry(i);
+        used         = (i == 0) ? STATION_PRIMARY : STATION_FALLBACK;
+        usedFallback = (i == 1);
+        ageSec       = age;
     }
     if (!rec) {
-        Serial.println("[IONO] no usable station record");
+        Serial.println("[IONO] no usable (fresh) station record");
         return false;
     }
     const float mufd = jsonNumber(*rec, "\"mufd\"");
@@ -588,7 +664,8 @@ static bool readIono()
     g_data.fof2   = fof2;
     g_data.foe    = foe;
     g_data.ionoOk = true;
-    g_data.ionoMs = millis();
+    g_data.ionoMs = millis() - ((ageSec > 0) ? (uint32_t)ageSec * 1000UL : 0UL);   // age counts from the observation
+    g_data.fallback = usedFallback;
     g_dirty       = true;
     portEXIT_CRITICAL(&g_mux);
     return true;
@@ -836,7 +913,17 @@ static lv_obj_t *makeBlock(lv_obj_t *parent, const char *caption, lv_coord_t wid
     return val;                                     // returns the value label
 }
 
-// Custom drawing of the SAN digits: HH:MM:SS made of rectangles
+static void fillRect(lv_draw_ctx_t *ctx, const lv_draw_rect_dsc_t *dsc, int x, int y, int w, int h)
+{
+    lv_area_t a;
+    a.x1 = x;
+    a.y1 = y;
+    a.x2 = x + w - 1;
+    a.y2 = y + h - 1;
+    lv_draw_rect(ctx, dsc, &a);
+}
+
+// Custom drawing of the SAN digits: HH:MM:SS made of strokes (rectangles)
 static void sanDrawCb(lv_event_t *e)
 {
     lv_obj_t      *obj = lv_event_get_target(e);
@@ -851,45 +938,85 @@ static void sanDrawCb(lv_event_t *e)
     dsc.bg_opa   = LV_OPA_COVER;
     dsc.radius   = 0;
 
-    const int totalW = 6 * (5 * SAN_CELL) + 2 * SAN_CELL + 7 * SAN_GAP;
+    // 8 elements: d d : d d : d d   (gaps: 3 digit-digit, 4 next to a colon)
+    const int totalW = 6 * SAN_W + 2 * SAN_DOT + 3 * SAN_GAP + 4 * SAN_COLON_GAP;
     int x = box.x1 + ((int)lv_area_get_width(&box) - totalW) / 2;
-    const int y0 = box.y1 + ((int)lv_area_get_height(&box) - 8 * SAN_CELL) / 2;
+    const int y0 = box.y1 + ((int)lv_area_get_height(&box) - SAN_H) / 2;
 
     for (int pos = 0; pos < 8; pos++) {
         if (pos == 2 || pos == 5) {                 // colon: two dots
-            const int rows[2] = { 2, 5 };
-            for (int r = 0; r < 2; r++) {
-                lv_area_t a;
-                a.x1 = x;
-                a.x2 = x + SAN_CELL - 1;
-                a.y1 = y0 + rows[r] * SAN_CELL;
-                a.y2 = a.y1 + SAN_CELL - 1;
-                lv_draw_rect(ctx, &dsc, &a);
-            }
-            x += SAN_CELL + SAN_GAP;
+            fillRect(ctx, &dsc, x, y0 + 6,  SAN_DOT, SAN_DOT);
+            fillRect(ctx, &dsc, x, y0 + 15, SAN_DOT, SAN_DOT);
+            x += SAN_DOT;
         } else {
             const int di = (pos < 2) ? pos : ((pos < 5) ? pos - 1 : pos - 2);
-            const uint8_t *bmp = SAN_DIGITS[sanDigit[di]];
-            for (int row = 0; row < 8; row++) {
-                int col = 0;
-                while (col < 5) {                   // one rectangle per run of set pixels
-                    if (bmp[row] & (1 << (4 - col))) {
-                        int run = 1;
-                        while (col + run < 5 && (bmp[row] & (1 << (4 - col - run)))) run++;
-                        lv_area_t a;
-                        a.x1 = x + col * SAN_CELL;
-                        a.x2 = x + (col + run) * SAN_CELL - 1;
-                        a.y1 = y0 + row * SAN_CELL;
-                        a.y2 = a.y1 + SAN_CELL - 1;
-                        lv_draw_rect(ctx, &dsc, &a);
-                        col += run;
-                    } else {
-                        col++;
-                    }
-                }
-            }
-            x += 5 * SAN_CELL + SAN_GAP;
+            const uint8_t seg = SAN_SEGMENTS[sanDigit[di]];
+            if (seg & SEG_TOP)    fillRect(ctx, &dsc, x, y0, SAN_W, SAN_STROKE);
+            if (seg & SEG_BOTTOM) fillRect(ctx, &dsc, x, y0 + SAN_H - SAN_STROKE, SAN_W, SAN_STROKE);
+            if (seg & SEG_LEFT)   fillRect(ctx, &dsc, x, y0, SAN_STROKE, SAN_H);
+            if (seg & SEG_RIGHT)  fillRect(ctx, &dsc, x + SAN_W - SAN_STROKE, y0, SAN_STROKE, SAN_H);
+            if (seg & SEG_CENTER) fillRect(ctx, &dsc, x + (SAN_W - SAN_STROKE) / 2, y0, SAN_STROKE, SAN_H);
+            x += SAN_W;
         }
+        if (pos < 7) x += (pos == 1 || pos == 2 || pos == 4 || pos == 5) ? SAN_COLON_GAP : SAN_GAP;
+    }
+}
+
+static void setHidden(lv_obj_t *o, bool hidden)
+{
+    if (hidden) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else        lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void setCardTheme(lv_obj_t *c, uint32_t top, uint32_t bottom, uint32_t border)
+{
+    lv_obj_set_style_bg_color(c, lv_color_hex(top), 0);
+    lv_obj_set_style_bg_grad_color(c, lv_color_hex(bottom), 0);
+    lv_obj_set_style_border_color(c, lv_color_hex(border), 0);
+}
+
+// Fixed-size label: its box never changes when the text gets shorter, so no remnants of the old text
+// are left on the screen (a thin vertical line used to stay behind a shorter callsign).
+static void fixLabel(lv_obj_t *l, lv_align_t al, lv_coord_t dx, lv_coord_t dy)
+{
+    lv_obj_set_width(l, 150);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(l, al, dx, dy);
+}
+
+// "Bold" caption: LVGL has no bold Montserrat here, so the same text is drawn twice, 1 px apart
+static void makeBoldCaption(lv_obj_t *cap, lv_obj_t **copy, const lv_font_t *font, uint32_t color, const char *text)
+{
+    *copy = makeLabel(lv_obj_get_parent(cap), font, color, text);
+    fixLabel(cap, LV_ALIGN_TOP_MID, 0, 0);
+    fixLabel(*copy, LV_ALIGN_TOP_MID, 1, 0);
+}
+
+static void setBoldText(lv_obj_t *a, lv_obj_t *b, const char *text)
+{
+    lv_label_set_text(a, text);
+    lv_label_set_text(b, text);
+}
+
+// Decides which cards are visible: page 1, page 2 or the diagnostic mode
+static void applyView()
+{
+    static int lastDiag = -1;
+    const bool p1 = (!diagMode && page == 0);
+    const bool p2 = (!diagMode && page == 1);
+    setHidden(cardBands,  !p1);
+    setHidden(cardSolar,  !p1);
+    setHidden(cardBeacon, !p2);
+    setHidden(cardTime,   p1);                      // TFT2 clock: page 2 and diagnostic mode
+    setHidden(cardDiag,   !diagMode);
+    if (lastDiag != (int)diagMode) {                // recolor the clock card only when the mode changes
+        lastDiag = diagMode;
+        if (diagMode) setCardTheme(cardTime, COL_ORANGE_TOP, COL_ORANGE_BOTTOM, COL_ORANGE_BORDER);
+        else          setCardTheme(cardTime, COL_GREEN_TOP,  COL_GREEN_BOTTOM,  COL_GREEN_BORDER);
+        const uint32_t cap = diagMode ? COL_ORANGE_CAPTION : COL_GREEN_CAPTION;
+        lv_obj_set_style_text_color(lblTimeCap,  lv_color_hex(cap), 0);
+        lv_obj_set_style_text_color(lblTimeCap2, lv_color_hex(cap), 0);
     }
 }
 
@@ -897,11 +1024,17 @@ static void sanDrawCb(lv_event_t *e)
 static void showPage(int p)
 {
     page = p;
-    const bool first = (p == 0);
-    if (first) { lv_obj_clear_flag(cardBands, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(cardSolar, LV_OBJ_FLAG_HIDDEN);
-                 lv_obj_add_flag(cardTime, LV_OBJ_FLAG_HIDDEN);    lv_obj_add_flag(cardBeacon, LV_OBJ_FLAG_HIDDEN); }
-    else       { lv_obj_add_flag(cardBands, LV_OBJ_FLAG_HIDDEN);   lv_obj_add_flag(cardSolar, LV_OBJ_FLAG_HIDDEN);
-                 lv_obj_clear_flag(cardTime, LV_OBJ_FLAG_HIDDEN);  lv_obj_clear_flag(cardBeacon, LV_OBJ_FLAG_HIDDEN); }
+    applyView();
+}
+
+static char diagDriftTxt[12] = "";
+static char diagAdjTxt[12]   = "";
+
+static void setDiag(bool on)
+{
+    diagMode = on;
+    diagDriftTxt[0] = diagAdjTxt[0] = '\0';          // force a redraw of the values
+    applyView();
 }
 
 static void buildUi()
@@ -917,8 +1050,8 @@ static void buildUi()
     lv_obj_t *dash = makeLabel(cardBands, FONT_DASH, COL_BLUE_CAPTION, "-");
     lv_obj_set_style_translate_y(dash, 4, 0);       // align to the height of the digits
     lblMuf = makeBlock(cardBands, "MUF", 30, COL_BLUE_CAPTION, nullptr);
-    lv_obj_t *unit = makeLabel(cardBands, FONT_UNIT, COL_UNIT, "MHz");
-    lv_obj_set_style_translate_y(unit, 6, 0);       // vertically centered against the LUF-MUF digits
+    lblUnit = makeLabel(cardBands, FONT_UNIT, COL_UNIT, "MHz");
+    lv_obj_set_style_translate_y(lblUnit, 6, 0);    // vertically centered against the LUF-MUF digits
 
     // TFT1 (right): K  SFI
     cardSolar = makeCard(HALF_W, COL_BLUE_TOP, COL_BLUE_BOTTOM, COL_BLUE_BORDER);
@@ -929,8 +1062,27 @@ static void buildUi()
     // TFT2 (left): RTC clock (normal font digits or SAN digits)
     cardTime = makeCard(0, COL_GREEN_TOP, COL_GREEN_BOTTOM, COL_GREEN_BORDER);
     lblTime = makeBlock(cardTime, "RTC UTC", 150, COL_GREEN_CAPTION, &lblTimeCap);
-    lv_label_set_text(lblTime, "--:--:--");
+    lv_label_set_text(lblTime, "--:--:--");         // shown until the RTC is set
+    makeBoldCaption(lblTimeCap, &lblTimeCap2, FONT_CAPTION, COL_GREEN_CAPTION, "RTC UTC");
     lv_obj_t *timeBlock = lv_obj_get_parent(lblTime);
+
+    // normal digits: HH : MM : SS as separate labels in a row, so the gaps around the colons can be wider
+    timeRow = lv_obj_create(timeBlock);
+    lv_obj_remove_style_all(timeRow);
+    lv_obj_set_size(timeRow, 150, 30);
+    lv_obj_align(timeRow, LV_ALIGN_BOTTOM_MID, 0, 1);
+    lv_obj_clear_flag(timeRow, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(timeRow, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(timeRow, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(timeRow, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(timeRow, 3, 0);     // extra space on both sides of every colon
+    lblHH = makeLabel(timeRow, FONT_VALUE, COL_VALUE, "00");
+    lblC1 = makeLabel(timeRow, FONT_VALUE, COL_VALUE, ":");
+    lblMM = makeLabel(timeRow, FONT_VALUE, COL_VALUE, "00");
+    lblC2 = makeLabel(timeRow, FONT_VALUE, COL_VALUE, ":");
+    lblSS = makeLabel(timeRow, FONT_VALUE, COL_VALUE, "00");
+    lv_obj_add_flag(timeRow, LV_OBJ_FLAG_HIDDEN);
+
     sanBox = lv_obj_create(timeBlock);              // SAN digits: same place as the value label
     lv_obj_remove_style_all(sanBox);
     lv_obj_set_size(sanBox, 150, 26);
@@ -940,12 +1092,22 @@ static void buildUi()
     lv_obj_add_event_cb(sanBox, sanDrawCb, LV_EVENT_DRAW_MAIN, NULL);
     lv_obj_add_flag(sanBox, LV_OBJ_FLAG_HIDDEN);
 
-    // TFT1 (right): NCDXF band (caption, larger font) + beacon transmitting now (value)
+    // TFT1 (right): NCDXF band (bold caption, larger font) + beacon transmitting now (value)
     cardBeacon = makeCard(HALF_W, COL_GREEN_TOP, COL_GREEN_BOTTOM, COL_GREEN_BORDER);
     lblBeacon = makeBlock(cardBeacon, bandName[bandIdx], 150, COL_GREEN_CAPTION, &lblBand);
     lv_obj_set_style_text_font(lblBand, FONT_BAND, 0);
+    makeBoldCaption(lblBand, &lblBand2, FONT_BAND, COL_GREEN_CAPTION, bandName[bandIdx]);
     lv_label_set_text(lblBeacon, "--");
+    fixLabel(lblBeacon, LV_ALIGN_BOTTOM_MID, 0, 1);
 
+    // ---- Diagnostic mode (dark orange) ----
+    // TFT1 (right): daily drift and the last RTC correction (TFT2 shows the clock as usual)
+    cardDiag = makeCard(HALF_W, COL_ORANGE_TOP, COL_ORANGE_BOTTOM, COL_ORANGE_BORDER);
+    lblDrift = makeBlock(cardDiag, "DRIFT ms/day", 85, COL_ORANGE_CAPTION, nullptr);
+    lblAdj   = makeBlock(cardDiag, "ADJ ms/10m", 65, COL_ORANGE_CAPTION, nullptr);
+    lv_obj_add_flag(cardDiag, LV_OBJ_FLAG_HIDDEN);
+
+    applyView();
     showPage(0);
 }
 
@@ -964,16 +1126,35 @@ static void fmtFreq(char *out, size_t n, float v, int decimals)
     if (decimals > 0 && len > 2 && out[len - 1] == '0' && out[len - 2] == '.') out[len - 2] = '\0';
 }
 
-// K: 0-2 quiet (green), 3-4 unsettled (yellow), 5+ storm (red)
+// Month 1..12 from the RTC (UTC), 0 if the RTC is not set
+static int currentMonth()
+{
+    const time_t now = time(nullptr);
+    if (!timeIsValid(now)) return 0;
+    struct tm t;
+    gmtime_r(&now, &t);
+    return t.tm_mon + 1;
+}
+
+// K: <= 3 green, 4 or 5 orange, >= 6 red
 static uint32_t kColor(int k)
 {
     if (k < 0)  return COL_VALUE;
-    if (k <= 2) return 0x4ADE80;
-    if (k <= 4) return 0xFACC15;
-    return 0xF87171;
+    if (k <= 3) return COL_OK;
+    if (k <= 5) return COL_WARN;
+    return COL_BAD;
 }
 
-static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue)
+// SFI: green from 100 up in March-October, from 85 up in the other months; otherwise white
+static uint32_t sfiColor(int sfi, int month)
+{
+    if (sfi <= 0) return COL_VALUE;
+    const bool marToOct = (month >= 3 && month <= 10);
+    const int  limit    = (month == 0 || marToOct) ? 100 : 85;   // RTC not set: use the summer limit
+    return (sfi >= limit) ? COL_OK : COL_VALUE;
+}
+
+static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, bool backupStation, int month)
 {
     char buf[12];
 
@@ -982,6 +1163,7 @@ static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue)
 
     fmtFreq(buf, sizeof(buf), mufMHz, 0);
     lv_label_set_text(lblMuf, buf);
+    lv_label_set_text(lblUnit, backupStation ? "*MHz" : "MHz");    // "*" = data from the backup station
 
     if (k >= 0) snprintf(buf, sizeof(buf), "%d", k); else snprintf(buf, sizeof(buf), "--");
     lv_label_set_text(lblK, buf);
@@ -989,6 +1171,7 @@ static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue)
 
     if (sfiValue > 0) snprintf(buf, sizeof(buf), "%d", sfiValue); else snprintf(buf, sizeof(buf), "--");
     lv_label_set_text(lblSfi, buf);
+    lv_obj_set_style_text_color(lblSfi, lv_color_hex(sfiColor(sfiValue, month)), 0);
 }
 
 // Takes freshly downloaded data (or notices that it got stale), computes LUF and refreshes page 1
@@ -1005,9 +1188,10 @@ static void refreshSolar()
     const uint32_t nowMs = millis();
     const bool ionoOk = d.ionoOk && (uint32_t)(nowMs - d.ionoMs) < IONO_STALE_MS;
     const bool idxOk  = d.idxOk  && (uint32_t)(nowMs - d.idxMs)  < INDICES_STALE_MS;
+    const int  month  = currentMonth();
 
     static int lastState = -1;
-    const int state = (ionoOk ? 2 : 0) + (idxOk ? 1 : 0);
+    const int state = (ionoOk ? 2 : 0) + (idxOk ? 1 : 0) + 4 * month;
     if (!fresh && state == lastState) return;
     lastState = state;
 
@@ -1017,20 +1201,29 @@ static void refreshSolar()
         luf = (float)estimate_luf(&r);
         muf = d.mufd;
     }
-    showSolarData(luf, muf, idxOk ? d.k : -1, idxOk ? d.sfi : -1);
+    showSolarData(luf, muf, idxOk ? d.k : -1, idxOk ? d.sfi : -1, ionoOk && d.fallback, month);
 }
 
-// Applies "normal digits" / "SAN digits" to the visible objects
+// Diagnostic mode, TFT1: daily drift [ms/day] and the last correction passed to adjtime() [ms per 10 min]
+static void updateDiag()
+{
+    if (!diagMode) return;
+    char a[12], b[12];
+    snprintf(a, sizeof(a), "%.0f", driftAv);
+    snprintf(b, sizeof(b), "%d", lastAdjMs);
+    if (strcmp(a, diagDriftTxt) != 0) { strcpy(diagDriftTxt, a); lv_label_set_text(lblDrift, a); }
+    if (strcmp(b, diagAdjTxt)   != 0) { strcpy(diagAdjTxt, b);   lv_label_set_text(lblAdj, b); }
+}
+
+// Shows the right clock object: dashes (RTC not set), normal digits or SAN digits
 static void applyClockMode(bool valid)
 {
-    if (useSan && valid) {
-        lv_obj_add_flag(lblTime, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_clear_flag(sanBox, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_invalidate(sanBox);
-    } else {
-        lv_obj_clear_flag(lblTime, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(sanBox, LV_OBJ_FLAG_HIDDEN);
-    }
+    const bool san    = useSan && valid;
+    const bool normal = valid && !useSan;
+    setHidden(lblTime, valid);
+    setHidden(timeRow, !normal);
+    setHidden(sanBox,  !san);
+    if (san) lv_obj_invalidate(sanBox);
 }
 
 // Only reads and displays the system time (the RTC). Setting/correcting it is done elsewhere.
@@ -1039,13 +1232,14 @@ static void updateClock()
     static time_t lastKey = (time_t)-1;
     static bool   lastSan = false;
     static bool   lastLocal = false;
+    static char   cHH[3] = "", cMM[3] = "", cSS[3] = "";
     const time_t now   = time(nullptr);
     const bool   valid = timeIsValid(now);
     const time_t key   = valid ? now : 0;
     if (key == lastKey && useSan == lastSan && useLocal == lastLocal) return;    // refresh only once per second
     const bool modeChanged = (useSan != lastSan) || (lastKey == (time_t)-1) || ((key == 0) != (lastKey == 0));
     if (useLocal != lastLocal || lastKey == (time_t)-1) {
-        lv_label_set_text(lblTimeCap, useLocal ? "RTC LOCAL" : "RTC UTC");
+        setBoldText(lblTimeCap, lblTimeCap2, useLocal ? "RTC LOCAL" : "RTC UTC");
     }
     lastKey   = key;
     lastSan   = useSan;
@@ -1066,9 +1260,13 @@ static void updateClock()
         sanDigit[4] = t.tm_sec  / 10; sanDigit[5] = t.tm_sec  % 10;
         lv_obj_invalidate(sanBox);
     } else {
-        char buf[12];
-        snprintf(buf, sizeof(buf), "%02d:%02d:%02d", t.tm_hour, t.tm_min, t.tm_sec);
-        lv_label_set_text(lblTime, buf);
+        char hh[3], mm[3], ss[3];
+        snprintf(hh, sizeof(hh), "%02d", t.tm_hour);
+        snprintf(mm, sizeof(mm), "%02d", t.tm_min);
+        snprintf(ss, sizeof(ss), "%02d", t.tm_sec);
+        if (strcmp(hh, cHH)) { strcpy(cHH, hh); lv_label_set_text(lblHH, hh); }
+        if (strcmp(mm, cMM)) { strcpy(cMM, mm); lv_label_set_text(lblMM, mm); }
+        if (strcmp(ss, cSS)) { strcpy(cSS, ss); lv_label_set_text(lblSS, ss); }
     }
     if (modeChanged) applyClockMode(true);
 }
@@ -1101,7 +1299,7 @@ static void updateBeacon(bool force)
 static void bandStep(int dir)
 {
     bandIdx = (bandIdx + dir + 5) % 5;
-    lv_label_set_text(lblBand, bandName[bandIdx]);
+    setBoldText(lblBand, lblBand2, bandName[bandIdx]);
     updateBeacon(true);
 }
 
@@ -1155,9 +1353,10 @@ static void scheduler()
 
 // ----------------------------------------------------------------------------
 //  Touch
-//    TFT2 (left):  short tap = switch page; long press on the right part = SAN digits (page 2);
-//                  two fingers (left part + right part) = clock UTC <-> local (page 2)
-//    TFT1 (right): page 2 only: left half = band down, right half = band up
+//    TFT2 (left):  short tap = switch page; long press on the right half = SAN digits (page 2);
+//                  long press on the left half = clock UTC <-> local (page 2)
+//    TFT1 (right): page 2 only: short tap on the left half = band down, on the right half = band up
+//    TFT1 + TFT2 : two fingers held for DIAG_PRESS_MS = diagnostic mode; any touch leaves it
 // ----------------------------------------------------------------------------
 static TouchRegion classifyTouch(int y)
 {
@@ -1182,7 +1381,8 @@ static void handleTouch()
     static bool        wasDown     = false;
     static uint32_t    pressMs     = 0;
     static bool        longHandled = false;
-    static bool        twoFired    = false;
+    static uint32_t    bothMs      = 0;              // when two fingers (TFT1 + TFT2) were first seen together
+    static bool        diagFired   = false;
     static TouchRegion region      = REG_TFT2_LEFT;
 
     FT6336U_TouchPointType tp = ft6336u.scan();
@@ -1199,40 +1399,50 @@ static void handleTouch()
         region      = classifyTouch(tp.tp[idx].y);
         pressMs     = nowMs;
         longHandled = false;
-        if (page == 1) {                            // band selection works at once on touch-down
-            if (region == REG_TFT1_LEFT)  bandStep(-1);
-            if (region == REG_TFT1_RIGHT) bandStep(+1);
+        if (diagMode) {                             // any touch leaves the diagnostic mode
+            setDiag(false);
+            longHandled = true;                     // ... and does nothing else
         }
     }
 
-    // Two fingers on TFT2, one on its left part and one on its right part: UTC <-> local time.
-    // Fires once per gesture and cancels the tap / long press of this touch.
-    if (active == 2) {
+    // Two fingers held at once, one on TFT1 and one on TFT2: diagnostic mode.
+    if (active == 2 && !diagMode) {
         const TouchRegion r0 = classifyTouch(tp.tp[0].y);
         const TouchRegion r1 = classifyTouch(tp.tp[1].y);
-        const bool onTft2 = (r0 == REG_TFT2_LEFT || r0 == REG_TFT2_RIGHT) &&
-                            (r1 == REG_TFT2_LEFT || r1 == REG_TFT2_RIGHT);
-        if (onTft2) {
-            longHandled = true;
-            if (!twoFired && r0 != r1) {
-                twoFired = true;
-                if (page == 1) useLocal = !useLocal;
+        const bool t1_0 = (r0 == REG_TFT1_LEFT || r0 == REG_TFT1_RIGHT);
+        const bool t1_1 = (r1 == REG_TFT1_LEFT || r1 == REG_TFT1_RIGHT);
+        if (t1_0 != t1_1) {                         // exactly one of them is on TFT1
+            longHandled = true;                     // this touch is no longer a tap / long press
+            if (bothMs == 0) bothMs = nowMs;
+            if (!diagFired && (nowMs - bothMs) >= DIAG_PRESS_MS) {
+                diagFired = true;
+                setDiag(true);
             }
+        } else {
+            bothMs = 0;
         }
-    } else if (active == 0) {
-        twoFired = false;
+    } else {
+        bothMs = 0;
+        if (active == 0) diagFired = false;
     }
 
     if (down && !longHandled && (nowMs - pressMs) >= LONG_PRESS_MS) {
         longHandled = true;                         // after this the release is no longer a tap
-        if (page == 1 && region == REG_TFT2_RIGHT) {
-            useSan = !useSan;                       // SAN digits <-> normal digits
+        if (page == 1) {
+            if (region == REG_TFT2_RIGHT) useSan = !useSan;        // SAN digits <-> normal digits
+            if (region == REG_TFT2_LEFT)  useLocal = !useLocal;    // UTC <-> local time
         }
     }
 
-    if (!down && wasDown) {                         // release (edge)
-        if (!longHandled && (region == REG_TFT2_LEFT || region == REG_TFT2_RIGHT)) {
-            showPage(page == 0 ? 1 : 0);            // short tap on TFT2
+    if (!down && wasDown) {                         // release (edge) = short tap
+        if (!longHandled) {
+            if (region == REG_TFT2_LEFT || region == REG_TFT2_RIGHT) {
+                showPage(page == 0 ? 1 : 0);        // short tap on TFT2: switch page
+            } else if (page == 1 && region == REG_TFT1_LEFT) {
+                bandStep(-1);                       // TFT1 left half: band down
+            } else if (page == 1 && region == REG_TFT1_RIGHT) {
+                bandStep(+1);                       // TFT1 right half: band up
+            }
         }
     }
     wasDown = down;
@@ -1270,7 +1480,7 @@ void setup()
 
     lvgl_port_init();
     buildUi();
-    showSolarData(NAN, NAN, -1, -1);
+    showSolarData(NAN, NAN, -1, -1, false, 0);
 
     // The RTC runs on UTC; the TZ variable only matters for localtime_r() (local clock, download window)
     setenv("TZ", TZ_LOCAL_STRING, 1);
@@ -1305,6 +1515,7 @@ void loop()
     updateClock();
     updateBeacon(false);
     refreshSolar();
+    updateDiag();
     scheduler();
     lv_timer_handler();
     delay(5);
