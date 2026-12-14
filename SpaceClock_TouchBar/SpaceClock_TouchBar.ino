@@ -109,7 +109,7 @@ static const float qthLong = 19.95f;
 #define STORM_LED_PERIOD_MS    2000
 #define STORM_TEXT_PERIOD_MS   10000            // warning text: shown for STORM_TEXT_SHOW_MS (3 s) every 10 s
 #define STORM_TEXT_SHOW_MS     3000
-#define STORM_FONT            FONT_BAND         // font of the warning text (same as the band label)
+#define STORM_LETTER_SPACE   -1                 // slightly tighter letters, so a larger font fits
 #define STORM_COL_APPROACH    0xFFFFFF          // "APR.STORM" (level 1): white
 #define STORM_COL_STORM       0xFFD400          // level 2: yellow
 #define STORM_COL_SEVERE      0xFF3030          // level 3: red
@@ -1373,7 +1373,12 @@ static void buildUi()
 
     // ---- Storm warning (over TFT1 on every page, hidden most of the time) ----
     cardStorm = makeCard(HALF_W, COL_BLUE_TOP, COL_BLUE_BOTTOM, COL_BLUE_BORDER);   // theme is set when shown
-    lblStorm  = makeLabel(cardStorm, STORM_FONT, STORM_COL_APPROACH, "");
+    lblStorm  = makeLabel(cardStorm, &lv_font_montserrat_16, STORM_COL_APPROACH, "");
+    lv_obj_set_style_border_width(cardStorm, 0, 0);            // no border of its own (it would show as a line)
+    lv_obj_set_style_text_letter_space(lblStorm, STORM_LETTER_SPACE, 0);
+    lv_obj_set_width(lblStorm, HALF_W - 4);                    // fixed width: no resize artifacts
+    lv_label_set_long_mode(lblStorm, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(lblStorm, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_add_flag(cardStorm, LV_OBJ_FLAG_HIDDEN);
 
     applyView();
@@ -1696,6 +1701,7 @@ static void stormProcessResult()
             stormMode = true;
             stormNextPollMs = millis() + STORM_POLL_ACTIVE_MIN * 60000UL;
             Serial.println("[STORM] storm mode on");
+            if (diagMode) setDiag(false);       // the diagnostic mode is left when a storm starts
         }
     } else if (stormMode) {
         if (++stormZeroPolls >= STORM_CLEAR_POLLS) stormEnd(inDownloadWindow(time(nullptr)));
@@ -1803,13 +1809,14 @@ static void stormLedUpdate()
 //  - all levels <= 1 : white "APR.STORM X!" (X = directions with level 1; N, E, S, W, C; up to 2 of them)
 //  - any level >= 2  : yellow (max 2) / red (max 3) "STORM X!" (X = directions with level >= 2, 1-2 letters,
 //                      none of them C); more than 2 directions or C: "STORM !"
-// A cover card in the colours of the current TFT1 page (navy / green / diagnostic orange) hides the normal
+// No warnings in the diagnostic mode (it is left when a storm starts).
+// A cover card in the colours of the current TFT1 page (navy / green) hides the normal
 // content while the text is shown; afterwards the page content is visible again.
 static void stormTextUpdate()
 {
     static bool shown = false;
     static char lastTxt[24] = "";
-    const bool want = stormMode && stormMax > 0 && ((millis() % STORM_TEXT_PERIOD_MS) < STORM_TEXT_SHOW_MS);
+    const bool want = stormMode && !diagMode && stormMax > 0 && ((millis() % STORM_TEXT_PERIOD_MS) < STORM_TEXT_SHOW_MS);
     if (!want) {
         if (shown) { shown = false; setHidden(cardStorm, true); }
         return;
@@ -1845,16 +1852,38 @@ static void stormTextUpdate()
 
     // colours of the page currently shown on TFT1
     static int lastTheme = -1;
-    const int theme = diagMode ? 2 : page;                       // 0 navy, 1 green, 2 diagnostic orange
+    const int theme = page;                                      // 0 navy, 1 green
     if (theme != lastTheme) {
         lastTheme = theme;
-        if (theme == 2)      setCardTheme(cardStorm, COL_ORANGE_TOP, COL_ORANGE_BOTTOM, COL_ORANGE_BORDER);
-        else if (theme == 1) setCardTheme(cardStorm, COL_GREEN_TOP,  COL_GREEN_BOTTOM,  COL_GREEN_BORDER);
+        if (theme == 1) setCardTheme(cardStorm, COL_GREEN_TOP,  COL_GREEN_BOTTOM,  COL_GREEN_BORDER);
         else                 setCardTheme(cardStorm, COL_BLUE_TOP,   COL_BLUE_BOTTOM,   COL_BLUE_BORDER);
     }
 
     if (!shown || strcmp(txt, lastTxt) != 0) {
-        lv_obj_set_style_text_font(lblStorm, STORM_FONT, 0);
+        // largest enabled Montserrat size whose text fits into the display (enable 18..24 in lv_conf.h for more choice)
+        static const lv_font_t *const stormFonts[] = {
+            &lv_font_montserrat_26,
+#if LV_FONT_MONTSERRAT_24
+            &lv_font_montserrat_24,
+#endif
+#if LV_FONT_MONTSERRAT_22
+            &lv_font_montserrat_22,
+#endif
+#if LV_FONT_MONTSERRAT_20
+            &lv_font_montserrat_20,
+#endif
+#if LV_FONT_MONTSERRAT_18
+            &lv_font_montserrat_18,
+#endif
+            &lv_font_montserrat_16
+        };
+        const lv_font_t *font = stormFonts[(sizeof(stormFonts) / sizeof(stormFonts[0])) - 1];
+        for (size_t i = 0; i < sizeof(stormFonts) / sizeof(stormFonts[0]); i++) {
+            lv_point_t sz;
+            lv_txt_get_size(&sz, txt, stormFonts[i], STORM_LETTER_SPACE, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            if (sz.x <= HALF_W - 6) { font = stormFonts[i]; break; }
+        }
+        lv_obj_set_style_text_font(lblStorm, font, 0);
         lv_obj_set_style_text_color(lblStorm, lv_color_hex(color), 0);
         lv_label_set_text(lblStorm, txt);
         strcpy(lastTxt, txt);
