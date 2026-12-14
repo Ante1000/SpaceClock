@@ -110,7 +110,7 @@ static const float qthLong = 19.95f;
 #define STORM_TEXT_PERIOD_MS   10000            // warning text: shown for STORM_TEXT_SHOW_MS (3 s) every 10 s
 #define STORM_TEXT_SHOW_MS     3000
 #define STORM_LETTER_SPACE   -1                 // slightly tighter letters, so a larger font fits
-#define STORM_COL_APPROACH    0xFFFFFF          // "APR.STORM" (level 1): white
+#define STORM_COL_APPROACH    0xFFFFFF          // "APR. STORM" (level 1): white
 #define STORM_COL_STORM       0xFFD400          // level 2: yellow
 #define STORM_COL_SEVERE      0xFF3030          // level 3: red
 
@@ -1806,7 +1806,7 @@ static void stormLedUpdate()
 }
 
 // Warning text over TFT1: for STORM_TEXT_SHOW_MS every STORM_TEXT_PERIOD_MS while the last answer has a level > 0.
-//  - all levels <= 1 : white "APR.STORM X!" (X = directions with level 1; N, E, S, W, C; up to 2 of them)
+//  - all levels <= 1 : white "APR. STORM X!" (X = directions with level 1; N, E, S, W, C; up to 2 of them)
 //  - any level >= 2  : yellow (max 2) / red (max 3) "STORM X!" (X = directions with level >= 2, 1-2 letters,
 //                      none of them C); more than 2 directions or C: "STORM !"
 // No warnings in the diagnostic mode (it is left when a storm starts).
@@ -1818,7 +1818,11 @@ static void stormTextUpdate()
     static char lastTxt[24] = "";
     const bool want = stormMode && !diagMode && stormMax > 0 && ((millis() % STORM_TEXT_PERIOD_MS) < STORM_TEXT_SHOW_MS);
     if (!want) {
-        if (shown) { shown = false; setHidden(cardStorm, true); }
+        if (shown) {
+            shown = false;
+            setHidden(cardStorm, true);
+            lv_obj_invalidate(lv_scr_act());            // full repaint: no remnants of the warning (thin line)
+        }
         return;
     }
 
@@ -1842,8 +1846,8 @@ static void stormTextUpdate()
     uint32_t color;
     if (stormMax <= 1) {
         color = STORM_COL_APPROACH;
-        if (count <= 2) snprintf(txt, sizeof(txt), "APR.STORM %s!", letters);
-        else            snprintf(txt, sizeof(txt), "APR.STORM !");
+        if (count <= 2) snprintf(txt, sizeof(txt), "APR. STORM %s!", letters);
+        else            snprintf(txt, sizeof(txt), "APR. STORM !");
     } else {
         color = (stormMax == 2) ? STORM_COL_STORM : STORM_COL_SEVERE;
         if (count >= 1 && count <= 2 && !hasC) snprintf(txt, sizeof(txt), "STORM %s!", letters);
@@ -1889,6 +1893,7 @@ static void stormTextUpdate()
         strcpy(lastTxt, txt);
         lv_obj_move_foreground(cardStorm);
         setHidden(cardStorm, false);
+        lv_obj_invalidate(lv_scr_act());
         shown = true;
     }
 }
