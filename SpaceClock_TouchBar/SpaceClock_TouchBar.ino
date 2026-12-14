@@ -107,8 +107,12 @@ static const float qthLong = 19.95f;
 #define STORM_LED_PIN          21               // blue LED, active HIGH
 #define STORM_LED_ON_MS        50
 #define STORM_LED_PERIOD_MS    2000
-#define STORM_TEXT_PERIOD_MS   10000            // warning text: shown for STORM_TEXT_SHOW_MS every 10 s
-#define STORM_TEXT_SHOW_MS     1000
+#define STORM_TEXT_PERIOD_MS   10000            // warning text: shown for STORM_TEXT_SHOW_MS (3 s) every 10 s
+#define STORM_TEXT_SHOW_MS     3000
+#define STORM_FONT            FONT_BAND         // font of the warning text (same as the band label)
+#define STORM_COL_APPROACH    0xFFFFFF          // "APR.STORM" (level 1): white
+#define STORM_COL_STORM       0xFFD400          // level 2: yellow
+#define STORM_COL_SEVERE      0xFF3030          // level 3: red
 
 // TEST ONLY: 1 = no storm requests, simulated answers are fed in instead, one step every STORM_TEST_STEP_MS:
 // N=1, N=2, N=3, N=3 + C=3, all 0, all 0 (storm mode ends). Works outside the download window too.
@@ -234,8 +238,9 @@ struct SpaceData {
 struct StormData {
     int  c, n, e, s, w;
     bool valid;                                  // false: the HTTP request / parsing failed
+    float capeC, liC;                            // CAPE [J/kg] and lifted index of the centre point (NAN: unknown)
 };
-static StormData      g_storm = { 0, 0, 0, 0, 0, false };
+static StormData      g_storm = { 0, 0, 0, 0, 0, false, NAN, NAN };
 static volatile bool  g_stormNew = false;        // a new answer is waiting to be processed
 static SpaceData      g_data = { NAN, NAN, NAN, -1, -1, false, false, 0, 0, false, NAN, NAN };
 static volatile bool  g_dirty = false;                 // new data waiting to be displayed
@@ -301,7 +306,7 @@ static lv_obj_t *timeRow, *lblHH, *lblC1, *lblMM, *lblC2, *lblSS;   // clock wit
 static lv_obj_t *lblUnit;                       // "MHz" / "*MHz"
 static lv_obj_t *cardDiag, *lblDrift, *lblAdj;  // diagnostic mode (TFT1)
 static lv_obj_t *cardStorm, *lblStorm;          // storm warning over TFT1
-static lv_obj_t *lblTemp;                       // diagnostic mode (TFT2): internal chip temperature
+static lv_obj_t *lblTemp, *lblStormInfo;        // diagnostic mode (TFT2): chip temperature, CAPE/LI of the centre point                       // diagnostic mode (TFT2): internal chip temperature
 static bool      diagMode  = false;
 static int       backlightLevel = BACKLIGHT_LEVEL;   // changed in the diagnostic mode
 static int       lastAdjMs = 0;                 // last correction passed to adjtime() [ms per 10 min]
@@ -910,6 +915,7 @@ static bool readStorm()
 
     // The answer is an array of 5 objects, each with a "current":{...} part. Find them one by one.
     int level[5];
+    float capeC = NAN, liC = NAN;                 // CAPE / lifted index of the centre point (shown in the diagnostic mode)
     int found = 0, pos = 0;
     while (found < 5) {
         int k = body.indexOf("\"current\"", pos);
@@ -925,6 +931,7 @@ static bool readStorm()
         if (isnan(wmo))  wmo = 0.0f;             // missing / null values count as "nothing"
         if (isnan(cape)) cape = 0.0f;
         if (isnan(li))   li = 0.0f;
+        if (found == 0) { capeC = cape; liC = li; }
         level[found++] = stormLevel((int)(wmo + 0.5f), cape, li);
     }
     if (found != 5) {
@@ -934,7 +941,7 @@ static bool readStorm()
     Serial.printf("[STORM] C%d N%d E%d S%d W%d\n", level[0], level[1], level[2], level[3], level[4]);
 
     portENTER_CRITICAL(&g_mux);
-    g_storm = { level[0], level[1], level[2], level[3], level[4], true };
+    g_storm = { level[0], level[1], level[2], level[3], level[4], true, capeC, liC };
     g_stormNew = true;
     portEXIT_CRITICAL(&g_mux);
     return true;
@@ -1304,8 +1311,11 @@ static void buildUi()
     lv_obj_t *timeBlock = lv_obj_get_parent(lblTime);
 
     lblTemp = makeLabel(timeBlock, FONT_UNIT, COL_VALUE, "TEMP=--.-C");   // diagnostic mode instead of the clock
-    lv_obj_align(lblTemp, LV_ALIGN_BOTTOM_MID, 0, -4);
+    lv_obj_align(lblTemp, LV_ALIGN_BOTTOM_MID, 0, -1);
     lv_obj_add_flag(lblTemp, LV_OBJ_FLAG_HIDDEN);
+    lblStormInfo = makeLabel(timeBlock, FONT_UNIT, COL_VALUE, "C=--J LI=--");   // last CAPE / LI of the centre cell
+    lv_obj_align(lblStormInfo, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_add_flag(lblStormInfo, LV_OBJ_FLAG_HIDDEN);
 
     // normal digits: HH : MM : SS as separate labels in a row, so the gaps around the colons can be wider
     timeRow = lv_obj_create(timeBlock);
@@ -1362,8 +1372,8 @@ static void buildUi()
     lv_obj_add_flag(cardDiag, LV_OBJ_FLAG_HIDDEN);
 
     // ---- Storm warning (over TFT1 on every page, hidden most of the time) ----
-    cardStorm = makeCard(HALF_W, 0x000000, 0x000000, 0xFFD400);
-    lblStorm  = makeLabel(cardStorm, FONT_VALUE, 0xFFD400, "");
+    cardStorm = makeCard(HALF_W, COL_BLUE_TOP, COL_BLUE_BOTTOM, COL_BLUE_BORDER);   // theme is set when shown
+    lblStorm  = makeLabel(cardStorm, STORM_FONT, STORM_COL_APPROACH, "");
     lv_obj_add_flag(cardStorm, LV_OBJ_FLAG_HIDDEN);
 
     applyView();
@@ -1534,6 +1544,16 @@ static void updateDiag()
         char t[16];
         snprintf(t, sizeof(t), "TEMP=%.1fC", temperatureRead());
         if (strcmp(t, tempTxt) != 0) { strcpy(tempTxt, t); lv_label_set_text(lblTemp, t); }
+
+        StormData sd;                                // last CAPE / lifted index of the centre cell
+        portENTER_CRITICAL(&g_mux);
+        sd = g_storm;
+        portEXIT_CRITICAL(&g_mux);
+        char info[24];
+        if (isnan(sd.capeC) || isnan(sd.liC)) snprintf(info, sizeof(info), "C=--J LI=--");
+        else                                  snprintf(info, sizeof(info), "C=%.0fJ LI=%.1f", sd.capeC, sd.liC);
+        static char lastInfo[24] = "";
+        if (strcmp(info, lastInfo) != 0) { strcpy(lastInfo, info); lv_label_set_text(lblStormInfo, info); }
     }
 }
 
@@ -1545,6 +1565,7 @@ static void applyClockMode(bool valid)
     setHidden(lblTimeCap,  diagMode);               // diagnostic mode: temperature instead of the clock
     setHidden(lblTimeCap2, diagMode);
     setHidden(lblTemp,     !diagMode);
+    setHidden(lblStormInfo, !diagMode);
     setHidden(lblTime, valid || diagMode);
     setHidden(timeRow, !normal || diagMode);
     setHidden(sanBox,  !san || diagMode);
@@ -1760,7 +1781,7 @@ static void stormTestStep()
     const int *v = seq[step];
     Serial.printf("[STORM-TEST] step %d: C%d N%d E%d S%d W%d\n", step, v[0], v[1], v[2], v[3], v[4]);
     portENTER_CRITICAL(&g_mux);
-    g_storm = { v[0], v[1], v[2], v[3], v[4], true };
+    g_storm = { v[0], v[1], v[2], v[3], v[4], true, 150.0f * step, -1.5f * step };   // made-up CAPE / LI values
     g_stormNew = true;
     portEXIT_CRITICAL(&g_mux);
     step = (step + 1) % 6;
@@ -1779,10 +1800,11 @@ static void stormLedUpdate()
 }
 
 // Warning text over TFT1: for STORM_TEXT_SHOW_MS every STORM_TEXT_PERIOD_MS while the last answer has a level > 0.
-//  - all levels <= 1 : yellow "APR.STORM X!" (X = directions with level 1; N, E, S, W, C; up to 2 of them)
-//  - any level >= 2  : orange (max 2) / red (max 3) "STORM X!" (X = directions with level >= 2, 1-2 letters,
+//  - all levels <= 1 : white "APR.STORM X!" (X = directions with level 1; N, E, S, W, C; up to 2 of them)
+//  - any level >= 2  : yellow (max 2) / red (max 3) "STORM X!" (X = directions with level >= 2, 1-2 letters,
 //                      none of them C); more than 2 directions or C: "STORM !"
-// The font is the largest one that fits into the 160 px of the display.
+// A cover card in the colours of the current TFT1 page (navy / green / diagnostic orange) hides the normal
+// content while the text is shown; afterwards the page content is visible again.
 static void stormTextUpdate()
 {
     static bool shown = false;
@@ -1812,26 +1834,28 @@ static void stormTextUpdate()
     char txt[24];
     uint32_t color;
     if (stormMax <= 1) {
-        color = 0xFFD400;                                       // yellow
+        color = STORM_COL_APPROACH;
         if (count <= 2) snprintf(txt, sizeof(txt), "APR.STORM %s!", letters);
         else            snprintf(txt, sizeof(txt), "APR.STORM !");
     } else {
-        color = (stormMax == 2) ? 0xFB923C : 0xFF3030;          // orange / red
+        color = (stormMax == 2) ? STORM_COL_STORM : STORM_COL_SEVERE;
         if (count >= 1 && count <= 2 && !hasC) snprintf(txt, sizeof(txt), "STORM %s!", letters);
         else                                  snprintf(txt, sizeof(txt), "STORM !");
     }
 
+    // colours of the page currently shown on TFT1
+    static int lastTheme = -1;
+    const int theme = diagMode ? 2 : page;                       // 0 navy, 1 green, 2 diagnostic orange
+    if (theme != lastTheme) {
+        lastTheme = theme;
+        if (theme == 2)      setCardTheme(cardStorm, COL_ORANGE_TOP, COL_ORANGE_BOTTOM, COL_ORANGE_BORDER);
+        else if (theme == 1) setCardTheme(cardStorm, COL_GREEN_TOP,  COL_GREEN_BOTTOM,  COL_GREEN_BORDER);
+        else                 setCardTheme(cardStorm, COL_BLUE_TOP,   COL_BLUE_BOTTOM,   COL_BLUE_BORDER);
+    }
+
     if (!shown || strcmp(txt, lastTxt) != 0) {
-        const lv_font_t *fonts[3] = { &lv_font_montserrat_26, &lv_font_montserrat_16, FONT_CAPTION };
-        const lv_font_t *font = fonts[2];
-        for (int i = 0; i < 3; i++) {
-            lv_point_t sz;
-            lv_txt_get_size(&sz, txt, fonts[i], 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-            if (sz.x <= HALF_W - 10) { font = fonts[i]; break; }
-        }
-        lv_obj_set_style_text_font(lblStorm, font, 0);
+        lv_obj_set_style_text_font(lblStorm, STORM_FONT, 0);
         lv_obj_set_style_text_color(lblStorm, lv_color_hex(color), 0);
-        lv_obj_set_style_border_color(cardStorm, lv_color_hex(color), 0);
         lv_label_set_text(lblStorm, txt);
         strcpy(lastTxt, txt);
         lv_obj_move_foreground(cardStorm);
