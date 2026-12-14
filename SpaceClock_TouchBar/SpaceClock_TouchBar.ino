@@ -1186,13 +1186,49 @@ static uint32_t kColor(int k)
     return COL_BAD;
 }
 
-// SFI: green from 100 up in March-October, from 85 up in the other months; otherwise white
+// "Very good propagation" SFI limit, summer value, following the 11-year solar cycle.
+// Cosine model: maximum 180 at 2024.5, minimum 85 at 2019.0 and 2030.0 (period 11 years):
+//   limit = 132.5 + 47.5 * cos(2*pi*(year - 2024.5) / 11)
+#define SFI_LIMIT_MAX        180.0f
+#define SFI_LIMIT_MIN         85.0f
+#define SFI_CYCLE_MAX_YEAR  2024.5f
+#define SFI_CYCLE_YEARS      11.0f
+#define SFI_WINTER_FACTOR     0.8f   // November-February: 0.8 * summer limit
+#define SFI_LIMIT_NO_RTC    100      // used until the RTC is valid
+
+// Decimal year (UTC) of "now"; NAN when the RTC is not valid
+static float currentDecimalYear()
+{
+    const time_t now = time(nullptr);
+    if (!timeIsValid(now)) return NAN;
+    struct tm t;
+    gmtime_r(&now, &t);
+    const float daysInYear = (((t.tm_year + 1900) % 4 == 0) && (((t.tm_year + 1900) % 100 != 0) || ((t.tm_year + 1900) % 400 == 0))) ? 366.0f : 365.0f;
+    return (float)(t.tm_year + 1900) + ((float)t.tm_yday + 0.5f) / daysInYear;
+}
+
+static float sfiSummerLimit(float decimalYear)
+{
+    const float mid = 0.5f * (SFI_LIMIT_MAX + SFI_LIMIT_MIN);
+    const float amp = 0.5f * (SFI_LIMIT_MAX - SFI_LIMIT_MIN);
+    return mid + amp * cosf(2.0f * (float)M_PI * (decimalYear - SFI_CYCLE_MAX_YEAR) / SFI_CYCLE_YEARS);
+}
+
+// Limit actually applied for the given month (1..12; 0 = RTC not set)
+static int sfiLimitNow(int month)
+{
+    const float y = currentDecimalYear();
+    if (isnan(y) || month == 0) return SFI_LIMIT_NO_RTC;
+    float lim = sfiSummerLimit(y);
+    if (month == 11 || month == 12 || month == 1 || month == 2) lim *= SFI_WINTER_FACTOR;
+    return (int)(lim + 0.5f);
+}
+
+// SFI: green when it reaches the current limit, otherwise white
 static uint32_t sfiColor(int sfi, int month)
 {
     if (sfi <= 0) return COL_VALUE;
-    const bool marToOct = (month >= 3 && month <= 10);
-    const int  limit    = (month == 0 || marToOct) ? 100 : 85;   // RTC not set: use the summer limit
-    return (sfi >= limit) ? COL_OK : COL_VALUE;
+    return (sfi >= sfiLimitNow(month)) ? COL_OK : COL_VALUE;
 }
 
 static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, bool backupStation, int month, bool lufStar)
@@ -1239,7 +1275,7 @@ static void refreshSolar()
 
     static int  lastState  = -1;
     static long lastMinute = -1;
-    const int state = (ionoOk ? 2 : 0) + (idxOk ? 1 : 0) + 4 * month + (lufStar ? 64 : 0);
+    const int state = (ionoOk ? 2 : 0) + (idxOk ? 1 : 0) + 4 * month + (lufStar ? 64 : 0) + 1000 * sfiLimitNow(month);
     if (!fresh && state == lastState && minuteKey == lastMinute) return;
     lastState  = state;
     lastMinute = minuteKey;
