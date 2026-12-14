@@ -112,10 +112,10 @@ static const float qthLong = 19.95f;
 #define STORM_LETTER_SPACE   -1                 // slightly tighter letters, so a larger font fits
 #define STORM_COL_APPROACH    0xFFFFFF          // "APR. STORM" (level 1): white
 #define STORM_COL_STORM       0xFFD400          // level 2: yellow
-#define STORM_COL_SEVERE      0xFF6B6B          // level 3: light red (easier to read than pure red)
+#define STORM_COL_SEVERE      0xFF8A8A          // level 3: light red (easier to read than pure red)
 
 // TEST ONLY: 1 = no storm requests, simulated answers are fed in instead, one step every STORM_TEST_STEP_MS:
-// N=1, N=2, N=3, N=3 + C=3, all 0, all 0 (storm mode ends). Works outside the download window too.
+// NE=1, NE=2, NE=3, NE=3 + C=3, all 0, all 0 (storm mode ends). Works outside the download window too.
 // Set to 0 for normal operation.
 #define STORM_TEST             1
 #define STORM_TEST_STEP_MS     30000
@@ -1379,6 +1379,7 @@ static void buildUi()
     lv_obj_set_width(lblStorm, HALF_W - 4);                    // fixed width: no resize artifacts
     lv_label_set_long_mode(lblStorm, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_align(lblStorm, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_translate_y(lblStorm, 5, 0);               // the warning sits 5 px lower
     lv_obj_add_flag(cardStorm, LV_OBJ_FLAG_HIDDEN);
 
     applyView();
@@ -1778,10 +1779,10 @@ static void stormTestStep()
     if ((int32_t)(millis() - nextMs) < 0) return;
     nextMs = millis() + STORM_TEST_STEP_MS;
     //                               C  N  E  S  W
-    static const int seq[6][5] = { { 0, 1, 0, 0, 0 },     // N = 1
-                                   { 0, 2, 0, 0, 0 },     // N = 2
-                                   { 0, 3, 0, 0, 0 },     // N = 3
-                                   { 3, 3, 0, 0, 0 },     // N = 3 and C = 3
+    static const int seq[6][5] = { { 0, 1, 1, 0, 0 },     // N = 1, E = 1
+                                   { 0, 2, 2, 0, 0 },     // N = 2, E = 2
+                                   { 0, 3, 3, 0, 0 },     // N = 3, E = 3
+                                   { 3, 3, 3, 0, 0 },     // N = 3, E = 3 and C = 3
                                    { 0, 0, 0, 0, 0 },     // clear (1st of 2)
                                    { 0, 0, 0, 0, 0 } };   // clear (2nd) -> storm mode ends
     const int *v = seq[step];
