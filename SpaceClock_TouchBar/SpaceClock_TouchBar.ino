@@ -62,6 +62,13 @@ static const char *NTP_SERVER_1 = "tempus2.gum.gov.pl";
 static const char *NTP_SERVER_2 = "pl.pool.ntp.org";
 #define NTP_DAILY_HOUR_UTC  7        // daily NTP sync + drift measurement at HH:15 UTC
 
+// Data downloads (ionosonde, K/SFI) happen only in this window of the day, hours in the time
+// zone set by TZ_STRING below (with the default "UTC0" that is UTC). TO is exclusive: 8..24 = 08:00-23:59.
+// Ionosonde data (MUF/foF2/foE) is fetched every 30 min (HH:15, HH:45), K and SFI every hour (HH:45).
+// Outside the window nothing is downloaded (except the first session after power-up and the daily NTP sync).
+#define DOWNLOAD_HOUR_FROM  8
+#define DOWNLOAD_HOUR_TO    24
+
 // KC2G ionosonde stations: the primary one and a fallback (taken from the original program)
 static const char *IONO_URL         = "https://prop.kc2g.com/api/stations.json";
 static const char *STATION_PRIMARY  = "PQ052";   // Pruhonice, Czechia
@@ -1108,12 +1115,23 @@ static void scheduler()
     gmtime_r(&now, &t);
     const int token = t.tm_yday * 1440 + t.tm_hour * 60 + t.tm_min;
 
-    if ((t.tm_min == 15 || t.tm_min == 45) && token != lastNetToken) {
-        lastNetToken = token;
-        uint32_t req = REQ_IONO;                              // MUF/foF2/foE every 30 min
-        if (t.tm_min == 45) req |= REQ_INDICES;               // K/SFI every hour
+    struct tm lt;                                             // hour of the day in the TZ_STRING zone
+    localtime_r(&now, &lt);
+    const bool inWindow = (lt.tm_hour >= DOWNLOAD_HOUR_FROM && lt.tm_hour < DOWNLOAD_HOUR_TO);
+
+    if (token != lastNetToken) {
+        uint32_t req = 0;
+        if (inWindow) {
+            if (t.tm_min == 15 || t.tm_min == 45) req |= REQ_IONO;       // MUF/foF2/foE every 30 min
+            if (t.tm_min == 45) req |= REQ_INDICES;                       // K/SFI every hour
+            // first minute of the window: the data went stale overnight, refresh both at once
+            if (lt.tm_hour == DOWNLOAD_HOUR_FROM && t.tm_min == 0) req |= REQ_IONO | REQ_INDICES;
+        }
         if (t.tm_hour == NTP_DAILY_HOUR_UTC && t.tm_min == 15) req |= REQ_NTP | REQ_DAILY;
-        requestNet(req);
+        if (req) {
+            lastNetToken = token;
+            requestNet(req);
+        }
     }
 
     if (t.tm_min % 10 == 0 && token != lastCalToken) {
