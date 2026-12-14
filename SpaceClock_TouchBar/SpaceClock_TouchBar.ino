@@ -98,7 +98,7 @@ static const char *HTTP_USER_AGENT  = "ESP32-SpaceClock";
 
 // If a download fails, the last good values stay on the screen for this long, then "--" is shown
 #define IONO_STALE_MS   (3UL  * 3600UL * 1000UL)  // MUF / LUF (ionosonde data): 3 h
-#define INDICES_STALE_MS (12UL * 3600UL * 1000UL) // K and SFI: 12 h
+#define INDICES_STALE_MS (24UL * 3600UL * 1000UL) // K and SFI: 24 h
 
 // RTC temperature compensation (from the original program). These constants were tuned for
 // another board/CPU - re-calibrate them for this one (see rtcCorrection()).
@@ -363,12 +363,14 @@ static float solarZenithRad(float latDeg, float lonDeg, time_t t)
 }
 
 // LUF when foE is not available (shown as "*LUF"): depends on the solar zenith angle at the
-// ionosonde station and on SFI. Unknown SFI is taken as 70 (neutral). NAN if no position / no RTC.
+// ionosonde station and on SFI. The last known SFI is used even when it is older than
+// INDICES_STALE_MS; if SFI has never been downloaded there is no result (NAN, shown as "--").
+// NAN also if no position / no RTC.
 static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, time_t now)
 {
-    if (isnan(latDeg) || isnan(lonDeg) || !timeIsValid(now)) return NAN;
+    if (isnan(latDeg) || isnan(lonDeg) || sfi <= 0 || !timeIsValid(now)) return NAN;
     const float zRad = solarZenithRad(latDeg, lonDeg, now);
-    const float sfiUsed = (sfi > 0) ? (float)sfi : 70.0f;
+    const float sfiUsed = (float)sfi;
     float c = fmaxf(cosf(zRad), 0.0f);
     float luf = 1.6f + 5.5f * powf(c, 0.375f) * sqrtf(1.0f + 0.004f * (sfiUsed - 70.0f));
     return luf;
@@ -1249,7 +1251,7 @@ static void refreshSolar()
             IonoReading r = { d.fof2, d.mufd, d.foe };
             luf = (float)estimate_luf(&r);          // the author's method (needs foE)
         } else {
-            luf = lufWithoutFoe(d.lat, d.lon, idxOk ? d.sfi : -1, nowT);
+            luf = lufWithoutFoe(d.lat, d.lon, d.idxOk ? d.sfi : -1, nowT);
         }
     }
     showSolarData(luf, muf, idxOk ? d.k : -1, idxOk ? d.sfi : -1, ionoOk && d.fallback, month, lufStar);
