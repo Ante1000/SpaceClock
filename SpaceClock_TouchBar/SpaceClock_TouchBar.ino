@@ -292,7 +292,19 @@ static double clamp_double(double val, double min_val, double max_val)
     return val;
 }
 
-static double estimate_luf(const IonoReading *r)
+// Daytime multiplier of foE: 1.70 base + seasonal part (0.05 in mid January ... 0.15 in mid July)
+// + logarithmic SFI part (above SFI 80, no upper limit). doy = day of year 1..366 (<= 0: unknown,
+// then the annual mean 0.10 is used); sfi <= 0 means unknown: no SFI part.
+static float lufMultiplier(int doy, float sfi)
+{
+    const float mBase   = 1.70f;
+    const float mSeason = (doy > 0) ? 0.10f + 0.05f * sinf(2.0f * (float)M_PI * ((float)doy - 105.0f) / 365.0f) : 0.10f;
+    float mSfi = 0.0f;
+    if (sfi > 80.0f) mSfi = 0.11f * logf(sfi / 80.0f);
+    return mBase + mSeason + mSfi;
+}
+
+static double estimate_luf(const IonoReading *r, int doy, float sfi)
 {
     if (r == NULL) return NAN;
 
@@ -304,7 +316,7 @@ static double estimate_luf(const IonoReading *r)
         return NAN;
     }
 
-    double est = has_foe ? (1.8 * r->foe) : 2.2;
+    double est = has_foe ? ((double)lufMultiplier(doy, sfi) * r->foe) : 2.2;
     est = clamp_double(est, 1.5, 25.0);
 
     if (has_mufd && est > r->mufd) {
@@ -370,25 +382,22 @@ static float solarZenithRad(float latDeg, float lonDeg, time_t t)
     return acosf(cz);
 }
 
-// Night-time LUF base for ~50 deg N (used when foE is missing): seasonal base + K index + SFI + very
-// low foF2. Range of the result is 1.8 .. 4.9 MHz, so no extra clamping is needed.
-// month: 1..12 (already shifted by 6 for the southern hemisphere); k, sfi, fof2: NAN if unknown.
-static float nightLufBase(int month, float k, float sfi, float fof2)
+// Night-time LUF base for ~50 deg N (used when foE is missing): seasonal base (day of year) + K + SFI.
+// Seasonal base: cosine, 1.5 MHz on 15 January ... 2.5 MHz on 15 July (ITU-based).
+// doy: day of year 1..366 (shifted by half a year on the southern hemisphere); k, sfi: NAN if unknown.
+static float nightLufBase(int doy, float k, float sfi)
 {
-    float luf = 2.2f;                                         // spring / autumn
-    if (month == 11 || month == 12 || month == 1 || month == 2) luf = 1.8f;   // winter: lowest atmospheric noise
-    else if (month >= 5 && month <= 8) luf = 2.8f;           // summer: thunderstorm noise (QRN)
+    float luf = 2.0f - 0.5f * cosf(2.0f * (float)M_PI * ((float)doy - 15.0f) / 365.0f);
 
     if (!isnan(k) && k > 2.0f)       luf += 0.25f * (k - 2.0f);   // geomagnetic disturbance
     if (!isnan(sfi) && sfi > 120.0f) luf += 0.15f;                // high solar flux
-    if (!isnan(fof2) && fof2 > 0.0f && fof2 < 2.5f) luf += 0.20f; // very low night foF2
     return luf;
 }
 
-// LUF when foE is not available (shown as "*LUF"), one formula for day and night:
-//   LUF = max( night base, 1.6 + 5.5 * cos(z)^0.375 * sqrt(1 + 0.004 * (SFI - 70)) ),  limited to the MUF
-// where z is the solar zenith angle at the ionosonde; cos(z) is taken as 0 with the sun below the
-// horizon, so at night the second term is 1.6 and the night base always wins.
+// LUF when foE is not available (shown as "*LUF"):
+//   night (sun below the horizon at the ionosonde):  LUF = night base
+//   day:  LUF = max( night base, 1.6 + 5.5 * cos(z)^0.375 * sqrt(1 + 0.004 * (SFI - 70)) )
+//   always limited to the MUF; z = solar zenith angle at the ionosonde.
 // The last known SFI/K are used even when older than INDICES_STALE_MS. Daytime without any SFI
 // gives NAN (shown as "--"); at night SFI is not required. NAN also if no position / no RTC.
 static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, int k, float fof2, float mufd, time_t now)
@@ -398,12 +407,12 @@ static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, int k, float fof
 
     struct tm u;
     gmtime_r(&now, &u);
-    int month = u.tm_mon + 1;
-    if (latDeg < 0.0f) month = (month + 5) % 12 + 1;          // southern hemisphere: seasons swapped
+    int doy = u.tm_yday + 1;
+    if (latDeg < 0.0f) doy += 183;                            // southern hemisphere: seasons swapped
 
     const float sfiF = (sfi > 0) ? (float)sfi : NAN;
     const float kF   = (k >= 0) ? (float)k : NAN;
-    float luf = nightLufBase(month, kF, sfiF, fof2);
+    float luf = nightLufBase(doy, kF, sfiF);
 
     if (c > 0.0f) {                                           // sun above the horizon
         if (isnan(sfiF)) return NAN;
@@ -1163,6 +1172,17 @@ static void buildUi()
     lblMM = makeLabel(timeRow, FONT_VALUE, COL_VALUE, "00");
     lblC2 = makeLabel(timeRow, FONT_VALUE, COL_VALUE, ":");
     lblSS = makeLabel(timeRow, FONT_VALUE, COL_VALUE, "00");
+    {   // Seconds label gets a fixed width (widest digit x 2): the row is re-centered only when the minute changes
+        lv_coord_t wMax = 0;
+        for (char ch = '0'; ch <= '9'; ch++) {
+            char one[2] = { ch, 0 };
+            lv_point_t sz;
+            lv_txt_get_size(&sz, one, FONT_VALUE, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            if (sz.x > wMax) wMax = sz.x;
+        }
+        lv_obj_set_width(lblSS, 2 * wMax);
+        lv_obj_set_style_text_align(lblSS, LV_TEXT_ALIGN_LEFT, 0);
+    }
     lv_obj_add_flag(timeRow, LV_OBJ_FLAG_HIDDEN);
 
     sanBox = lv_obj_create(timeBlock);              // SAN digits: same place as the value label
@@ -1329,7 +1349,9 @@ static void refreshSolar()
         muf = d.mufd;
         if (haveFoe && !altActive) {
             IonoReading r = { d.fof2, d.mufd, d.foe };
-            luf = (float)estimate_luf(&r);          // the author's method (needs foE)
+            int doy = 0;
+            if (timeIsValid(nowT)) { struct tm u; gmtime_r(&nowT, &u); doy = u.tm_yday + 1; }
+            luf = (float)estimate_luf(&r, doy, d.idxOk ? (float)d.sfi : -1.0f);   // the author's method (needs foE)
         } else {
             luf = lufWithoutFoe(d.lat, d.lon, d.idxOk ? d.sfi : -1, d.idxOk ? d.k : -1, d.fof2, d.mufd, nowT);
         }
@@ -1542,10 +1564,17 @@ static void handleTouch()
         const bool t1_1 = (r1 == REG_TFT1_LEFT || r1 == REG_TFT1_RIGHT);
         if (t1_0 != t1_1) {                         // exactly one of them is on TFT1
             longHandled = true;                     // this touch is no longer a tap / long press
-            if (bothMs == 0) bothMs = nowMs;
-            if (!diagFired && (nowMs - bothMs) >= DIAG_PRESS_MS) {
-                diagFired = true;
-                setDiag(!diagMode);
+            if (diagMode) {
+                if (!diagFired) {                   // leaving the diagnostic mode: no waiting needed
+                    diagFired = true;
+                    setDiag(false);
+                }
+            } else {
+                if (bothMs == 0) bothMs = nowMs;
+                if (!diagFired && (nowMs - bothMs) >= DIAG_PRESS_MS) {
+                    diagFired = true;               // entering: hold for DIAG_PRESS_MS
+                    setDiag(true);
+                }
             }
         } else {
             bothMs = 0;
