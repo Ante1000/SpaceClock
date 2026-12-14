@@ -14,7 +14,7 @@
  *   - PAGE 2, long press on the right half of TFT2 : clock digits: normal <-> SAN
  *   - PAGE 2, long press on the left half of TFT2  : clock UTC <-> local time
  *   - two fingers held at once, one on TFT1 and one on TFT2 (1 s) : diagnostic mode (orange);
- *     any touch leaves it
+ *     long press on TFT1 leaves it; TFT2 left/right half dims/brightens the backlight
  *
  * Data (downloaded in a background task, the UI never blocks):
  *   - NTP sync of the RTC (UTC) + drift measurement + temperature/drift RTC correction
@@ -23,6 +23,7 @@
  *   - LUF is estimated from foE / MUF / foF2 (see estimate_luf()); when foE is missing the label
  *     becomes "*LUF": a night model (K, SFI, season) or the solar zenith angle + SFI by day (lufWithoutFoe())
  *   - NCDXF beacon schedule is computed from the RTC (UTC)
+ *   - Storm warning (Open-Meteo, 5 points: QTH and ~18.5 km N/E/S/W): see "Storm detection" below
  *
  * Required libraries (all are in the lib/ folder of the repository
  * https://github.com/Xinyuan-LilyGO/T-Touch_Bar - copy them to Arduino/libraries):
@@ -81,12 +82,33 @@ static const char *NTP_SERVER_2 = "pl.pool.ntp.org";
 //static const char *NTP_SERVER_2 = "oceania.pool.ntp.org";
 #define NTP_DAILY_HOUR_UTC  8        // daily NTP sync + drift measurement at HH:15 UTC
 
-// Data downloads (ionosonde, K/SFI) happen only in this window of the day, in LOCAL time
+// Data downloads (storm check, ionosonde, K/SFI) happen only in this window of the day, in LOCAL time
 // (TZ_LOCAL_STRING). TO is exclusive: 8..24 = 08:00-23:59 local.
-// Ionosonde data (MUF/foF2/foE) is fetched every 30 min (HH:15, HH:45), K and SFI every hour (HH:45).
 // Outside the window nothing is downloaded (except the first session after power-up and the daily NTP sync).
 #define DOWNLOAD_HOUR_FROM  8
 #define DOWNLOAD_HOUR_TO    24
+
+// ---- Storm detection ----
+// Open-Meteo is asked for 5 points: C = your QTH and N/E/S/W = 18.5 km from it. Every point gets a
+// storm level 0..3 (0 none, 1 high probability, 2 thunder / normal storm, 3 severe storm).
+// Normal mode: one check every STORM_POLL_NORMAL_MIN minutes inside the download window. The ionosonde
+// data is fetched together with every STORM_IONO_EVERY-th check and K/SFI with every STORM_INDICES_EVERY-th
+// check (no separate WiFi sessions for them).
+// Storm mode (any level > 0): check every STORM_POLL_ACTIVE_MIN minutes, ionosonde and K/SFI downloads are
+// suspended, the blue LED blinks and the warning text flashes on TFT1. The mode ends after
+// STORM_CLEAR_POLLS consecutive all-zero answers (2 x 4 min = 8 min) or when the download window ends.
+static const float qthLat  = 50.04f;            // your QTH (Krakow)
+static const float qthLong = 19.95f;
+#define STORM_POLL_NORMAL_MIN  18
+#define STORM_POLL_ACTIVE_MIN  4
+#define STORM_CLEAR_POLLS      2
+#define STORM_IONO_EVERY       2                // ionosonde every 2nd check  (~36 min)
+#define STORM_INDICES_EVERY    3                // K/SFI every 3rd check      (~54 min)
+#define STORM_LED_PIN          21               // blue LED, active HIGH
+#define STORM_LED_ON_MS        50
+#define STORM_LED_PERIOD_MS    2000
+#define STORM_TEXT_PERIOD_MS   10000            // warning text: shown for STORM_TEXT_SHOW_MS every 10 s
+#define STORM_TEXT_SHOW_MS     1000
 
 // KC2G ionosonde stations: the primary one and a fallback (taken from the original program)
 // define your nearest ionosonde stations (primary and backup); station codes are listed at https://prop.kc2g.com
@@ -202,6 +224,13 @@ struct SpaceData {
     bool     fallback;            // ionosonde data comes from the backup station
     float    lat, lon;            // position of the ionosonde station [deg], NAN if unknown
 };
+// Result of the last storm check: levels 0..3 for the centre and the four directions
+struct StormData {
+    int  c, n, e, s, w;
+    bool valid;                                  // false: the HTTP request / parsing failed
+};
+static StormData      g_storm = { 0, 0, 0, 0, 0, false };
+static volatile bool  g_stormNew = false;        // a new answer is waiting to be processed
 static SpaceData      g_data = { NAN, NAN, NAN, -1, -1, false, false, 0, 0, false, NAN, NAN };
 static volatile bool  g_dirty = false;                 // new data waiting to be displayed
 static portMUX_TYPE   g_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -265,6 +294,7 @@ static lv_obj_t *lblTime, *lblTimeCap, *lblTimeCap2, *sanBox, *lblBand, *lblBand
 static lv_obj_t *timeRow, *lblHH, *lblC1, *lblMM, *lblC2, *lblSS;   // clock with wider spaces around the colons
 static lv_obj_t *lblUnit;                       // "MHz" / "*MHz"
 static lv_obj_t *cardDiag, *lblDrift, *lblAdj;  // diagnostic mode (TFT1)
+static lv_obj_t *cardStorm, *lblStorm;          // storm warning over TFT1
 static lv_obj_t *lblTemp;                       // diagnostic mode (TFT2): internal chip temperature
 static bool      diagMode  = false;
 static int       backlightLevel = BACKLIGHT_LEVEL;   // changed in the diagnostic mode
@@ -812,6 +842,98 @@ static bool readIndices()
     return true;
 }
 
+// Level 0..3 from the Open-Meteo values: WMO weather code, CAPE [J/kg], lifted index
+static int stormLevel(int wmoCode, float cape, float liftedIndex)
+{
+    // 3: severe storm (thunderstorm with hail, WMO 96/99, or WMO 95 with high CAPE)
+    if (wmoCode == 96 || wmoCode == 99 || (wmoCode == 95 && cape >= 1500.0f)) return 3;
+    // 2: single thunder / normal storm (WMO 95)
+    if (wmoCode == 95) return 2;
+    // 1: high probability of a storm (strong convection)
+    if (cape >= 800.0f || liftedIndex <= -3.0f) return 1;
+    // 0: no storm and no convective threat
+    return 0;
+}
+
+// Asks Open-Meteo for the 5 points (C, N, E, S, W; ~18.5 km from the QTH) and stores the levels.
+static bool readStorm()
+{
+    Serial.println("[STORM] check start");
+    if (WiFi.status() != WL_CONNECTED) {
+        Serial.println("[STORM] no WiFi");
+        return false;
+    }
+    const float distKm  = 18.5f;                 // middle of the 17-20 km range
+    const float degToRad = 0.0174532925f;
+    const float dLat = distKm / 111.1f;
+    float cosLat = cosf(qthLat * degToRad);
+    if (cosLat < 0.1f) cosLat = 0.1f;
+    const float dLon = distKm / (111.1f * cosLat);
+    float latN = qthLat + dLat, latS = qthLat - dLat;
+    float lonE = qthLong + dLon, lonW = qthLong - dLon;
+    if (latN > 90.0f)   latN = 90.0f;
+    if (latS < -90.0f)  latS = -90.0f;
+    if (lonE > 180.0f)  lonE -= 360.0f;
+    if (lonW < -180.0f) lonW += 360.0f;
+
+    // point order: C, N, E, S, W
+    String url = "https://api.open-meteo.com/v1/forecast?latitude=";
+    url += String(qthLat, 4) + "," + String(latN, 4) + "," + String(qthLat, 4) + "," + String(latS, 4) + "," + String(qthLat, 4);
+    url += "&longitude=";
+    url += String(qthLong, 4) + "," + String(qthLong, 4) + "," + String(lonE, 4) + "," + String(qthLong, 4) + "," + String(lonW, 4);
+    url += "&current=weather_code,cape,lifted_index";
+
+    WiFiClientSecure sslClient;
+    sslClient.setInsecure();
+    sslClient.setTimeout(15);
+    HTTPClient http;
+    http.setTimeout(15000);
+    if (!http.begin(sslClient, url)) {
+        Serial.println("[STORM] http.begin() failed");
+        return false;
+    }
+    http.addHeader("User-Agent", HTTP_USER_AGENT);
+    const int httpCode = http.GET();
+    Serial.printf("[STORM] HTTP code: %d\n", httpCode);
+    if (httpCode != HTTP_CODE_OK) {
+        http.end();
+        return false;
+    }
+    String body = http.getString();
+    http.end();
+
+    // The answer is an array of 5 objects, each with a "current":{...} part. Find them one by one.
+    int level[5];
+    int found = 0, pos = 0;
+    while (found < 5) {
+        int k = body.indexOf("\"current\"", pos);
+        if (k < 0) break;
+        int open = body.indexOf('{', k);
+        int close = (open >= 0) ? body.indexOf('}', open) : -1;
+        if (open < 0 || close < 0) break;
+        const String cur = body.substring(open, close + 1);
+        pos = close + 1;
+        float wmo = jsonNumber(cur, "\"weather_code\"");
+        float cape = jsonNumber(cur, "\"cape\"");
+        float li = jsonNumber(cur, "\"lifted_index\"");
+        if (isnan(wmo))  wmo = 0.0f;             // missing / null values count as "nothing"
+        if (isnan(cape)) cape = 0.0f;
+        if (isnan(li))   li = 0.0f;
+        level[found++] = stormLevel((int)(wmo + 0.5f), cape, li);
+    }
+    if (found != 5) {
+        Serial.printf("[STORM] unexpected answer (%d of 5 points)\n", found);
+        return false;
+    }
+    Serial.printf("[STORM] C%d N%d E%d S%d W%d\n", level[0], level[1], level[2], level[3], level[4]);
+
+    portENTER_CRITICAL(&g_mux);
+    g_storm = { level[0], level[1], level[2], level[3], level[4], true };
+    g_stormNew = true;
+    portEXIT_CRITICAL(&g_mux);
+    return true;
+}
+
 // ----------------------------------------------------------------------------
 //  Network task (core 0) - the UI never waits for the network
 // ----------------------------------------------------------------------------
@@ -819,7 +941,8 @@ enum : uint32_t {
     REQ_NTP     = 1,     // set the RTC from NTP
     REQ_DAILY   = 2,     // together with REQ_NTP: this is the daily sync (update the drift estimate)
     REQ_IONO    = 4,     // MUF / foF2 / foE
-    REQ_INDICES = 8      // K / SFI
+    REQ_INDICES = 8,     // K / SFI
+    REQ_STORM   = 16     // storm check (Open-Meteo)
 };
 static TaskHandle_t  netTaskHandle = nullptr;
 static volatile bool netBusy = false;
@@ -862,6 +985,19 @@ static void runNetSession(uint32_t req)
         if (req & REQ_NTP) {
             syncTime((req & REQ_DAILY) != 0);
             Serial.println("[NTP] sync done");
+        }
+        if (req & REQ_STORM) {
+            bool ok = false;
+            for (int i = 0; i < 2 && !ok; i++) {
+                ok = readStorm();
+                if (!ok && i < 1) vTaskDelay(pdMS_TO_TICKS(1000));
+            }
+            if (!ok) {                           // tell the UI that the check failed (the mode stays as it is)
+                portENTER_CRITICAL(&g_mux);
+                g_storm.valid = false;
+                g_stormNew = true;
+                portEXIT_CRITICAL(&g_mux);
+            }
         }
         if (req & REQ_IONO) {
             bool ok = false;
@@ -1119,6 +1255,8 @@ static void showPage(int p)
     applyView();
 }
 
+static void applyClockMode(bool valid);           // defined below
+
 static char diagDriftTxt[12] = "";
 static char diagAdjTxt[12]   = "";
 
@@ -1216,6 +1354,11 @@ static void buildUi()
     lblDrift = makeBlock(cardDiag, "DRIFT ms/day", 85, COL_ORANGE_CAPTION, nullptr);
     lblAdj   = makeBlock(cardDiag, "ADJ ms/10m", 65, COL_ORANGE_CAPTION, nullptr);
     lv_obj_add_flag(cardDiag, LV_OBJ_FLAG_HIDDEN);
+
+    // ---- Storm warning (over TFT1 on every page, hidden most of the time) ----
+    cardStorm = makeCard(HALF_W, 0x000000, 0x000000, 0xFFD400);
+    lblStorm  = makeLabel(cardStorm, FONT_VALUE, 0xFFD400, "");
+    lv_obj_add_flag(cardStorm, LV_OBJ_FLAG_HIDDEN);
 
     applyView();
     showPage(0);
@@ -1480,8 +1623,58 @@ static void bandStep(int dir)
 }
 
 // ----------------------------------------------------------------------------
-//  Scheduling (UTC): network sessions every :15 and :45, RTC correction every 10 min
+//  Scheduling: storm checks (with ionosonde and K/SFI riding on them), daily NTP, RTC correction
 // ----------------------------------------------------------------------------
+static bool stormMode = false;                  // storm mode: fast checks, blue LED, warning text
+static int  stormZeroPolls = 0;                 // consecutive all-zero answers in storm mode
+static uint32_t stormNextPollMs = 0;
+static int  stormSig[5] = { 0, 0, 0, 0, 0 };    // last answer: C, N, E, S, W
+static int  stormMax = 0;
+
+static bool inDownloadWindow(time_t now)
+{
+    struct tm lt;                               // local hour of the day (TZ_LOCAL_STRING)
+    localtime_r(&now, &lt);
+    return (lt.tm_hour >= DOWNLOAD_HOUR_FROM && lt.tm_hour < DOWNLOAD_HOUR_TO);
+}
+
+static void stormEnd(bool refreshData)
+{
+    stormMode = false;
+    stormZeroPolls = 0;
+    for (int i = 0; i < 5; i++) stormSig[i] = 0;
+    stormMax = 0;
+    Serial.println("[STORM] storm mode off");
+    if (refreshData) requestNet(REQ_IONO | REQ_INDICES);   // the data may have gone stale meanwhile
+}
+
+// Takes a new storm answer from the network task and updates the storm mode
+static void stormProcessResult()
+{
+    if (!g_stormNew) return;
+    StormData d;
+    portENTER_CRITICAL(&g_mux);
+    d = g_storm;
+    g_stormNew = false;
+    portEXIT_CRITICAL(&g_mux);
+    if (!d.valid) return;                       // failed check: nothing changes
+
+    stormSig[0] = d.c; stormSig[1] = d.n; stormSig[2] = d.e; stormSig[3] = d.s; stormSig[4] = d.w;
+    stormMax = 0;
+    for (int i = 0; i < 5; i++) if (stormSig[i] > stormMax) stormMax = stormSig[i];
+
+    if (stormMax > 0) {
+        stormZeroPolls = 0;
+        if (!stormMode) {
+            stormMode = true;
+            stormNextPollMs = millis() + STORM_POLL_ACTIVE_MIN * 60000UL;
+            Serial.println("[STORM] storm mode on");
+        }
+    } else if (stormMode) {
+        if (++stormZeroPolls >= STORM_CLEAR_POLLS) stormEnd(inDownloadWindow(time(nullptr)));
+    }
+}
+
 static void scheduler()
 {
     static int lastNetToken   = -1;
@@ -1502,17 +1695,32 @@ static void scheduler()
     gmtime_r(&now, &t);
     const int token = t.tm_yday * 1440 + t.tm_hour * 60 + t.tm_min;
 
-    struct tm lt;                                             // local hour of the day (TZ_LOCAL_STRING)
+    struct tm lt;
     localtime_r(&now, &lt);
     const bool inWindow = (lt.tm_hour >= DOWNLOAD_HOUR_FROM && lt.tm_hour < DOWNLOAD_HOUR_TO);
 
+    if (stormMode && !inWindow) stormEnd(false);          // nothing is downloaded outside the window
+
+    if (stormMode) {
+        // storm mode: fast storm checks only (no ionosonde / K/SFI)
+        if (!netBusy && (int32_t)(millis() - stormNextPollMs) >= 0) {
+            stormNextPollMs = millis() + STORM_POLL_ACTIVE_MIN * 60000UL;
+            requestNet(REQ_STORM);
+        }
+    }
+
     if (token != lastNetToken) {
         uint32_t req = 0;
-        if (inWindow) {
-            if (t.tm_min == 15 || t.tm_min == 45) req |= REQ_IONO;       // MUF/foF2/foE every 30 min
-            if (t.tm_min == 45) req |= REQ_INDICES;                       // K/SFI every hour
-            // first minute of the window: the data went stale overnight, refresh both at once
-            if (lt.tm_hour == DOWNLOAD_HOUR_FROM && t.tm_min == 0) req |= REQ_IONO | REQ_INDICES;
+        if (inWindow && !stormMode) {
+            // storm check every STORM_POLL_NORMAL_MIN minutes counted from the start of the window;
+            // the ionosonde and K/SFI downloads ride on every n-th check (the first one fetches everything)
+            const int minutes = (lt.tm_hour - DOWNLOAD_HOUR_FROM) * 60 + lt.tm_min;
+            if (minutes % STORM_POLL_NORMAL_MIN == 0) {
+                const int n = minutes / STORM_POLL_NORMAL_MIN;
+                req |= REQ_STORM;
+                if (n % STORM_IONO_EVERY == 0)    req |= REQ_IONO;
+                if (n % STORM_INDICES_EVERY == 0) req |= REQ_INDICES;
+            }
         }
         if (t.tm_hour == NTP_DAILY_HOUR_UTC && t.tm_min == 15) req |= REQ_NTP | REQ_DAILY;
         if (req) {
@@ -1527,12 +1735,85 @@ static void scheduler()
     }
 }
 
+// Blue LED: 50 ms pulse every 2 s in storm mode
+static void stormLedUpdate()
+{
+    static bool lastOn = false;
+    const bool on = stormMode && ((millis() % STORM_LED_PERIOD_MS) < STORM_LED_ON_MS);
+    if (on != lastOn) {
+        lastOn = on;
+        digitalWrite(STORM_LED_PIN, on ? HIGH : LOW);
+    }
+}
+
+// Warning text over TFT1: for STORM_TEXT_SHOW_MS every STORM_TEXT_PERIOD_MS while the last answer has a level > 0.
+//  - all levels <= 1 : yellow "APR.STORM X!" (X = directions with level 1; N, E, S, W, C; up to 2 of them)
+//  - any level >= 2  : orange (max 2) / red (max 3) "STORM X!" (X = directions with level >= 2, 1-2 letters,
+//                      none of them C); more than 2 directions or C: "STORM !"
+// The font is the largest one that fits into the 160 px of the display.
+static void stormTextUpdate()
+{
+    static bool shown = false;
+    static char lastTxt[24] = "";
+    const bool want = stormMode && stormMax > 0 && ((millis() % STORM_TEXT_PERIOD_MS) < STORM_TEXT_SHOW_MS);
+    if (!want) {
+        if (shown) { shown = false; setHidden(cardStorm, true); }
+        return;
+    }
+
+    const char  dirChar[5]  = { 'C', 'N', 'E', 'S', 'W' };
+    const int   order[5]    = { 1, 2, 3, 4, 0 };               // N, E, S, W, C
+    const int   minLevel    = (stormMax <= 1) ? 1 : 2;
+    char letters[6] = "";
+    int  count = 0;
+    bool hasC = false;
+    for (int j = 0; j < 5; j++) {
+        const int i = order[j];
+        if (stormSig[i] >= minLevel) {
+            letters[count < 5 ? count : 4] = dirChar[i];
+            count++;
+            if (i == 0) hasC = true;
+        }
+    }
+    letters[count < 5 ? count : 5] = '\0';
+
+    char txt[24];
+    uint32_t color;
+    if (stormMax <= 1) {
+        color = 0xFFD400;                                       // yellow
+        if (count <= 2) snprintf(txt, sizeof(txt), "APR.STORM %s!", letters);
+        else            snprintf(txt, sizeof(txt), "APR.STORM !");
+    } else {
+        color = (stormMax == 2) ? 0xFB923C : 0xFF3030;          // orange / red
+        if (count >= 1 && count <= 2 && !hasC) snprintf(txt, sizeof(txt), "STORM %s!", letters);
+        else                                  snprintf(txt, sizeof(txt), "STORM !");
+    }
+
+    if (!shown || strcmp(txt, lastTxt) != 0) {
+        const lv_font_t *fonts[3] = { &lv_font_montserrat_26, &lv_font_montserrat_16, FONT_CAPTION };
+        const lv_font_t *font = fonts[2];
+        for (int i = 0; i < 3; i++) {
+            lv_point_t sz;
+            lv_txt_get_size(&sz, txt, fonts[i], 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            if (sz.x <= HALF_W - 10) { font = fonts[i]; break; }
+        }
+        lv_obj_set_style_text_font(lblStorm, font, 0);
+        lv_obj_set_style_text_color(lblStorm, lv_color_hex(color), 0);
+        lv_obj_set_style_border_color(cardStorm, lv_color_hex(color), 0);
+        lv_label_set_text(lblStorm, txt);
+        strcpy(lastTxt, txt);
+        lv_obj_move_foreground(cardStorm);
+        setHidden(cardStorm, false);
+        shown = true;
+    }
+}
+
 // ----------------------------------------------------------------------------
 //  Touch
 //    TFT2 (left):  short tap = switch page; long press on the right half = SAN digits (page 2);
 //                  long press on the left half = clock UTC <-> local (page 2)
 //    TFT1 (right): page 2 only: short tap on the left half = band down, on the right half = band up
-//    TFT1 + TFT2 : two fingers held for DIAG_PRESS_MS = diagnostic mode; any touch leaves it
+//    TFT1 + TFT2 : two fingers held for DIAG_PRESS_MS = diagnostic mode; long press on TFT1 leaves it
 // ----------------------------------------------------------------------------
 static TouchRegion classifyTouch(int y)
 {
@@ -1648,6 +1929,8 @@ void setup()
 {
     Serial.begin(115200);
 
+    pinMode(STORM_LED_PIN, OUTPUT);
+    digitalWrite(STORM_LED_PIN, LOW);
     pinMode(TOUCH_CE_PIN, OUTPUT);
     digitalWrite(TOUCH_CE_PIN, HIGH);
 
@@ -1716,7 +1999,10 @@ void loop()
     updateBeacon(false);
     refreshSolar();
     updateDiag();
+    stormProcessResult();
     scheduler();
+    stormLedUpdate();
+    stormTextUpdate();
     lv_timer_handler();
     delay(5);
 }
