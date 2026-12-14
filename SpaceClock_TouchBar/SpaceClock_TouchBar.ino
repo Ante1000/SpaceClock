@@ -20,7 +20,8 @@
  *   - NTP sync of the RTC (UTC) + drift measurement + temperature/drift RTC correction
  *   - MUF(3000), foF2 and foE from the KC2G ionosonde network (PQ052, fallback SO148)
  *   - K index and SFI from hamqsl.com
- *   - LUF is estimated from foE / MUF / foF2 (see estimate_luf())
+ *   - LUF is estimated from foE / MUF / foF2 (see estimate_luf()); when foE is missing the label
+ *     becomes "*LUF" and LUF is computed from the solar zenith angle and SFI (lufWithoutFoe())
  *   - NCDXF beacon schedule is computed from the RTC (UTC)
  *
  * Required libraries (all are in the lib/ folder of the repository
@@ -197,8 +198,9 @@ struct SpaceData {
     bool     ionoOk, idxOk;
     uint32_t ionoMs, idxMs;       // millis() of the observation (ionosonde) / of the download (indices)
     bool     fallback;            // ionosonde data comes from the backup station
+    float    lat, lon;            // position of the ionosonde station [deg], NAN if unknown
 };
-static SpaceData      g_data = { NAN, NAN, NAN, -1, -1, false, false, 0, 0, false };
+static SpaceData      g_data = { NAN, NAN, NAN, -1, -1, false, false, 0, 0, false, NAN, NAN };
 static volatile bool  g_dirty = false;                 // new data waiting to be displayed
 static portMUX_TYPE   g_mux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -232,8 +234,8 @@ static const uint8_t SAN_SEGMENTS[10] = {
     SEG_TOP | SEG_LEFT | SEG_RIGHT,                // 8
     SEG_RIGHT | SEG_BOTTOM                         // 9
 };
-#define SAN_W          15                       // digit width  [px]
-#define SAN_H          24                       // digit height [px]
+#define SAN_W          13                       // digit width  [px]  (Montserrat 26 digits: ~14 x 19 px)
+#define SAN_H          20                       // digit height [px]
 #define SAN_STROKE      3                       // stroke thickness [px] (was 6)
 #define SAN_DOT         3                       // colon dot size [px]
 #define SAN_GAP         3                       // gap between two digits
@@ -256,7 +258,7 @@ static lv_color_t        *frame_buf = nullptr;
 
 static lv_obj_t *cardBands, *cardSolar;         // page 1
 static lv_obj_t *cardTime,  *cardBeacon;        // page 2
-static lv_obj_t *lblLuf, *lblMuf, *lblK, *lblSfi;
+static lv_obj_t *lblLuf, *lblLufCap, *lblMuf, *lblK, *lblSfi;
 static lv_obj_t *lblTime, *lblTimeCap, *lblTimeCap2, *sanBox, *lblBand, *lblBand2, *lblBeacon;
 static lv_obj_t *timeRow, *lblHH, *lblC1, *lblMM, *lblC2, *lblSS;   // clock with wider spaces around the colons
 static lv_obj_t *lblUnit;                       // "MHz" / "*MHz"
@@ -337,6 +339,39 @@ static void ntpSyncCallback(struct timeval *tv)
 static bool timeIsValid(time_t t)
 {
     return t >= MIN_VALID_EPOCH;
+}
+
+// Solar zenith angle [rad] at a place and time (NOAA approximation, good to about 1 degree)
+static float solarZenithRad(float latDeg, float lonDeg, time_t t)
+{
+    struct tm u;
+    gmtime_r(&t, &u);
+    const float hours = u.tm_hour + u.tm_min / 60.0f + u.tm_sec / 3600.0f;
+    const float g = 2.0f * (float)M_PI / 365.0f * (u.tm_yday + (hours - 12.0f) / 24.0f);   // fractional year [rad]
+    const float eqtMin = 229.18f * (0.000075f + 0.001868f * cosf(g) - 0.032077f * sinf(g)
+                                    - 0.014615f * cosf(2 * g) - 0.040849f * sinf(2 * g));  // equation of time
+    const float decl = 0.006918f - 0.399912f * cosf(g) + 0.070257f * sinf(g)
+                       - 0.006758f * cosf(2 * g) + 0.000907f * sinf(2 * g)
+                       - 0.002697f * cosf(3 * g) + 0.00148f * sinf(3 * g);                 // solar declination [rad]
+    const float solarTime = hours + lonDeg / 15.0f + eqtMin / 60.0f;                       // true solar time [h]
+    const float hourAngle = (solarTime - 12.0f) * 15.0f * (float)M_PI / 180.0f;
+    const float lat = latDeg * (float)M_PI / 180.0f;
+    float cz = sinf(lat) * sinf(decl) + cosf(lat) * cosf(decl) * cosf(hourAngle);
+    if (cz > 1.0f) cz = 1.0f;
+    if (cz < -1.0f) cz = -1.0f;
+    return acosf(cz);
+}
+
+// LUF when foE is not available (shown as "*LUF"): depends on the solar zenith angle at the
+// ionosonde station and on SFI. Unknown SFI is taken as 70 (neutral). NAN if no position / no RTC.
+static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, time_t now)
+{
+    if (isnan(latDeg) || isnan(lonDeg) || !timeIsValid(now)) return NAN;
+    const float zRad = solarZenithRad(latDeg, lonDeg, now);
+    const float sfiUsed = (sfi > 0) ? (float)sfi : 70.0f;
+    float c = fmaxf(cosf(zRad), 0.0f);
+    float luf = 1.6f + 5.5f * powf(c, 0.375f) * sqrtf(1.0f + 0.004f * (sfiUsed - 70.0f));
+    return luf;
 }
 
 // Several NTP measurements, drift = average offset. Only the daily sync (~24 h after the
@@ -653,6 +688,8 @@ static bool readIono()
         return false;
     }
     const float mufd = jsonNumber(*rec, "\"mufd\"");
+    const float lat = jsonNumber(*rec, "\"latitude\"");      // station position (needed for LUF without foE)
+    const float lon = jsonNumber(*rec, "\"longitude\"");
     float fof2 = jsonNumber(*rec, "\"fof2\"");
     float foe  = jsonNumber(*rec, "\"foe\"");
     if (!(fof2 > 0.5f)) fof2 = NAN;
@@ -666,6 +703,8 @@ static bool readIono()
     g_data.ionoOk = true;
     g_data.ionoMs = millis() - ((ageSec > 0) ? (uint32_t)ageSec * 1000UL : 0UL);   // age counts from the observation
     g_data.fallback = usedFallback;
+    g_data.lat      = lat;
+    g_data.lon      = lon;
     g_dirty       = true;
     portEXIT_CRITICAL(&g_mux);
     return true;
@@ -945,8 +984,8 @@ static void sanDrawCb(lv_event_t *e)
 
     for (int pos = 0; pos < 8; pos++) {
         if (pos == 2 || pos == 5) {                 // colon: two dots
-            fillRect(ctx, &dsc, x, y0 + 6,  SAN_DOT, SAN_DOT);
-            fillRect(ctx, &dsc, x, y0 + 15, SAN_DOT, SAN_DOT);
+            fillRect(ctx, &dsc, x, y0 + SAN_H / 4,         SAN_DOT, SAN_DOT);
+            fillRect(ctx, &dsc, x, y0 + (SAN_H * 5) / 8,   SAN_DOT, SAN_DOT);
             x += SAN_DOT;
         } else {
             const int di = (pos < 2) ? pos : ((pos < 5) ? pos - 1 : pos - 2);
@@ -1046,7 +1085,7 @@ static void buildUi()
     // ---- Page 1 (navy) ----
     // TFT2 (left): LUF - MUF  MHz
     cardBands = makeCard(0, COL_BLUE_TOP, COL_BLUE_BOTTOM, COL_BLUE_BORDER);
-    lblLuf = makeBlock(cardBands, "LUF", 40, COL_BLUE_CAPTION, nullptr);
+    lblLuf = makeBlock(cardBands, "LUF", 40, COL_BLUE_CAPTION, &lblLufCap);
     lv_obj_t *dash = makeLabel(cardBands, FONT_DASH, COL_BLUE_CAPTION, "-");
     lv_obj_set_style_translate_y(dash, 4, 0);       // align to the height of the digits
     lblMuf = makeBlock(cardBands, "MUF", 30, COL_BLUE_CAPTION, nullptr);
@@ -1085,8 +1124,8 @@ static void buildUi()
 
     sanBox = lv_obj_create(timeBlock);              // SAN digits: same place as the value label
     lv_obj_remove_style_all(sanBox);
-    lv_obj_set_size(sanBox, 150, 26);
-    lv_obj_align(sanBox, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_size(sanBox, 150, 24);               // the digits (20 px) sit where the font digits are
+    lv_obj_align(sanBox, LV_ALIGN_BOTTOM_MID, 0, -2);
     lv_obj_clear_flag(sanBox, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(sanBox, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(sanBox, sanDrawCb, LV_EVENT_DRAW_MAIN, NULL);
@@ -1154,12 +1193,13 @@ static uint32_t sfiColor(int sfi, int month)
     return (sfi >= limit) ? COL_OK : COL_VALUE;
 }
 
-static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, bool backupStation, int month)
+static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, bool backupStation, int month, bool lufStar)
 {
     char buf[12];
 
     fmtFreq(buf, sizeof(buf), lufMHz, (lufMHz < 10.0f) ? 1 : 0);   // the block is narrow: no decimals from 10 MHz
     lv_label_set_text(lblLuf, buf);
+    lv_label_set_text(lblLufCap, lufStar ? "*LUF" : "LUF");        // "*" = estimated without foE
 
     fmtFreq(buf, sizeof(buf), mufMHz, 0);
     lv_label_set_text(lblMuf, buf);
@@ -1190,18 +1230,29 @@ static void refreshSolar()
     const bool idxOk  = d.idxOk  && (uint32_t)(nowMs - d.idxMs)  < INDICES_STALE_MS;
     const int  month  = currentMonth();
 
-    static int lastState = -1;
-    const int state = (ionoOk ? 2 : 0) + (idxOk ? 1 : 0) + 4 * month;
-    if (!fresh && state == lastState) return;
-    lastState = state;
+    const bool haveFoe = !isnan(d.foe) && d.foe > 0.0f;
+    const bool lufStar = ionoOk && !haveFoe;        // no foE: LUF from the solar zenith angle (changes with time)
+    const time_t nowT  = time(nullptr);
+    const long   minuteKey = lufStar ? (long)(nowT / 60) : 0;
+
+    static int  lastState  = -1;
+    static long lastMinute = -1;
+    const int state = (ionoOk ? 2 : 0) + (idxOk ? 1 : 0) + 4 * month + (lufStar ? 64 : 0);
+    if (!fresh && state == lastState && minuteKey == lastMinute) return;
+    lastState  = state;
+    lastMinute = minuteKey;
 
     float luf = NAN, muf = NAN;
     if (ionoOk) {
-        IonoReading r = { d.fof2, d.mufd, d.foe };
-        luf = (float)estimate_luf(&r);
         muf = d.mufd;
+        if (haveFoe) {
+            IonoReading r = { d.fof2, d.mufd, d.foe };
+            luf = (float)estimate_luf(&r);          // the author's method (needs foE)
+        } else {
+            luf = lufWithoutFoe(d.lat, d.lon, idxOk ? d.sfi : -1, nowT);
+        }
     }
-    showSolarData(luf, muf, idxOk ? d.k : -1, idxOk ? d.sfi : -1, ionoOk && d.fallback, month);
+    showSolarData(luf, muf, idxOk ? d.k : -1, idxOk ? d.sfi : -1, ionoOk && d.fallback, month, lufStar);
 }
 
 // Diagnostic mode, TFT1: daily drift [ms/day] and the last correction passed to adjtime() [ms per 10 min]
@@ -1480,7 +1531,7 @@ void setup()
 
     lvgl_port_init();
     buildUi();
-    showSolarData(NAN, NAN, -1, -1, false, 0);
+    showSolarData(NAN, NAN, -1, -1, false, 0, false);
 
     // The RTC runs on UTC; the TZ variable only matters for localtime_r() (local clock, download window)
     setenv("TZ", TZ_LOCAL_STRING, 1);
