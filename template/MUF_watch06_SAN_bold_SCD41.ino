@@ -4,6 +4,9 @@
 #include <time.h>
 #include <esp_sleep.h>  // Wymagane do obsługi light-sleep
 #include <WiFiUdp.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
+#include <ArduinoJson.h>
 #include "esp_wifi.h"
 #include "esp_bt.h"
 #include "driver/uart.h"
@@ -32,10 +35,20 @@ const uint8_t PIN_LED_RED = D10;   // czerwona LED
 // Ustawienie adresu LCD na 0x27 (często też 0x3F), ekran 20 znaków, 4 linie
 LiquidCrystal_I2C lcd(0x27, 20, 4);
 
+//Do obsługi stron (wyświetlaneie NCDXF)
+uint8_t ncdxfPage = 0;
 bool lastButtonState = HIGH;
 
-//ZMIENNE DO LED zielonej - przekroczenie CO2 wewn. (> 1000 ppm)
-unsigned long lastCO2Blink = 0;
+
+
+//ZMIENNE DO LED Zielonej - Dobra propagacja
+unsigned long lastPropBlink = 0;
+float mufGood = 20.0;
+float mufGoodNight = 9.5;
+int sfiGood = 120;
+const int kGood = 1;  // Stała niezmienna w cyklu
+bool excellentPropagation = false;
+int ssnEstimated;
 
 // Globalne obiekty sieciowe
 WiFiUDP udp;
@@ -50,6 +63,8 @@ const char *myReadAPIKey2 = "S9YS4D40X11RUYWV";
 
 // Zmienne czasu (W light-sleep nie potrzebują już RTC_DATA_ATTR)
 int hours, minutes, seconds, day, month, year;
+int dayOfYear;
+int utcHours;
 int wday;  //day of the week
 const char *monthName;
 const char *monthNames[] = {
@@ -69,11 +84,15 @@ bool syncOK;  //zmienna potweirdzająca synchronizację czasu
 const long gmtOffset_sec = 3600;
 const int daylightOffset_sec = 3600;
 
+// POPRAWIONE: Pełny, właściwy link do bazy danych stacji jonosond dla MUF
+const char *muf_api_url = "https://kc2g.com";
+
 unsigned long lastSecond = 0;
 unsigned long last30min = 0;
 unsigned long last2h = 0;
 
-int lastHourUpdate = -1;
+int lastMinuteMUF = -1;
+int lastHourAKSFI = -1;
 bool ntpDoneToday = false;
 int lastMinuteUpdate;
 int lastExecutedMinute = -1;
@@ -90,6 +109,7 @@ temperature_sensor_handle_t temp_handle = NULL;
 #define minFreq 10
 #define maxFreq 80
 
+bool lcdFull = true;
 bool buttonPressed = false;
 bool longPressDone = false;
 unsigned long buttonPressTime = 0;
@@ -98,12 +118,23 @@ unsigned long lastRadBlink = 0;
 bool radLedState = false;
 bool alarmRed = false;
 bool alarmRed2 = false;
-bool alarmGreen = false;
 
 //bool firstRun = true;
 
+bool mufOK = false;
+bool aksfiOK = false;
 float rc;  // Temperatura wewn. ESP32
 float voltage;
+float muf3000 = 0.0;  // Zmienna na pobraną wartość MUF
+float fof2 = 0;       // parametr FoF2
+int A_index = -1;
+int K_index = -1;
+int SFI = -1;
+String Xray;
+bool blinkActive = false;
+bool blinkToggle = false;
+unsigned long lastBlinkMillis = 0;
+const unsigned long BLINK_INTERVAL = 950;  // ms
 
 char lcdBuffer[24];  // Buffer do linii wyświetlacza Rozmiar 24 daje bezpieczny zapas pamięci
 
@@ -138,6 +169,11 @@ bool freshStart = 0;
 
 
 
+
+const char *ncdxfBeacon[18] = {
+  "4U1UN", "VE8AT", "W6WX", "KH6RS", "ZL6B", "VK6RBP", "JA2IGY", "RR9O", "VR2B",
+  "4S7B", "ZS6DN", "5Z4B", "4X6TU", "OH2B", "CS3B", "LU4AA", "OA4B", "YV5B"
+};
 
 //Dni tygodnia do wyświetlania
 const char *daysOfWeek[] = {
@@ -177,6 +213,23 @@ byte previousDigits[6] = {
 byte currentDigits[6];
 byte uniqueDigits[6];
 byte uniqueCount;
+
+//============================================================
+//Zmienne do beaconów NCDXF
+int slot20;
+int slot17;
+int slot15;
+int slot12;
+int slot10;
+
+// ============================================================
+// ZMIENNE DLA displayBoldUTCTime()
+// HH:MM:SS UTC:HH:MM
+// ============================================================
+byte previousUTCDigits[8] = { 255, 255, 255, 255, 255, 255, 255, 255 };
+byte currentUTCDigits[8];
+byte uniqueUTCDigits[8];
+byte uniqueUTCCount;
 
 // Pogrubione cyfry
 // ============================================================
@@ -420,6 +473,18 @@ byte smallo[8] = {
   B00000,
   B00000,
   B00000,
+  B00000
+};
+
+//Malutkie z do czasu UTC / Zulu
+byte smallz[8] = {
+  B00000,
+  B00000,
+  B11111,
+  B00110,
+  B01100,
+  B11000,
+  B11111,
   B00000
 };
 
@@ -733,6 +798,7 @@ void compensateRTC(int driftMs) {  //MAKSYMALNA KOMPENSACJA +/-35mn bez ryzyka p
     adj.tv_usec += 1000000;
   }
   adjtime(&adj, NULL);
+  printLine0();
 }
 
 
@@ -752,6 +818,16 @@ void getTime() {
   year = timeinfo->tm_year + 1900;
   monthName = monthNames[month];
   wday = timeinfo->tm_wday;  // Dzień tygodnia (0-6)
+  // 2. POBIERANIE CZASU UTC
+  struct tm *utcInfo = gmtime(&now);
+  utcHours = utcInfo->tm_hour;  // Zapisujemy bezpośrednio jako int do zmiennej globalnej!
+  // 3. OBLICZENIA DLA KOLEJNEGO DNIA
+  // Ponieważ gmtime mogło nadpisać wewnętrzny bufor, dla pewności bazujemy na danych lokalnych
+  // Przywracamy strukturę lokalną do modyfikacji
+  timeinfo = localtime(&now);
+  timeinfo->tm_mday += 1;
+  mktime(timeinfo);
+  dayOfYear = timeinfo->tm_yday + 1;
 }
 
 
@@ -848,18 +924,287 @@ String UTCtime() {
   return String(utc_hours);
 }*/
 
+bool readMUF() {
+  Serial.println("\n===========================================");
+  Serial.println("[Debug-MUF] ROZPOCZĘCIE POBIERANIA JONOGRAMU");
+  Serial.println("==============================================");
+
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("[Debug-MUF][BŁĄD] Brak sieci WiFi. Przerywam.");
+    return false;
+  }
+
+  WiFiClientSecure ssl_client;
+  ssl_client.setInsecure();  // Pominięcie sprawdzania urzędów CA (całkowicie likwiduje błąd -1)
+  ssl_client.setTimeout(90);
+  HTTPClient http;
+
+  const char *pancerny_link_muf = "https://prop.kc2g.com/api/stations.json";
+  Serial.printf("[Debug-MUF] WYMUSZONY ADRES DOCELOWY: %s\n", pancerny_link_muf);
+
+  if (!http.begin(ssl_client, pancerny_link_muf)) {
+    Serial.println("[Debug-MUF][BŁĄD KRYTYCZNY] Inicjalizacja http.begin() nieudana.");
+    return false;
+  }
+
+  http.addHeader("Host", "prop.kc2g.com");
+  http.addHeader("User-Agent", "ESP32-PropMonitor-SP9SOY,F4VTS");
+  http.addHeader("Accept", "application/json");
+  http.addHeader("Connection", "close");
+
+  Serial.println("[Debug-MUF] Transmitowanie żądania GET do bazy danych...");
+  int httpCode = http.GET();
+  Serial.printf("[Debug-MUF] Odpowiedź niskopoziomowa serwera httpCode: %d\n", httpCode);
+
+  if (httpCode == HTTP_CODE_OK) {
+    String payload = http.getString();
+    Serial.printf("[Debug-MUF] Sukces! Odebrano plik o wadze %d znaków.\n", payload.length());
+    http.end();  // Prawidłowe zamknięcie gniazda dla ścieżki sukcesu HTTP
+
+    if (payload.length() > 0) {
+      Serial.println("[Debug-MUF] Skaner analizuje dane pod kątem stacji Pruhonice...");
+
+      int stationIndex = payload.indexOf("\"PQ052\":");
+      if (stationIndex == -1) stationIndex = payload.indexOf("PQ052");
+
+      if (stationIndex != -1) {
+        Serial.printf("[Debug-MUF] Namierzono stację Czechy (PQ052) na pozycji: %d\n", stationIndex);
+
+        int startCut = (stationIndex - 120 > 0) ? stationIndex - 120 : 0;
+        String stationData = payload.substring(startCut, stationIndex + 500);
+        Serial.printf("[Debug-MUF] Wycięty fragment stacji: %s\n", stationData.c_str());
+
+        // --- SEKCJA EXTRAKCJI FOF2 ---
+        int fofIndex = stationData.indexOf("\"fof2\":");
+        if (fofIndex != -1) {
+          String subFof = stationData.substring(fofIndex + 7, fofIndex + 14);
+          subFof.replace(" ", "");
+          subFof.replace(",", "");
+          subFof.replace("}", "");
+          subFof.replace("]", "");
+          subFof.replace("\"", "");
+          subFof.replace(":", "");
+          float extractedFof = subFof.toFloat();
+          if (extractedFof > 0.5f) {
+            fof2 = extractedFof;
+            Serial.printf("[Debug-MUF][Sukces] Wyciągnięto lokalną częstotliwość krytyczną FoF2: %.3f MHz\n", fof2);
+          }
+        } else {
+          Serial.println("[Debug-MUF][Ostrzeżenie] Brak parametru fof2 w wyciętym bloku stacji.");
+        }
+
+        // --- SEKCJA EXTRAKCJI MUFD ---
+        int mufIndex = stationData.indexOf("\"mufd\":");
+        if (mufIndex != -1) {
+          String sub = stationData.substring(mufIndex + 7, mufIndex + 14);
+          sub.replace(" ", "");
+          sub.replace(",", "");
+          sub.replace("}", "");
+          sub.replace("]", "");
+          sub.replace("\"", "");
+          sub.replace(":", "");
+          float extractedMuf = sub.toFloat();
+          if (extractedMuf > 0.5f) {
+            muf3000 = extractedMuf;
+            Serial.printf("[Debug-MUF][Sukces] Wyciągnięto lokalny MUF dla Europy Środkowej: %.2f MHz\n", muf3000);
+            Serial.println("==================================================\n");
+            return true;  // Prawidłowe wyjście z sukcesem
+          }
+        } else {
+          Serial.println("[Debug-MUF][BŁĄD] Znaleziono PQ052, ale brak w wyciętym bloku parametru mufd.");
+        }
+      } else {
+        // POPRAWIONO KOMUNIKAT: Zmieniono na wielkie litery PQ052, by log odpowiadał prawdzie
+        Serial.println("[Debug-MUF][Ostrzeżenie] Kod stacji PQ052 nie figuruje w pobranej bazie JSON. Przełączam na zapas...");
+      }
+
+      // =======================================================================
+      // SKANER AWARYJNY: Sopron, Węgry (SO148)
+      // =======================================================================
+      Serial.println("[Debug-MUF] Uruchamiam stację awaryjną Sopron...");
+      int altIndex = payload.indexOf("\"SO148\":");
+      if (altIndex == -1) altIndex = payload.indexOf("SO148");
+
+      if (altIndex != -1) {
+        Serial.printf("[Debug-MUF][Awaryjny Sukces] Namierzono stację Węgry (SO148) na pozycji: %d\n", altIndex);
+        int startCutAlt = (altIndex - 120 > 0) ? altIndex - 120 : 0;
+        String altStationData = payload.substring(startCutAlt, altIndex + 500);
+        Serial.printf("[Debug-MUF][Zapas] Wycięty fragment stacji Sopron: %s\n", altStationData.c_str());
+
+        // Awaryjna ekstrakcja fof2 dla Węgier
+        int altFofIndex = altStationData.indexOf("\"fof2\":");
+        if (altFofIndex != -1) {
+          String subAltFof = altStationData.substring(altFofIndex + 7, altFofIndex + 14);
+          subAltFof.replace(" ", "");
+          subAltFof.replace(",", "");
+          subAltFof.replace("}", "");
+          subAltFof.replace("]", "");
+          subAltFof.replace("\"", "");
+          subAltFof.replace(":", "");
+          float extractedAltFof = subAltFof.toFloat();
+          if (extractedAltFof > 0.5f) {
+            fof2 = extractedAltFof;
+            Serial.printf("[Debug-MUF][Zapas][Sukces] Wyciągnięto awaryjne FoF2 (Sopron): %.3f MHz\n", fof2);
+          }
+        }
+
+        // Awaryjna ekstrakcja mufd dla Węgier
+        int altMufIndex = altStationData.indexOf("\"mufd\":");
+        if (altMufIndex != -1) {
+          String subAltMuf = altStationData.substring(altMufIndex + 7, altMufIndex + 14);
+          subAltMuf.replace(" ", "");
+          subAltMuf.replace(",", "");
+          subAltMuf.replace("}", "");
+          subAltMuf.replace("]", "");
+          subAltMuf.replace("\"", "");
+          subAltMuf.replace(":", "");
+          float extractedAltMuf = subAltMuf.toFloat();
+          if (extractedAltMuf > 0.5f) {
+            muf3000 = extractedAltMuf;
+            Serial.printf("[Debug-MUF][Zapas][Sukces] Wyciągnięto awaryjny MUF (Sopron): %.2f MHz\n", muf3000);
+            Serial.println("==================================================\n");
+            return true;  // Prawidłowe wyjście awaryjne z sukcesem
+          }
+        }
+      } else {
+        Serial.println("[Debug-MUF][BŁĄD KRYTYCZNY] Stacja awaryjna SO148 również nie figuruje w pliku JSON!");
+      }
+    }
+  } else {
+    Serial.printf("[Debug-MUF][BŁĄD KRYTYCZNY] Komunikacja przerwana. Status HTTP: %d\n", httpCode);
+    http.end();  // Prawidłowe zamknięcie gniazda dla ścieżki błędu HTTP
+    return false;
+  }
+
+  // POPRAWKA: Jeśli kod doszedł tutaj, to znaczy, że połączyliśmy się z siecią (httpCode == 200),
+  // ale skanowanie struktury JSON z jakiegoś powodu się nie powiodło.
+  // Na wszelki wypadek wywołujemy http.end(), by gniazdo sieciowe nie zostało zawieszone.
+  http.end();
+  Serial.println("==================================================\n");
+  return false;
+}
+
+
+//readAKSFI i dodatkowo Xray (od A1..B..C...M...X99)
+bool readAKSFI() {
+  Serial.println("\n=================================");
+  Serial.println("[Debug-AKSFI] Pobieranie HamQSL");
+
+  WiFiClientSecure ssl_client;
+  ssl_client.setInsecure();  // bez certyfikatu CA
+  ssl_client.setTimeout(15);
+
+  HTTPClient http;
+  const char *url = "https://www.hamqsl.com/solarxml.php";
+  Serial.printf("[Debug-AKSFI] URL: %s\n", url);
+
+  if (!http.begin(ssl_client, url)) {
+    Serial.println("[Debug-AKSFI][BLAD] http.begin()");
+    return false;
+  }
+
+  http.addHeader("User-Agent", "ESP32-PropMonitor-SP9SOY,F4VTS");
+  http.addHeader("Accept", "application/xml");
+  http.addHeader("Connection", "close");
+
+  int httpCode = http.GET();
+  Serial.printf("[Debug-AKSFI] HTTP code: %d\n", httpCode);
+
+  if (httpCode == HTTP_CODE_OK) {
+    String xml = http.getString();
+    Serial.printf("[Debug-AKSFI] Odebrano %d znakow\n", xml.length());
+
+    // Zmienna pomocnicza do sprawdzania poprawności pobrania X-ray
+    bool xray_ok = false;
+
+    // ---------- SFI ----------
+    int p1 = xml.indexOf("<solarflux>");
+    int p2 = xml.indexOf("</solarflux>");
+    if (p1 >= 0 && p2 > p1) {
+      SFI = xml.substring(p1 + 11, p2).toInt();
+      Serial.printf("[Debug-AKSFI] SFI = %d\n", SFI);
+    }
+
+    // ---------- A ----------
+    p1 = xml.indexOf("<aindex>");
+    p2 = xml.indexOf("</aindex>");
+    if (p1 >= 0 && p2 > p1) {
+      A_index = xml.substring(p1 + 8, p2).toInt();
+      Serial.printf("[Debug-AKSFI] A = %d\n", A_index);
+    }
+
+    // ---------- K ----------
+    p1 = xml.indexOf("<kindex>");
+    p2 = xml.indexOf("</kindex>");
+    if (p1 >= 0 && p2 > p1) {
+      K_index = xml.substring(p1 + 8, p2).toInt();
+      Serial.printf("[Debug-AKSFI] K = %d\n", K_index);
+    }
+
+    // ---------- X-ray ----------
+    p1 = xml.indexOf("<xray>");
+    p2 = xml.indexOf("</xray>");
+    if (p1 >= 0 && p2 > p1) {
+      Xray = xml.substring(p1 + 6, p2);
+      Xray.trim();                                                              // usunięcie ewentualnych białych znaków/spacji
+      if (Xray.indexOf('.') >= 0) Xray = Xray.substring(0, Xray.indexOf('.'));  // usuwa kropkę i część ułamkową
+      Serial.printf("[Debug-AKSFI] X-ray = %s\n", Xray.c_str());
+      xray_ok = true;
+    }
+    //
+    // Weryfikacja kompletu danych
+    if (SFI >= 0 && A_index >= 0 && K_index >= 0 && xray_ok) {
+      Serial.println("[Debug-AKSFI] OK - wszystkie dane pobrane pomyślnie");
+    } else {
+      Serial.println("[Debug-AKSFI] Niekompletne dane");
+    }
+
+    http.end();
+    return true;
+  } else {
+    http.end();
+    Serial.println("[Debug-AKSFI] Brak odpowiedzi serwera");
+    return false;
+  }
+}
+
 void connectAndRead() {
   connectToWiFi();
   udp.begin(ntpServerPort);
   syncOK = 0;
   syncOK = syncTime();
   Serial.println("[NTP] Synchronizacja wykonana");
+  //READ MUF
+  mufOK = false;
+  for (int i = 0; i < 3 && !mufOK; i++) {
+    mufOK = readMUF();
+    if (!mufOK && i < 2) delay(300);
+  }
+  lcd.clear();
+  lcd.setCursor(1, 1);
+  lcd.print("MUF/FOF2 download");
+  lcd.setCursor(1, 2);
+  lcd.print("result: ");
+  lcd.print(mufOK);
+  delay(600);
+  //READ AKSFI
+  aksfiOK = false;
+  for (int i = 0; i < 3 && !aksfiOK; i++) {
+    aksfiOK = readAKSFI();
+    if (!mufOK && i < 2) delay(300);
+  }
+  lcd.clear();
+  lcd.setCursor(2, 1);
+  lcd.print("Index download");
+  lcd.setCursor(2, 2);
+  lcd.print("result: ");
+  lcd.print(aksfiOK);
   //ThingspeakDownload
   thingspeakDownload();
   lcd.clear();
   lcd.setCursor(2, 1);
   lcd.print("Thingspeak OK");
-  delay(600);
+  delay(50);
   //GOTOWE POBIERANIE
   udp.stop();
   WiFi.disconnect(true);
@@ -1027,46 +1372,279 @@ bool finishSCD41Measurement() {
 
 
 void printLine0() {
-  // LINIA 0 - Data, CO2 wewn. (SCD41), temperatura (DS18B20)
-  // Maks. 19 znaków + znak stopni = 20 kolumn (dłuższy tekst zawinąłby się do linii 2!)
-  // Przy CO2 >= 1000 ppm pomijamy spację przed temperaturą, żeby zmieścić się w 20 kolumnach.
-  int n = snprintf(lcdBuffer,
-                   sizeof(lcdBuffer),
-                   "%s %02d/%02d %dp%s%.1f",
-                   daysOfWeek[wday], day, month, CO2Av,
-                   (CO2Av < 1000) ? " " : "",
-                   tempDallas);
-  if (n < 0) n = 0;
-  if (n > 19) n = 19;
-  lcdBuffer[n++] = 7;  // znak stopni (CGRAM 7)
-  while (n < 20) lcdBuffer[n++] = ' ';
-  lcdBuffer[n] = '\0';
   lcd.setCursor(0, 0);
-  lcd.print(lcdBuffer);
+  if (lcdFull) {
+    //snprintf(lcdBuffer, sizeof(lcdBuffer),"%s %02d/%02d/%04d %.1f", daysOfWeek[wday], day, month, year, tempDallas);
+    snprintf(lcdBuffer, sizeof(lcdBuffer), "%s %02d/%02d %dp %.1f", daysOfWeek[wday], day, month, CO2Av, tempDallas);
+    lcd.print(lcdBuffer);
+    //lcd.setCursor(19, 0);
+    lcd.write((uint8_t)7);  // 'stopni'
+  } else {
+    //snprintf(lcdBuffer, sizeof(lcdBuffer), "dft=%lld Av=%.0f %dC", drift, driftAv, int(rc));
+    // Sprawdzamy kompensację RTC ile mikrosekund korekty jeszcze zostało z komendy adjtime()
+    //struct timeval remaining;
+    //adjtime(NULL, &remaining);  // Pierwszy argument NULL oznacza: "tylko odczytaj stan"
+    // Przeliczenie na jedną zmienną typu long (milisekundy)
+    // Bezpieczne dla wartości dodatnich i ujemnych
+    //long remainingMs = (remaining.tv_sec * 1000) + (remaining.tv_usec / 1000);
+    snprintf(lcdBuffer,
+             sizeof(lcdBuffer),
+             "dft=%lld Av=%.0f %dC  ",
+             drift,
+             driftAv, int(rc));
+    lcd.print(lcdBuffer);
+  }
 }
 
 void printLine2() {
-  // LINIA 2 - promieniowanie (ThingSpeak)
-  lcd.setCursor(0, 2);
-  snprintf(lcdBuffer,
-           sizeof(lcdBuffer),
-           "Radiation %4.2f",
-           rad / 150.0);
-  lcd.print(lcdBuffer);
-  lcd.write((uint8_t)0xE4);  // liter grecka micro
-  lcd.print("Sv/h");
+  // LINIA 2 MUF/FOF/K/SFI/X-Ray
+  ////Xray = "X5.0"; //Wartość sztuczna do testów
+  if (lcdFull) {
+    char line3Tmp[30];
+    char fofStr[8];
+    char mufStr[8];
+    char kStr[8];
+    char sfiStr[8];
+    char xrayShort[3] = "  ";  // Tablica na 2 znaki + terminator null
+    if (mufOK) {
+      if (fof2 >= 10.0)
+        snprintf(fofStr, sizeof(fofStr), "F%2.0f", fof2);
+      else
+        snprintf(fofStr, sizeof(fofStr), "F%3.1f", fof2);
+      snprintf(mufStr, sizeof(mufStr), "M%2.0f", muf3000);
+    } else {
+      snprintf(fofStr, sizeof(fofStr), "F -");
+      snprintf(mufStr, sizeof(mufStr), "M -");
+    }
+    if (aksfiOK) {
+      snprintf(kStr, sizeof(kStr), "K%d", K_index);
+      snprintf(sfiStr, sizeof(sfiStr), "SF%-3d", SFI);
+      if (Xray.length() >= 2) {
+        xrayShort[0] = Xray[0];
+        float xrayVal = Xray.substring(1).toFloat();
+        if (xrayVal >= 10.0) {
+          xrayShort[1] = '*';
+        } else {
+          xrayShort[1] = '0' + (int)xrayVal;
+        }
+      }
+      blinkActive = (xrayShort[0] == 'M' || xrayShort[0] == 'X');
+    } else {
+      snprintf(kStr, sizeof(kStr), "K-");
+      snprintf(sfiStr, sizeof(sfiStr), "SF-");
+      xrayShort[0] = '-';
+      blinkActive = false;
+    }
+    snprintf(line3Tmp, sizeof(line3Tmp), "%s %s %s %s", fofStr, mufStr, kStr, sfiStr);
+    // Lewa część linii (18 znaków) - bez zmian
+    lcd.setCursor(0, 2);
+    snprintf(lcdBuffer, sizeof(lcdBuffer), "%-18s", line3Tmp);
+    lcd.print(lcdBuffer);
+    // Kolumny 18 i 19 - obie migają jednocześnie (blok / prawdziwy znak)
+    if (blinkActive) {
+      if (millis() - lastBlinkMillis >= BLINK_INTERVAL) {
+        blinkToggle = !blinkToggle;
+        lastBlinkMillis = millis();
+      }
+      lcd.setCursor(18, 2);
+      if (blinkToggle) {
+        lcd.print("+!");  //lcd.write(0xFF);
+        //lcd.write(0xFF);
+      } else {
+        lcd.print(xrayShort[0]);
+        lcd.print(xrayShort[1]);
+      }
+    } else {
+      lcd.setCursor(18, 2);
+      lcd.print(xrayShort[0]);
+      lcd.print(xrayShort[1]);
+    }
+  } else {
+    lcd.setCursor(0, 2);
+    snprintf(lcdBuffer,
+             sizeof(lcdBuffer),
+             "Radiation %4.2f",
+             rad / 150.0);
+    lcd.print(lcdBuffer);
+    lcd.write((uint8_t)0xE4);  // liter grecka micro
+    lcd.print("Sv/h");
+  }
 }
 
 void printLine3() {
-  // LINIA 3 - CO2 zewn. i TVOC (ThingSpeak)
-  // Stała szerokość pól (%-4d), żeby przy zmianie liczby cyfr nie zostawały stare znaki.
+  // LINIA 3 - NCDXF
   lcd.setCursor(0, 3);
-  snprintf(lcdBuffer,
-           sizeof(lcdBuffer),
-           " CO2:%-4d TVOC:%-4d",
-           co2,
-           tvoc);
-  lcd.print(lcdBuffer);
+  if (lcdFull) {
+    switch (ncdxfPage) {
+      case 0:
+        {
+          int sizeOfString = strlen(ncdxfBeacon[slot20]) + strlen(ncdxfBeacon[slot17]);
+          if (sizeOfString <= 9) lcd.print(" ");  //spacja na początku linijki bo tekst krótki
+          if (sizeOfString > 11) {
+            snprintf(lcdBuffer,  //wyświetlanie bez ":" - krótszy tekst
+                     sizeof(lcdBuffer),
+                     "20m:%-s 17:%-s",
+                     ncdxfBeacon[slot20],
+                     ncdxfBeacon[slot17]);
+          } else {
+            snprintf(lcdBuffer,  //wyświetlanie z ":" - normalnie
+                     sizeof(lcdBuffer),
+                     "20m:%-s 17m:%-s",
+                     ncdxfBeacon[slot20],
+                     ncdxfBeacon[slot17]);
+          }
+          lcd.print(lcdBuffer);  //WYŚWIETLANIE
+          //Dopełnienie do końca linii żeby skasować pozostałości
+          if (sizeOfString <= 8) lcd.print("  ");
+          else if (sizeOfString <= 10) lcd.print(" ");
+          break;
+        }
+      case 1:
+        {
+          int sizeOfString = strlen(ncdxfBeacon[slot15]) + strlen(ncdxfBeacon[slot12]);
+          if (sizeOfString <= 9) lcd.print(" ");  //spacja na początku linijki bo tekst krótki
+          if (sizeOfString > 11) {
+            snprintf(lcdBuffer,  //wyświetlanie bez ":" - krótszy tekst
+                     sizeof(lcdBuffer),
+                     "15m:%-s 12:%-s",
+                     ncdxfBeacon[slot15],
+                     ncdxfBeacon[slot12]);
+          } else {
+            snprintf(lcdBuffer,  //wyświetlanie z ":" - normalnie
+                     sizeof(lcdBuffer),
+                     "15m:%-s 12m:%-s",
+                     ncdxfBeacon[slot15],
+                     ncdxfBeacon[slot12]);
+          }
+          lcd.print(lcdBuffer);  //WYŚWIETLANIE
+          //Dopełnienie do końca linii żeby skasować pozostałości
+          if (sizeOfString <= 8) lcd.print("  ");
+          else if (sizeOfString <= 10) lcd.print(" ");
+          break;
+        }
+      case 2:
+        {
+          // Wpisujemy "10m:" (9 znaków), a resztę linii (11 znaków) rezerwujemy na beacon i spacje.
+          // Flaga %-11s wyrówna tekst do lewej i dopełni brakujące miejsca spacjami do 11 znaków.
+          // Łącznie: 9 + 11 = 20 znaków. Idealnie cała linia.
+          snprintf(lcdBuffer, sizeof(lcdBuffer), "     10m:%-11s", ncdxfBeacon[slot10]);
+          lcd.print(lcdBuffer);
+          break;
+        }
+    }
+  } else {
+    snprintf(lcdBuffer,
+             sizeof(lcdBuffer),
+             " CO2:%d TVOC:%d",
+             co2,
+             tvoc);
+    lcd.print(lcdBuffer);
+  }
+}
+
+
+void updateSolarCycleThresholds(int currentYear) {
+  // Zabezpieczenie przed błędną datą systemową
+  if (currentYear < 2024)
+    currentYear = 2026;
+  static int lastLoggedYear = -1;
+  float t;
+  // =========================================================
+  // CYKL 25: maksimum → minimum
+  // =========================================================
+  if (currentYear <= 2026) {
+    // Maksimum C25 / początek spadku
+    t = (currentYear - 2024) / 2.0;
+    mufGood = 22.0 - t * 1.5;              // 22.0 → 20.5
+    mufGoodNight = 11.0 - t * 1.0;         // 11.0 → 10.0
+    sfiGood = 140 - (int)(t * 20.0);       // 140 → 120
+    ssnEstimated = 120 - (int)(t * 25.0);  // 120 → 95
+  }
+  // =========================================================
+  // C25: schodzenie do minimum
+  // =========================================================
+  else if (currentYear <= 2029) {
+    t = (currentYear - 2026) / 3.0;
+    mufGood = 20.5 - t * 3.0;             // 20.5 → 17.5
+    mufGoodNight = 10.0 - t * 2.0;        // 10.0 → 8.0
+    sfiGood = 120 - (int)(t * 40.0);      // 120 → 80
+    ssnEstimated = 95 - (int)(t * 70.0);  // 95 → 25
+  }
+  // =========================================================
+  // MINIMUM C25 / początek C26
+  // =========================================================
+  else if (currentYear <= 2031) {
+    t = (currentYear - 2029) / 2.0;
+    mufGood = 17.5 + t * 0.5;            // 17.5 → 18.0
+    mufGoodNight = 8.0 + t * 0.5;        // 8.0 → 8.5
+    sfiGood = 80 + (int)(t * 5.0);       // 80 → 85
+    ssnEstimated = 25 - (int)(t * 5.0);  // 25 → 20
+  }
+  // =========================================================
+  // WZROST C26
+  // =========================================================
+  else if (currentYear <= 2034) {
+    t = (currentYear - 2031) / 3.0;
+    mufGood = 18.0 + t * 3.0;             // 18.0 → 21.0
+    mufGoodNight = 8.5 + t * 1.5;         // 8.5 → 10.0
+    sfiGood = 85 + (int)(t * 40.0);       // 85 → 125
+    ssnEstimated = 20 + (int)(t * 70.0);  // 20 → 90
+  }
+  // =========================================================
+  // MAKSIMUM C26
+  // =========================================================
+  else {
+    mufGood = 22.0;
+    mufGoodNight = 11.0;
+    sfiGood = 135;
+    ssnEstimated = 105;
+  }
+  // =========================================================
+  // LOGOWANIE
+  // =========================================================
+  Serial.println(F("========================================"));
+  Serial.print(F("[SOLAR CYCLE] Rok: "));
+  Serial.println(currentYear);
+  Serial.print(F(" -> Szacowany SSN: "));
+  Serial.println(ssnEstimated);
+  Serial.print(F(" -> MUF Dzień >= "));
+  Serial.print(mufGood, 1);
+  Serial.println(F(" MHz"));
+  Serial.print(F(" -> MUF Noc >= "));
+  Serial.print(mufGoodNight, 1);
+  Serial.println(F(" MHz"));
+  Serial.print(F(" -> SFI Dzień >= "));
+  Serial.println(sfiGood);
+  Serial.print(F(" -> K Dzień <= "));
+  Serial.println(3);
+  Serial.print(F(" -> K Noc <= "));
+  Serial.println(kGood);
+  Serial.println(F("========================================"));
+  lcd.clear();
+  lcd.setCursor(3, 1);
+  lcd.print(" Year ");
+  lcd.print(year);
+  lcd.setCursor(3, 2);
+  lcd.print("Av.SSN: ");
+  lcd.print(ssnEstimated);
+  lcd.setCursor(1, 3);
+  lcd.print("Sun act.: ");
+  // Klasyfikacja na podstawie szacowanej liczby plam (SSN) dla danego roku
+  const char *phaseText = "";
+  if (ssnEstimated >= 105) {
+    phaseText = "Very High";  // Lata: 2024, 2025 oraz od 2035 wzwyż (Szczyty Maksimów)
+  } else if (ssnEstimated >= 70) {
+    phaseText = "High";  // Lata: 2026 (obecny rok, SSN=95) oraz 2027 (SSN=72), a także końcówka wzrostu C26 (2034)
+  } else if (ssnEstimated >= 40) {
+    phaseText = "Medium";  // Lata: 2028 (SSN=49) oraz faza wzrostu C26 (2032-2033)
+  } else if (ssnEstimated >= 24) {
+    phaseText = "Low";  // Rok 2029 (SSN=25) - tuż przed samym dołkiem
+  } else {
+    phaseText = "Very Low";  // Okolice właściwego minimum cyklu: lata 2030 (SSN=23) oraz 2031 (SSN=20)
+  }
+  lcd.print(phaseText);
+  delay(1200);
+  lcd.clear();
 }
 
 /*
@@ -1090,7 +1668,7 @@ void setup() {
 
   Serial.println();
   Serial.println("=================================");
-  Serial.println(" ESP32-C3 ZEGAR RTC + CO2 / RAD   ");
+  Serial.println(" ESP32-C3 ZEGAR RTC + PROPAGACJA ");
   Serial.println("=================================");
 
   //Inicjalizacja I2C
@@ -1123,8 +1701,14 @@ void setup() {
   //==========================================
   //
 
+  //nowy symbol "T" małe
+  lcd.createChar(6, smallT);
+  //nowy symbol "U" małe
+  //lcd.createChar(7, smallU);
   //nowy symbol o (stopni)
   lcd.createChar(7, smallo);
+  //nowy symbol z (Zulu time)
+  lcd.createChar(6, smallz);
 
 
   //Odcztanie danej(-ych) z pamięci NVS (Flash)
@@ -1156,8 +1740,9 @@ void setup() {
   //delay(100);
   tempDallas = sensors.getTempCByIndex(0) + tempCorrection;  //Odczyt wyniku z Dallas
   //
-  // wymuszenie pierwszego pobrania z ThingSpeak o najbliższej HH:45
-  lastHourUpdate = -1;
+  // wymuszenie pierwszego pomiaru o najbliższej HH:15/HH:45
+  lastMinuteMUF = -1;
+  lastHourAKSFI = -1;
 
   // ==================================================
   // SCD41 INITIALIZATION
@@ -1199,6 +1784,8 @@ void setup() {
 
   getTime();  //czas do wyświetlenia!
 
+  updateSolarCycleThresholds(year);  //Obliczenie nowych wartości progów dobrej propagacji zgodnie z cyklem słonecznym
+
   printLine0();
   printLine2();
   printLine3();
@@ -1222,6 +1809,7 @@ void setup() {
 
 void loop() {
 
+  static int lastSecond = -1;
   getTime();
   // OBSŁUGA PRZYCISKU
   bool buttonState = digitalRead(PIN_BUTTON);
@@ -1234,35 +1822,57 @@ void loop() {
     buttonPressTime = millis();
   }
 
-  // przytrzymanie >5s - synchronizacja NTP i pobranie danych z ThingSpeak
-  if (buttonPressed && !syncLongPressDone && buttonState == LOW) {
-    if (millis() - buttonPressTime >= 5000) {
-      blinkReadAndGreen();
-      lcd.clear();
-      lcd.setCursor(2, 1);
-      lcd.print("Updating time");
-      lcd.setCursor(4, 2);
-      lcd.print("and data");
-      connectAndRead();  //Rutyna NTP i sciagania
-      syncLongPressDone = true;
+  // przytrzymanie >1s
+  if (buttonPressed && !longPressDone && buttonState == LOW) {
+    if (millis() - buttonPressTime >= 1000) {
+      lcdFull = !lcdFull;
       longPressDone = true;
-      RTCCorrection();
+      blinkGreen(1);
       lcd.clear();
-      previousDigits[0] = 255;  // wymuszenie przerysowania czasu po lcd.clear()
+      lastSecond = -1;
       printLine0();
       printLine2();
       printLine3();
     }
   }
 
-  // puszczenie - krótkie naciśnięcie przełącza cyfry zwykłe / SAN
+  // przytrzymanie >5s
+  if (buttonPressed && !syncLongPressDone && buttonState == LOW) {
+    if (millis() - buttonPressTime >= 5000) {
+      blinkReadAndGreen();
+      lcd.clear();
+      lcd.setCursor(2, 1);
+      lcd.print("Updating time");
+      lcd.setCursor(3, 2);
+      lcd.print("and indexes");
+      connectAndRead();  //Rutyna NTP i sciagania
+      syncLongPressDone = true;
+      longPressDone = true;
+      lcdFull = false;  // pozostaw ekran niepełny
+      RTCCorrection();
+      lcd.clear();
+      printLine0();
+      printLine2();
+      printLine3();
+      lastSecond = -1;
+    }
+  }
+
+  // puszczenie
   if (buttonPressed && buttonState == HIGH) {
     if (!longPressDone) {
-      SAN = !SAN;
-      previousDigits[0] = 255;  // wymuszenie przerysowania czasu w nowym kroju cyfr
+      // Jeśli nie jesteśmy na lcdFull, przełącz SANdigits (zmienna bool SAN)
+      if (!lcdFull) {
+        SAN = !SAN;
+      }
+      ncdxfPage++;
+      if (ncdxfPage > 2)
+        ncdxfPage = 0;
+      printLine3();
       blinkGreen(1);
     }
     buttonPressed = false;
+    lastSecond = -1;
   }
 
   // =====================================
@@ -1285,6 +1895,7 @@ void loop() {
     lastTempStart = -1;
     printLine0();
     noWait = 1;
+    //if (lcdFull) printLine0();
   }
 
 
@@ -1294,9 +1905,38 @@ void loop() {
   }
 
 
+  ///==================BEACONY NCDXF ===========
+  if (seconds != lastSecond) {
+    lastSecond = seconds;
+    // OBLICZENIA SLOTÓW NCDXF
+    slot20 = ((minutes * 60) + seconds) / 10;
+    slot20 %= 18;
+    slot17 = (slot20 + 17) % 18;
+    slot15 = (slot20 + 16) % 18;
+    slot12 = (slot20 + 15) % 18;
+    slot10 = (slot20 + 14) % 18;
+  }
+
+
+  //
   //=== LCD DISPLAY ====
-  // LINIA 1 - CZAS (cyfry zwykłe lub SAN)
-  displayBoldTime(hours, minutes, seconds, 6);
+  if (lcdFull) {  // WYŚWIETLANIE CO 1 S
+                  // LINIA 1 -  CZAS
+    displayBoldTime(hours, minutes, seconds, 3);
+    snprintf(lcdBuffer,
+             sizeof(lcdBuffer),
+             "%2d:%02d ",
+             utcHours,
+             minutes);
+    lcd.setCursor(13, 1);
+    lcd.write((uint8_t)6);  // małe z (Zulu)
+    lcd.print(lcdBuffer);
+    if (seconds % 10 == 0) {  // WYŚWIETLANIE CO 10 S
+      printLine3();
+    }
+  } else {
+    displayBoldTime(hours, minutes, seconds, 6);
+  }
 
   //Flaga PRACY od 8 do 24 (after7)
   //TYLKO OD 8 do 24 h!
@@ -1311,18 +1951,17 @@ void loop() {
     lastExecutedMinute = minutes;  // Zapamiętaj, że ta minuta została już obsłużona
     //
     //FLaga wywołania co 1h   (w 45 minucie)
-    bool update1h = (minutes == 45) && (hours != lastHourUpdate);
-    if (update1h) lastHourUpdate = hours;
-    //FLaga synchronizacji NTP o 08:15
-    bool needNTP = (hours == 8 && minutes == 15 && !ntpDoneToday);
+    bool update1h = (minutes == 45) && (hours != lastHourAKSFI);
+    if (update1h) lastHourAKSFI = hours;
 
-    //TYLKO OD 8 do 24 h i tylko gdy jest coś do zrobienia (NTP lub ThingSpeak)
-    if (after7 && (needNTP || update1h)) {
+    //TYLKO OD 8 do 24 h!
+    if (after7) {
       Serial.println();
       Serial.println("========== START SESJI WIFI ==========");
       connectToWiFi();
+      //delay(200);
       // ======Synchronizacja NTP o 08:15=======
-      if (needNTP) {
+      if (hours == 8 && minutes == 15 && !ntpDoneToday) {
         Serial.println("[NTP] Synchronizacja");
         udp.begin(ntpServerPort);
         syncTime();
@@ -1330,13 +1969,34 @@ void loop() {
         udp.stop();
         ntpDoneToday = true;
       }
+      // MUF / FOF2
+      Serial.println("[MUF] Pobieranie");
       voltage = measureVoltage();
+      mufOK = false;
+      for (int i = 0; i < 3 && !mufOK; i++) {
+        mufOK = readMUF();
+        if (!mufOK && i < 2)
+          delay(1000);
+      }
+      Serial.print("[MUF] ");
+      Serial.println(mufOK);
+      //
       // ============================
-      // ThingSpeak: promieniowanie, TVOC, CO2 zewn. (co 1h)
+      // A K SFI
       // ============================
       if (update1h) {
+        Serial.println("[AKSFI] Pobieranie");
+        aksfiOK = false;
+        for (int i = 0; i < 3 && !aksfiOK; i++) {
+          aksfiOK = readAKSFI();
+          if (!aksfiOK && i < 2)
+            delay(1000);
+        }
+        Serial.print("[AKSFI] ");
+        Serial.println(aksfiOK);
         Serial.println("[ThingSpeak]");
         thingspeakDownload();
+        if (!lcdFull) printLine3();  //wyświetlenie CO2, TVOC
         client.stop();
         delay(200);
       }
@@ -1346,11 +2006,71 @@ void loop() {
       digitalWrite(PIN_LED_GREEN, LOW);
       Serial.println("========== KONIEC SESJI WIFI ==========");
       Serial.println();
-      printLine0();  //odświeżenie linii po aktualizacji
-      printLine2();
-      printLine3();
-    }  //Koniec sesji WiFi
-  }    //Koniec pętli co 30mn
+      printLine0();  //wyświetlenie linii 0
+      printLine2();  //wyświetlenie parametrów propagacyjnych po aktualizacji
+      printLine3();  //wyświetlenie parametrów propagacyjnych po aktualizacji
+      //
+    }  //Koniec petli > 7h
+
+
+
+    //======================
+    // USTAWIANIE FLAG DLA ALARMÓW !!!!!!
+    //================================
+    // EXCELLENT PROPAGATION
+    excellentPropagation = false;
+    // Upewnienie się, że utcHours mieści się w przedziale 0..23 (na wypadek ujemnych wyników przy odejmowaniu offsetu)
+    if (utcHours < 0) utcHours += 24;
+    if (utcHours >= 24) utcHours -= 24;
+    //Serial.print("utc="); Serial.println(utcHours);
+    // 1. Kąt fazowy roku na podstawie dnia roku (timeinfo.tm_yday: 0..365)
+    // Zero przypada na równonoc wiosenną (ok. 80. dzień roku)
+    double dayAngle = 2.0 * M_PI * (dayOfYear - 80) / 365.25;
+    //Serial.print("dayOfYear="); Serial.println(dayOfYear);
+    //Serial.print("dayAngle="); Serial.println(dayAngle);
+    // 2. Wschód i zachód w UTC dla Europy Środkowej (~50°N)
+    double sunrise_utc = 4.75 - 2.0 * sin(dayAngle);  // ~02:45 UTC w lecie, ~06:45 UTC w zimie
+    double sunset_utc = 16.75 + 2.0 * sin(dayAngle);  // ~18:45 UTC w lecie, ~14:45 UTC w zimie
+    //Serial.print("sunrise_utc="); Serial.println(sunrise_utc);
+    //Serial.print("sunset_utc="); Serial.println(sunset_utc);
+    // 3. Flaga nocy
+    bool isNight = (utcHours < sunrise_utc || utcHours > sunset_utc);
+    //
+    // Definicja flagi na początku każdego cyklu obliczeń
+    excellentPropagation = false;
+    //
+    // SPRAWDZANIE WARUNKÓW DOBREJ PROPAGACJI !!!
+    if (isNight) {
+      // W nocy progi automatycznie spadną do np. 8.5 w roku 2028,
+      // dzięki czemu zimą w minimum cyklu monitor prawidłowo oceni eter.
+      if (muf3000 >= mufGoodNight && K_index <= kGood) {
+        excellentPropagation = true;
+      }
+    } else {
+      // W dzień w 2026 roku szukamy SFI >= 120 i MUF >= 21.0.
+      // W roku 2030 (minimum) wystarczy już SFI >= 75 i MUF >= 17.0,
+      // bo przy braku plam to będą "doskonałe warunki jak na ten rok".
+      if (muf3000 >= mufGood && SFI >= sfiGood && K_index <= 3) {
+        excellentPropagation = true;
+      }
+    }
+    //
+    //
+    //
+    //==========================================================
+    //=======Inne CZYNNOŚCI NA ZAKOŃCZENIE WYWOŁANIA CO 30mn =======
+    //======Korekta RTC o drift  co 30mn====
+    //Kompensacja temperaturowa
+    //tempRead(); //odczytane wcześniej zanim CPU się zagrzał
+    //float compensationTemp = round((38 - rc) * 1.00f);
+    //Serial.print("compensationTemp=");
+    //Serial.println(compensationTemp);                              // kompensacja xxx ms / 1 stopień (około 1ms/1st./60mn)
+    //compensationTemp = compensationTemp / 2;                       //Przeliczenie na 30mn
+    //calculatedDrift = -compensationTemp - (driftAv / 48.0f);  //Obliczamy sumaryczną korektę, driftAv przeliczamy z dobowego na półgodzinny (:48)
+    //compensateRTC(calculatedDrift);                                // Application - wysyłamy ze zmieniony znakiem!
+    //
+    //RTCCorrection();
+  }  //Koniec pętli co 30mn
 
 
   ///====== CO 10mn wynkonujemy korektę RTCo drift
@@ -1386,19 +2106,20 @@ void loop() {
   //===============Koniec obsługi SCD41 ========================
 
   //===============================================
-  //ANALIZA PRZEKROCZEŃ CO2 (wewn.), TVOC i RADIATION! !
-  alarmGreen = (CO2Av > 1000);  // CO2 wewn. (SCD41, to z linii 0)
-  alarmRed = (tvoc > 500);      // TVOC
-  alarmRed2 = (rad > 55);       // promieniowanie
+  //ANALIZA PRZEKROCZEŃ CO2, TVO i RADIATION! !
+  alarmRed = false;
+  alarmRed2 = false;
+  if (tvoc > 500 || CO2Av > 600) alarmRed = true;
+  if (rad > 55 || Xray.startsWith("X")) alarmRed2 = true;
   //===============================================
 
 
   // ==================================================
-  // MIGANIE ZIELONEJ LED PRZY CO2 WEWN. > 1000 ppm
+  // MIGANIE ZIELONEJ LED PRZY BARDZO DOBREJ PROPAGACJI
   // ==================================================
-  if (alarmGreen) {
-    if (millis() - lastCO2Blink >= 5000) {
-      lastCO2Blink = millis();
+  if (excellentPropagation) {
+    if (millis() - lastPropBlink >= 5000) {
+      lastPropBlink = millis();
       digitalWrite(PIN_LED_GREEN, HIGH);
       vTaskDelay(pdMS_TO_TICKS(150));
       digitalWrite(PIN_LED_GREEN, LOW);
@@ -1409,20 +2130,33 @@ void loop() {
   }
   //
   // =====================================
-  // MIGANIE RED LED: TVOC > 500 (1 błysk), promieniowanie (2 błyski, ma pierwszeństwo)
+  // MIGANIE RED LED PRZY PRZEKROCZENIACH
   // =====================================
-  if (alarmRed || alarmRed2) {
+  if (alarmRed) {
+    if (millis() - lastRadBlink >= 6000) {
+      lastRadBlink = millis();
+      digitalWrite(PIN_LED_RED, HIGH);
+      vTaskDelay(pdMS_TO_TICKS(100));
+      digitalWrite(PIN_LED_RED, LOW);
+      noWait = 1;
+    }
+  } else {
+    digitalWrite(PIN_LED_RED, LOW);
+  }
+  //
+  // =====================================
+  // MIGANIE x2 RED LED PRZY PRZEKROCZENIACH
+  // =====================================
+  if (alarmRed2) {
     if (millis() - lastRadBlink >= 6000) {
       lastRadBlink = millis();
       digitalWrite(PIN_LED_RED, HIGH);  // Pierwszy błysk
       vTaskDelay(pdMS_TO_TICKS(100));
-      digitalWrite(PIN_LED_RED, LOW);
-      if (alarmRed2) {
-        vTaskDelay(pdMS_TO_TICKS(100));  // Przerwa
-        digitalWrite(PIN_LED_RED, HIGH);  // Drugi błysk
-        vTaskDelay(pdMS_TO_TICKS(100));
-        digitalWrite(PIN_LED_RED, LOW);  // Koniec sekwencji
-      }
+      digitalWrite(PIN_LED_RED, LOW);  // Przerwa
+      vTaskDelay(pdMS_TO_TICKS(100));
+      digitalWrite(PIN_LED_RED, HIGH);  // Drugi błysk
+      vTaskDelay(pdMS_TO_TICKS(100));
+      digitalWrite(PIN_LED_RED, LOW);  // Koniec sekwencji
       noWait = 1;
     }
   } else {
