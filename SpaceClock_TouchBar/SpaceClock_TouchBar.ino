@@ -1575,6 +1575,9 @@ static void handleTouch()
                 if (backlightLevel > 255) backlightLevel = 255;
                 if (backlightLevel < BACKLIGHT_MIN) backlightLevel = BACKLIGHT_MIN;
                 tft.backlight(backlightLevel);
+                prefs.begin("spaceclock", false);                 // keep the setting over power cycles
+                prefs.putUChar("backlight", (uint8_t)backlightLevel);
+                prefs.end();
             }
         } else if (!longHandled) {
             if (region == REG_TFT2_LEFT || region == REG_TFT2_RIGHT) {
@@ -1596,6 +1599,11 @@ void setup()
 
     pinMode(TOUCH_CE_PIN, OUTPUT);
     digitalWrite(TOUCH_CE_PIN, HIGH);
+
+    prefs.begin("spaceclock", true);            // stored brightness (flash)
+    backlightLevel = prefs.getUChar("backlight", BACKLIGHT_LEVEL);
+    prefs.end();
+    if (backlightLevel < BACKLIGHT_MIN) backlightLevel = BACKLIGHT_MIN;
 
     tft.begin();                                // init of both panels (CS1 and CS2 are then both LOW)
     tft.backlight(backlightLevel);
