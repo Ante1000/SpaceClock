@@ -129,7 +129,9 @@ static const lv_coord_t HALF_W = UI_W / 2;      // width of one display (160)
 
 #define UI_ROTATION LV_DISP_ROT_90              // as in the official landscape examples
                                                 // (if the text is upside down: LV_DISP_ROT_270)
-#define BACKLIGHT_LEVEL 255                     // 0..255
+#define BACKLIGHT_LEVEL 255                     // 0..255 (start value)
+#define BACKLIGHT_STEP   32                     // diagnostic mode: step of the brightness change
+#define BACKLIGHT_MIN    16                     // never fully dark
 
 // FT6336U touch: tp.x is the SHORT axis (0..39), tp.y is the LONG axis of the bar (as in the
 // official examples: y > 165 => subtract 40, because there is a gap of about 40 points between
@@ -264,6 +266,7 @@ static lv_obj_t *timeRow, *lblHH, *lblC1, *lblMM, *lblC2, *lblSS;   // clock wit
 static lv_obj_t *lblUnit;                       // "MHz" / "*MHz"
 static lv_obj_t *cardDiag, *lblDrift, *lblAdj;  // diagnostic mode (TFT1)
 static bool      diagMode  = false;
+static int       backlightLevel = BACKLIGHT_LEVEL;   // changed in the diagnostic mode
 static int       lastAdjMs = 0;                 // last correction passed to adjtime() [ms per 10 min]
 
 // Alternative LUF display: long press on TFT2 (page 1) while foE is available
@@ -1529,14 +1532,10 @@ static void handleTouch()
         region      = classifyTouch(tp.tp[idx].y);
         pressMs     = nowMs;
         longHandled = false;
-        if (diagMode) {                             // any touch leaves the diagnostic mode
-            setDiag(false);
-            longHandled = true;                     // ... and does nothing else
-        }
     }
 
-    // Two fingers held at once, one on TFT1 and one on TFT2: diagnostic mode.
-    if (active == 2 && !diagMode) {
+    // Two fingers held at once, one on TFT1 and one on TFT2: diagnostic mode on / off.
+    if (active == 2) {
         const TouchRegion r0 = classifyTouch(tp.tp[0].y);
         const TouchRegion r1 = classifyTouch(tp.tp[1].y);
         const bool t1_0 = (r0 == REG_TFT1_LEFT || r0 == REG_TFT1_RIGHT);
@@ -1546,7 +1545,7 @@ static void handleTouch()
             if (bothMs == 0) bothMs = nowMs;
             if (!diagFired && (nowMs - bothMs) >= DIAG_PRESS_MS) {
                 diagFired = true;
-                setDiag(true);
+                setDiag(!diagMode);
             }
         } else {
             bothMs = 0;
@@ -1556,7 +1555,7 @@ static void handleTouch()
         if (active == 0) diagFired = false;
     }
 
-    if (down && !longHandled && (nowMs - pressMs) >= LONG_PRESS_MS) {
+    if (down && !longHandled && !diagMode && (nowMs - pressMs) >= LONG_PRESS_MS) {
         longHandled = true;                         // after this the release is no longer a tap
         if (page == 0 && (region == REG_TFT2_LEFT || region == REG_TFT2_RIGHT)) {
             lufAltActive  = true;                   // page 1: show the foE-less LUF for 3 s (only has an effect if foE exists)
@@ -1569,7 +1568,15 @@ static void handleTouch()
     }
 
     if (!down && wasDown) {                         // release (edge) = short tap
-        if (!longHandled) {
+        if (!longHandled && diagMode) {
+            // diagnostic mode: TFT2 left half dims the backlight, right half brightens it
+            if (region == REG_TFT2_LEFT || region == REG_TFT2_RIGHT) {
+                backlightLevel += (region == REG_TFT2_RIGHT) ? BACKLIGHT_STEP : -BACKLIGHT_STEP;
+                if (backlightLevel > 255) backlightLevel = 255;
+                if (backlightLevel < BACKLIGHT_MIN) backlightLevel = BACKLIGHT_MIN;
+                tft.backlight(backlightLevel);
+            }
+        } else if (!longHandled) {
             if (region == REG_TFT2_LEFT || region == REG_TFT2_RIGHT) {
                 showPage(page == 0 ? 1 : 0);        // short tap on TFT2: switch page
             } else if (page == 1 && region == REG_TFT1_LEFT) {
@@ -1591,7 +1598,7 @@ void setup()
     digitalWrite(TOUCH_CE_PIN, HIGH);
 
     tft.begin();                                // init of both panels (CS1 and CS2 are then both LOW)
-    tft.backlight(BACKLIGHT_LEVEL);
+    tft.backlight(backlightLevel);
 
     pinMode(TFT1_CS, OUTPUT);
     pinMode(TFT2_CS, OUTPUT);
