@@ -39,6 +39,8 @@ the backlight (saved), long press the right display to leave.
 - **Accurate time:** the RTC is set from NTP once a day and corrected for drift and chip temperature in between.
 - **Power friendly:** WiFi is on only for short download sessions; downloads run only between `DOWNLOAD_HOUR_FROM`
   and `DOWNLOAD_HOUR_TO`; the display is off at night (01:00 up to the first download hour), where the chip also uses light sleep.
+- **LUF and noise:** the night LUF base comes from the radio noise model of **ITU-R P.372** (atmospheric + galactic noise,
+  generated with the ITU reference code for the QTH region); the daytime part is fitted to ionosonde foE data.
 - **Data sources:** [prop.kc2g.com](https://prop.kc2g.com) (MUF, foF2, foE), hamqsl.com (K, SFI), Open-Meteo (storms).
   If a download fails, old values stay for 3 h (ionosphere) or 24 h (K / SFI) and then change to `--`.
 

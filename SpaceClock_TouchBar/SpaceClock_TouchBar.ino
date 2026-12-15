@@ -446,8 +446,7 @@ static float solarZenithRad(float latDeg, float lonDeg, time_t t)
 // Data: Central Europe (Krakow, 50.04 N, 19.95 E). The table is for the QTH, not for the ionosonde.
 // For another place regenerate it, or use the commented Orleans (central France, 47.90 N, 1.91 E)
 // table below (same reference level; there P.372 gives almost the same noise in summer and in winter).
-#define NIGHT_LUF_MIN 1.0f                     // lower limit of the night base [MHz]
-#define NIGHT_LUF_MAX 6.0f                     // upper limit [MHz]
+// The table values are used as they are (no lower or upper limit): before dawn they fall to about 0.3 MHz.
 
 static const float NIGHT_LUF_TABLE[12][24] = {
 //   UT hour:      0     1     2     3     4     5     6     7     8     9    10    11    12    13    14    15    16    17    18    19    20    21    22    23
@@ -494,8 +493,6 @@ static float nightLufBase(int month, float utHour, float k, float sfi)
     const float fr = utHour - (float)h0;
     const float *row = NIGHT_LUF_TABLE[month - 1];
     float luf = row[h0] + (row[h1] - row[h0]) * fr;               // linear interpolation between hours
-    if (luf < NIGHT_LUF_MIN) luf = NIGHT_LUF_MIN;
-    if (luf > NIGHT_LUF_MAX) luf = NIGHT_LUF_MAX;
 
     if (!isnan(k) && k > 2.0f)       luf += 0.25f * (k - 2.0f);   // geomagnetic disturbance
     if (!isnan(sfi) && sfi > 120.0f) luf += 0.15f;                // high solar flux
