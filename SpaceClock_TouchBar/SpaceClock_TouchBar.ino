@@ -142,6 +142,7 @@ static const char *HTTP_USER_AGENT  = "ESP32-SpaceClock";
 #define RTC_TEMP_COEF   1.0f                     // ms per degree C per hour
 
 #define LONG_PRESS_MS   600                      // long press threshold on the clock
+#define DIAG_TIMEOUT_MS 60000                    // diagnostic mode ends after this long without a touch
 #define DIAG_PRESS_MS   1000                     // two-finger hold (TFT1 + TFT2) that opens the diagnostic mode
 
 // ----------------------------------------------------------------------------
@@ -765,11 +766,12 @@ static bool readIono()
     http.end();
 
     // Take all three values from ONE station: the primary one if it has a fresh MUF, otherwise the fallback.
+    // If both have fresh data, the fallback is used only when its observation is more recent than the primary's.
     const String *rec = nullptr;
     const char   *used = nullptr;
     bool  usedFallback = false;
     long  ageSec = -1;
-    for (int i = 0; i < 2 && !rec; i++) {
+    for (int i = 0; i < 2; i++) {
         if (!scanner.hasEntry(i)) continue;
         const float m = jsonNumber(scanner.entry(i), "\"mufd\"");
         if (isnan(m) || m <= 0.5f) continue;
@@ -778,10 +780,13 @@ static bool readIono()
             Serial.printf("[IONO] station %s record is %ld s old - skipped\n", (i == 0) ? STATION_PRIMARY : STATION_FALLBACK, age);
             continue;
         }
-        rec          = &scanner.entry(i);
-        used         = (i == 0) ? STATION_PRIMARY : STATION_FALLBACK;
-        usedFallback = (i == 1);
-        ageSec       = age;
+        const bool fresher = (rec != nullptr) && (age >= 0) && (ageSec >= 0) && (age < ageSec);
+        if (rec == nullptr || fresher) {
+            rec          = &scanner.entry(i);
+            used         = (i == 0) ? STATION_PRIMARY : STATION_FALLBACK;
+            usedFallback = (i == 1);
+            ageSec       = age;
+        }
     }
     if (!rec) {
         Serial.println("[IONO] no usable (fresh) station record");
@@ -1994,6 +1999,11 @@ static void handleTouch()
     }
     wasDown = down;
     touchHeld = down;
+
+    // Diagnostic mode: leave it after DIAG_TIMEOUT_MS without any touch
+    static uint32_t lastTouchMs = 0;
+    if (down || !diagMode) lastTouchMs = nowMs;
+    else if ((uint32_t)(nowMs - lastTouchMs) >= DIAG_TIMEOUT_MS) setDiag(false);
 }
 
 // ----------------------------------------------------------------------------
