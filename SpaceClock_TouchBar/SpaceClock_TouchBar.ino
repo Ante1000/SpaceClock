@@ -368,7 +368,7 @@ static double estimate_luf(const IonoReading *r, int doy, float sfi)
     }
 
     double est = has_foe ? ((double)lufMultiplier(doy, sfi) * r->foe) : 2.2;
-    est = clamp_double(est, 1.5, 25.0);
+    if (est > 25.0) est = 25.0;                 // upper sanity limit only (no lower limit)
 
     if (has_mufd && est > r->mufd) {
         est = r->mufd;
