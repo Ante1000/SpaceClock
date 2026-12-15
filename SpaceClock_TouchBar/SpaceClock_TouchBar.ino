@@ -129,6 +129,8 @@ static const float qthLong = 19.95f;
 static const char *IONO_URL         = "https://prop.kc2g.com/api/stations.json";
 static const char *STATION_PRIMARY  = "PQ052";   // Pruhonice, Czechia
 static const char *STATION_FALLBACK = "SO148";   // Sopron, Hungary
+#define FALLBACK_NEWER_SEC  (20L * 60L)   // the backup station is preferred only if its data is more than 20 min newer
+#define FOE_BORROW_MAX_SEC  (60L * 60L)   // backup station without foE: use the primary station's foE if not older than 60 min
 static const char *INDICES_URL      = "https://www.hamqsl.com/solarxml.php";
 static const char *HTTP_USER_AGENT  = "ESP32-SpaceClock";
 
@@ -766,7 +768,8 @@ static bool readIono()
     http.end();
 
     // Take all three values from ONE station: the primary one if it has a fresh MUF, otherwise the fallback.
-    // If both have fresh data, the fallback is used only when its observation is more recent than the primary's.
+    // If both have fresh data, the fallback is used only when its observation is more than
+    // FALLBACK_NEWER_SEC newer than the primary's.
     const String *rec = nullptr;
     const char   *used = nullptr;
     bool  usedFallback = false;
@@ -780,7 +783,7 @@ static bool readIono()
             Serial.printf("[IONO] station %s record is %ld s old - skipped\n", (i == 0) ? STATION_PRIMARY : STATION_FALLBACK, age);
             continue;
         }
-        const bool fresher = (rec != nullptr) && (age >= 0) && (ageSec >= 0) && (age < ageSec);
+        const bool fresher = (rec != nullptr) && (age >= 0) && (ageSec >= 0) && (age < ageSec - FALLBACK_NEWER_SEC);
         if (rec == nullptr || fresher) {
             rec          = &scanner.entry(i);
             used         = (i == 0) ? STATION_PRIMARY : STATION_FALLBACK;
@@ -799,6 +802,15 @@ static bool readIono()
     float foe  = jsonNumber(*rec, "\"foe\"");
     if (!(fof2 > 0.5f)) fof2 = NAN;
     if (!(foe  > 0.0f)) foe  = NAN;
+    // Backup station without foE: take foE from the primary station if it has one that is not older than FOE_BORROW_MAX_SEC
+    if (usedFallback && isnan(foe) && scanner.hasEntry(0)) {
+        const float foeP = jsonNumber(scanner.entry(0), "\"foe\"");
+        const long  ageP = recordAgeSec(scanner.entry(0));
+        if (foeP > 0.0f && ageP >= 0 && ageP <= FOE_BORROW_MAX_SEC) {
+            foe = foeP;
+            Serial.printf("[IONO] foE %.2f taken from %s (%ld s old)\n", foeP, STATION_PRIMARY, ageP);
+        }
+    }
     Serial.printf("[IONO] station %s: MUF %.2f foF2 %.2f foE %.2f\n", used, mufd, fof2, foe);
 
     portENTER_CRITICAL(&g_mux);
