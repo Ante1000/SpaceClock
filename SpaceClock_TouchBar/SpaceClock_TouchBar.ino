@@ -446,15 +446,21 @@ static float nightLufBase(int doy, float k, float sfi)
 }
 
 // LUF when foE is not available (shown as "*LUF"):
-//   night (sun below the horizon at the ionosonde):  LUF = night base
-//   day:  LUF = max( night base, 1.6 + 5.5 * cos(z)^0.375 * sqrt(1 + 0.004 * (SFI - 70)) )
+//   LUF = max( night base, multiplier(doy, SFI) * foE_model ),  foE_model = 1.53 * (cos(z) + 0.04)^0.25 * SFI^0.154
 //   always limited to the MUF; z = solar zenith angle at the ionosonde.
+// foE_model was fitted to Pruhonice (PQ052) foE measurements of 2021, 2025 and 2026 (about 100000 readings,
+// CS >= 70) against the 10.7 cm flux (DRAO, interpolated to the time of each reading). The 0.04 offset
+// extends the day branch slightly beyond the geometric horizon (the E layer is still lit at z = 85..92 deg).
+// The multiplier is the same as in estimate_luf() (with foE), so both methods use one scale.
+#define LUF_FOE_K        1.53f
+#define LUF_FOE_COS_OFF  0.04f
+#define LUF_FOE_SFI_EXP  0.154f
 // The last known SFI/K are used even when older than INDICES_STALE_MS. Daytime without any SFI
 // gives NAN (shown as "--"); at night SFI is not required. NAN also if no position / no RTC.
 static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, int k, float fof2, float mufd, time_t now)
 {
     if (isnan(latDeg) || isnan(lonDeg) || !timeIsValid(now)) return NAN;
-    const float c = fmaxf(cosf(solarZenithRad(latDeg, lonDeg, now)), 0.0f);
+    const float c = cosf(solarZenithRad(latDeg, lonDeg, now)) + LUF_FOE_COS_OFF;
 
     struct tm u;
     gmtime_r(&now, &u);
@@ -465,9 +471,10 @@ static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, int k, float fof
     const float kF   = (k >= 0) ? (float)k : NAN;
     float luf = nightLufBase(doy, kF, sfiF);
 
-    if (c > 0.0f) {                                           // sun above the horizon
+    if (c > 0.0f) {                                           // sun above the (extended) horizon
         if (isnan(sfiF)) return NAN;
-        const float day = 1.6f + 5.5f * powf(c, 0.375f) * sqrtf(1.0f + 0.004f * (sfiF - 70.0f));
+        const float foeModel = LUF_FOE_K * powf(c, 0.25f) * powf(sfiF, LUF_FOE_SFI_EXP);
+        const float day = lufMultiplier(doy, sfiF) * foeModel;
         if (day > luf) luf = day;
     }
 
