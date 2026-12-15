@@ -246,11 +246,23 @@ esp_err_t set_amoled_backlight(uint8_t brig)
 static lv_obj_t *touch_label;
 static int touch_count = 0;
 
+#define BRIGHT_STEP 32          // brightness step per touch (0..255)
+#define BRIGHT_MIN  16          // never go fully dark, so the screen cannot get lost
+static int brightness = 255;
+
 static void screen_click_cb(lv_event_t *e)
 {
   (void)e;
+  lv_point_t p;
+  lv_indev_t *indev = lv_indev_get_act();
+  if (indev) lv_indev_get_point(indev, &p); else p.y = 0;
+  if (p.y < EXAMPLE_LCD_V_RES / 2) brightness += BRIGHT_STEP;     // upper half: brighter
+  else                             brightness -= BRIGHT_STEP;     // lower half: dimmer
+  if (brightness > 255) brightness = 255;
+  if (brightness < BRIGHT_MIN) brightness = BRIGHT_MIN;
+  set_amoled_backlight((uint8_t)brightness);
   touch_count++;
-  lv_label_set_text_fmt(touch_label, "Touches: %d", touch_count);
+  lv_label_set_text_fmt(touch_label, "Touches: %d\nBrightness: %d", touch_count, brightness);
 }
 
 void hello_screen(void)
@@ -273,7 +285,8 @@ void hello_screen(void)
   lv_obj_align(info, LV_ALIGN_CENTER, 0, 50);
 
   touch_label = lv_label_create(scr);                                 // proves that the touch works
-  lv_label_set_text(touch_label, "Touches: 0");
+  lv_label_set_text(touch_label, "Touches: 0\nBrightness: 255");
+  lv_obj_set_style_text_align(touch_label, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_set_style_text_color(touch_label, lv_color_hex(0x4ADE80), 0);
   lv_obj_align(touch_label, LV_ALIGN_BOTTOM_MID, 0, -30);
 
