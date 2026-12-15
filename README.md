@@ -10,6 +10,7 @@ what time it is in UTC, which NCDXF beacon is on the air - and whether a thunder
 - **LUF - MUF** in MHz (from the nearest ionosonde, with a backup station); a `*` means the value
   is estimated without foE, and `*MHz` means the backup station is being used
 - **K index** (green / orange / red) and **SFI** (green when it beats the seasonal limit that follows the 11-year solar cycle)
+- **Blinking alerts** above `MHz` (2 s on / 2 s off): `Es` sporadic E in Europe, `Au` mid-latitude aurora, `X-r` an M or X class solar flare
 
 **Page 2 (green)** - clock and beacons
 - **RTC clock** in UTC or local time, plain digits or retro **SAN** digits
@@ -29,6 +30,7 @@ what time it is in UTC, which NCDXF beacon is on the air - and whether a thunder
 | Page 2: long press left half of the left display | UTC <-> local time |
 | Page 1: long press left display (foE available) | Show the estimated `*LUF` for 3 s |
 | Two fingers, one on each display, 1 s | Diagnostic mode (orange) |
+| Page 1: hold the right display 5 s | Demo: alerts, storm warning, diagnostic mode, clock |
 
 In the diagnostic mode the left display shows the chip temperature and the centre cell's CAPE / lifted index,
 the right display shows RTC drift and correction. Tap the left half / right half of the left display to dim / brighten

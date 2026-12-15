@@ -130,13 +130,12 @@ static const float qthLong = 19.95f;
 //   "Au"  mid-latitude aurora:  <phenomenon name="vhf-aurora" ...> whose value contains "MID LAT AUR" (replaces "Es")
 //   "X-r" strong solar flare:   <xray> class M.. or X..
 // One alert blinks ALERT_BLINK_MS on / ALERT_BLINK_MS off; with several alerts they take turns.
+// Demo mode: hold TFT1 (page 1, navy) for DEMO_PRESS_MS - see demoStart().
 // A status older than ALERT_STALE_MS is ignored (these phenomena are short-lived).
-// ALERT_TEST 1 = test stub: Es, Au and X-r are shown in turn (set it to 0 for the normal operation).
-#define ALERT_TEST        1
 #define ALERT_COLOR       0xFFF176              // bright yellow
 #define ALERT_BLINK_MS    2000
 #define ALERT_STALE_MS    (3UL * 3600UL * 1000UL)
-#define ALERT_RAISE_PX    2                     // the text is raised by this much above "MHz"
+#define ALERT_RAISE_PX    3                     // the text is raised by this much above "MHz"
 #define ALERT_ES  1
 #define ALERT_AU  2
 #define ALERT_XR  4
@@ -1652,11 +1651,6 @@ static void placeEs()
 // one blink period (on + off) each; "Au" replaces "Es".
 static const char *alertTextNow(uint8_t flags, uint32_t ms)
 {
-#if ALERT_TEST
-    (void)flags;
-    static const char *const testList[3] = { "Es", "Au", "X-r" };         // test stub: all three in turn
-    const char *t = testList[(ms / (2UL * ALERT_BLINK_MS)) % 3];
-#else
     const char *list[2];
     int n = 0;
     if (flags & ALERT_XR) list[n++] = "X-r";
@@ -1664,14 +1658,81 @@ static const char *alertTextNow(uint8_t flags, uint32_t ms)
     else if (flags & ALERT_ES) list[n++] = "Es";
     if (n == 0) return nullptr;
     const char *t = list[(ms / (2UL * ALERT_BLINK_MS)) % n];
-#endif
     return ((ms / ALERT_BLINK_MS) % 2 == 0) ? t : nullptr;
+}
+
+// ---- Demo mode ---------------------------------------------------------------------------------
+// Hold TFT1 on page 1 (navy) for DEMO_PRESS_MS to start a demonstration of all the warnings:
+//   1. Es, Au, X-r blink twice each (6 blinks of 2 s on / 2 s off)
+//   2. the blue LED blinks and the storm texts appear: "APR. STORM N!" (white), then "STORM !" (red)
+//   3. the diagnostic mode for DEMO_DIAG_MS
+//   4. the clock page; the demo ends.
+// Nothing is downloaded or changed by the demo; it only drives the displays and the blue LED.
+#define DEMO_PRESS_MS   5000
+#define DEMO_ALERT_MS   (6UL * 2UL * ALERT_BLINK_MS)   // 6 blinks
+#define DEMO_STORM_MS   10000UL
+#define DEMO_DIAG_MS    5000UL
+static bool     demoActive  = false;
+static uint32_t demoStartMs = 0;
+static int      demoLastPhase = -1;
+
+static uint32_t demoTime() { return millis() - demoStartMs; }
+
+// Phase of the demo: 0 alerts, 1 storm, 2 diagnostic mode, 3 finished
+static int demoPhaseOf(uint32_t t)
+{
+    if (t < DEMO_ALERT_MS) return 0;
+    if (t < DEMO_ALERT_MS + DEMO_STORM_MS) return 1;
+    if (t < DEMO_ALERT_MS + DEMO_STORM_MS + DEMO_DIAG_MS) return 2;
+    return 3;
+}
+
+static const char *demoAlertText(uint32_t t)
+{
+    static const char *const list[3] = { "Es", "Au", "X-r" };
+    if (demoPhaseOf(t) != 0) return nullptr;
+    return ((t / ALERT_BLINK_MS) % 2 == 0) ? list[(t / (2UL * ALERT_BLINK_MS)) % 3] : nullptr;
+}
+
+static bool demoStormPhase() { return demoActive && demoPhaseOf(demoTime()) == 1; }
+
+// Storm text of the demo (nullptr: none right now); the colour goes to *color
+static const char *demoStormText(uint32_t *color)
+{
+    if (!demoStormPhase()) return nullptr;
+    const uint32_t tb = demoTime() - DEMO_ALERT_MS;
+    if (tb < 3000)                  { *color = STORM_COL_APPROACH; return "APR. STORM N!"; }
+    if (tb >= 5000 && tb < 8000)    { *color = STORM_COL_SEVERE;   return "STORM !"; }
+    return nullptr;
+}
+
+static void demoStart()
+{
+    demoActive    = true;
+    demoStartMs   = millis();
+    demoLastPhase = -1;
+    Serial.println("[DEMO] start");
+}
+
+static void demoUpdate()
+{
+    if (!demoActive) return;
+    const int ph = demoPhaseOf(demoTime());
+    if (ph == demoLastPhase) return;
+    demoLastPhase = ph;
+    if (ph == 2) setDiag(true);
+    if (ph == 3) {
+        setDiag(false);
+        showPage(1);                                // the clock page
+        demoActive = false;
+        Serial.println("[DEMO] end");
+    }
 }
 
 static void updateEs()
 {
     static const char *shown = (const char *)1;      // impossible value: forces the first update
-    const char *want = alertTextNow(alertFlags, millis());
+    const char *want = demoActive ? demoAlertText(demoTime()) : alertTextNow(alertFlags, millis());
     if (want == shown) return;
     shown = want;
     if (want != nullptr) {
@@ -1992,7 +2053,7 @@ static void scheduler()
 static void stormLedUpdate()
 {
     static bool lastOn = false;
-    const bool on = stormMode && ((millis() % STORM_LED_PERIOD_MS) < STORM_LED_ON_MS);
+    const bool on = (stormMode || demoStormPhase()) && ((millis() % STORM_LED_PERIOD_MS) < STORM_LED_ON_MS);
     if (on != lastOn) {
         lastOn = on;
         digitalWrite(STORM_LED_PIN, on ? HIGH : LOW);
@@ -2010,7 +2071,10 @@ static void stormTextUpdate()
 {
     static bool shown = false;
     static char lastTxt[24] = "";
-    const bool want = stormMode && !diagMode && stormMax > 0 && ((millis() % STORM_TEXT_PERIOD_MS) < STORM_TEXT_SHOW_MS);
+    uint32_t demoColor = 0;
+    const char *demoTxt = demoStormText(&demoColor);                    // the demo mode overrides the real warnings
+    const bool want = (demoTxt != nullptr) ||
+                      (!demoActive && stormMode && !diagMode && stormMax > 0 && ((millis() % STORM_TEXT_PERIOD_MS) < STORM_TEXT_SHOW_MS));
     if (!want) {
         if (shown) {
             shown = false;
@@ -2020,32 +2084,37 @@ static void stormTextUpdate()
         return;
     }
 
-    const char  dirChar[5]  = { 'C', 'N', 'E', 'S', 'W' };
-    const int   order[5]    = { 1, 2, 3, 4, 0 };               // N, E, S, W, C
-    const int   minLevel    = (stormMax <= 1) ? 1 : 2;
-    char letters[6] = "";
-    int  count = 0;
-    bool hasC = false;
-    for (int j = 0; j < 5; j++) {
-        const int i = order[j];
-        if (stormSig[i] >= minLevel) {
-            letters[count < 5 ? count : 4] = dirChar[i];
-            count++;
-            if (i == 0) hasC = true;
-        }
-    }
-    letters[count < 5 ? count : 5] = '\0';
-
     char txt[24];
     uint32_t color;
-    if (stormMax <= 1) {
-        color = STORM_COL_APPROACH;
-        if (count <= 2) snprintf(txt, sizeof(txt), "APR. STORM %s!", letters);
-        else            snprintf(txt, sizeof(txt), "APR. STORM !");
+    if (demoTxt != nullptr) {
+        snprintf(txt, sizeof(txt), "%s", demoTxt);
+        color = demoColor;
     } else {
-        color = (stormMax == 2) ? STORM_COL_STORM : STORM_COL_SEVERE;
-        if (count >= 1 && count <= 2 && !hasC) snprintf(txt, sizeof(txt), "STORM %s!", letters);
-        else                                  snprintf(txt, sizeof(txt), "STORM !");
+        const char  dirChar[5]  = { 'C', 'N', 'E', 'S', 'W' };
+        const int   order[5]    = { 1, 2, 3, 4, 0 };               // N, E, S, W, C
+        const int   minLevel    = (stormMax <= 1) ? 1 : 2;
+        char letters[6] = "";
+        int  count = 0;
+        bool hasC = false;
+        for (int j = 0; j < 5; j++) {
+            const int i = order[j];
+            if (stormSig[i] >= minLevel) {
+                letters[count < 5 ? count : 4] = dirChar[i];
+                count++;
+                if (i == 0) hasC = true;
+            }
+        }
+        letters[count < 5 ? count : 5] = '\0';
+
+        if (stormMax <= 1) {
+            color = STORM_COL_APPROACH;
+            if (count <= 2) snprintf(txt, sizeof(txt), "APR. STORM %s!", letters);
+            else            snprintf(txt, sizeof(txt), "APR. STORM !");
+        } else {
+            color = (stormMax == 2) ? STORM_COL_STORM : STORM_COL_SEVERE;
+            if (count >= 1 && count <= 2 && !hasC) snprintf(txt, sizeof(txt), "STORM %s!", letters);
+            else                                  snprintf(txt, sizeof(txt), "STORM !");
+        }
     }
 
     // colours of the page currently shown on TFT1
@@ -2140,6 +2209,16 @@ static void handleTouch()
         region      = classifyTouch(tp.tp[idx].y);
         pressMs     = nowMs;
         longHandled = false;
+    }
+
+    // Demo mode: hold TFT1 on page 1 (navy) for DEMO_PRESS_MS
+    static bool demoFired = false;
+    if (!down) demoFired = false;
+    if (down && active == 1 && !demoFired && !demoActive && !diagMode && !stormMode && page == 0 &&
+        (region == REG_TFT1_LEFT || region == REG_TFT1_RIGHT) && (nowMs - pressMs) >= DEMO_PRESS_MS) {
+        demoFired   = true;
+        longHandled = true;                         // the release is not a tap
+        demoStart();
     }
 
     // Two fingers held at once, one on TFT1 and one on TFT2: enter the diagnostic mode.
@@ -2336,6 +2415,7 @@ void loop()
     updateClock();
     updateBeacon(false);
     refreshSolar();
+    demoUpdate();
     updateEs();
     updateDiag();
     stormProcessResult();
