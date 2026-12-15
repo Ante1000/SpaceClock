@@ -124,16 +124,22 @@ static const float qthLong = 19.95f;
 #define STORM_COL_STORM       0xFFD400          // level 2: yellow
 #define STORM_COL_SEVERE      0xFF8A8A          // level 3: light red (easier to read than pure red)
 
-// ---- Sporadic E (Es) indicator ----
-// hamqsl.com <calculatedvhfconditions>: <phenomenon name="E-Skip" location="europe" | "europe_6m" | "europe_4m" |
-// "north_america">Band Closed</phenomenon>. Any of them with a value other than "Band Closed" switches the
-// indicator on: a bright yellow "Es" blinking above "MHz" on page 1 (1 s on, 1 s off).
-// Es is short-lived, so a status older than ES_STALE_MS (3 h) is ignored.
-// ES_TEST 1 = test stub: Es is forced on (set it to 0 for the normal operation).
-#define ES_TEST          1
-#define ES_COLOR         0xFFF176               // bright yellow
-#define ES_BLINK_MS      1000
-#define ES_STALE_MS      (3UL * 3600UL * 1000UL)
+// ---- Propagation alerts blinking above "MHz" (page 1, TFT2) ----
+// From hamqsl.com (the same file as K and SFI):
+//   "Es"  sporadic E in Europe: <phenomenon name="E-Skip" ...> whose value contains "EsEU"
+//   "Au"  mid-latitude aurora:  <phenomenon name="vhf-aurora" ...> whose value contains "MID LAT AUR" (replaces "Es")
+//   "X-r" strong solar flare:   <xray> class M.. or X..
+// One alert blinks ALERT_BLINK_MS on / ALERT_BLINK_MS off; with several alerts they take turns.
+// A status older than ALERT_STALE_MS is ignored (these phenomena are short-lived).
+// ALERT_TEST 1 = test stub: Es, Au and X-r are shown in turn (set it to 0 for the normal operation).
+#define ALERT_TEST        1
+#define ALERT_COLOR       0xFFF176              // bright yellow
+#define ALERT_BLINK_MS    2000
+#define ALERT_STALE_MS    (3UL * 3600UL * 1000UL)
+#define ALERT_RAISE_PX    2                     // the text is raised by this much above "MHz"
+#define ALERT_ES  1
+#define ALERT_AU  2
+#define ALERT_XR  4
 
 // KC2G ionosonde stations: the primary one and a fallback (taken from the original program)
 // define your nearest ionosonde stations (primary and backup); station codes are listed at https://prop.kc2g.com
@@ -251,7 +257,7 @@ struct SpaceData {
     uint32_t ionoMs, idxMs;       // millis() of the observation (ionosonde) / of the download (indices)
     bool     fallback;            // ionosonde data comes from the backup station
     float    lat, lon;            // position of the ionosonde station [deg], NAN if unknown
-    bool     es;                  // sporadic E reported open (hamqsl.com), valid with idxMs
+    uint8_t  alerts;              // ALERT_* bits from hamqsl.com, valid with idxMs
 };
 // Result of the last storm check: levels 0..3 for the centre and the four directions
 struct StormData {
@@ -261,7 +267,7 @@ struct StormData {
 };
 static StormData      g_storm = { 0, 0, 0, 0, 0, false, NAN, NAN };
 static volatile bool  g_stormNew = false;        // a new answer is waiting to be processed
-static SpaceData      g_data = { NAN, NAN, NAN, -1, -1, false, false, 0, 0, false, NAN, NAN, false };
+static SpaceData      g_data = { NAN, NAN, NAN, -1, -1, false, false, 0, 0, false, NAN, NAN, 0 };
 static volatile bool  g_dirty = false;                 // new data waiting to be displayed
 static portMUX_TYPE   g_mux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -323,8 +329,8 @@ static lv_obj_t *lblLuf, *lblLufCap, *lblMuf, *lblK, *lblSfi;
 static lv_obj_t *lblTime, *lblTimeCap, *lblTimeCap2, *sanBox, *lblBand, *lblBand2, *lblBeacon;
 static lv_obj_t *timeRow, *lblHH, *lblC1, *lblMM, *lblC2, *lblSS;   // clock with wider spaces around the colons
 static lv_obj_t *lblUnit;                       // "MHz" / "*MHz"
-static lv_obj_t *lblEs;                         // blinking "Es" above the unit
-static bool      esActive = false;              // sporadic E reported open (or ES_TEST)
+static lv_obj_t *lblEs;                         // blinking alert text above the unit ("Es", "Au", "X-r")
+static uint8_t   alertFlags = 0;                // ALERT_* bits currently valid (or the test stub)
 static lv_obj_t *cardDiag, *lblDrift, *lblAdj;  // diagnostic mode (TFT1)
 static lv_obj_t *cardStorm, *lblStorm;          // storm warning over TFT1
 static lv_obj_t *lblTemp, *lblStormInfo;        // diagnostic mode (TFT2): chip temperature, CAPE/LI of the centre point                       // diagnostic mode (TFT2): internal chip temperature
@@ -746,32 +752,36 @@ static String xmlTag(const String &xml, const char *tag)
     return v;
 }
 
-// True if any <phenomenon name="E-Skip" ...>VALUE</phenomenon> inside <calculatedvhfconditions> has a value
-// other than "Band Closed" (europe, europe_6m, europe_4m, north_america ...).
-static bool sporadicEOpen(const String &xml)
+// Alerts from the hamqsl.com file: ALERT_ES when an E-Skip phenomenon reads "EsEU", ALERT_AU when the
+// vhf-aurora phenomenon reads "MID LAT AUR" (both inside <calculatedvhfconditions>), ALERT_XR when the
+// X-ray class (<xray>) is M or X. Case does not matter.
+static uint8_t parseAlerts(const String &xml)
 {
+    uint8_t flags = 0;
     int a = xml.indexOf("<calculatedvhfconditions>");
-    if (a < 0) return false;
-    int b = xml.indexOf("</calculatedvhfconditions>", a);
-    if (b < 0) b = xml.length();
-    int p = a;
-    while (true) {
-        p = xml.indexOf("<phenomenon", p);
-        if (p < 0 || p >= b) break;
-        const int tagEnd = xml.indexOf('>', p);
-        if (tagEnd < 0 || tagEnd >= b) break;
-        const int close = xml.indexOf("</phenomenon>", tagEnd);
-        if (close < 0 || close > b) break;
-        String head = xml.substring(p, tagEnd);
-        if (head.indexOf("E-Skip") >= 0) {
+    if (a >= 0) {
+        int b = xml.indexOf("</calculatedvhfconditions>", a);
+        if (b < 0) b = xml.length();
+        int p = a;
+        while (true) {
+            p = xml.indexOf("<phenomenon", p);
+            if (p < 0 || p >= b) break;
+            const int tagEnd = xml.indexOf('>', p);
+            if (tagEnd < 0 || tagEnd >= b) break;
+            const int close = xml.indexOf("</phenomenon>", tagEnd);
+            if (close < 0 || close > b) break;
+            String head = xml.substring(p, tagEnd);
             String v = xml.substring(tagEnd + 1, close);
             v.trim();
             v.toLowerCase();
-            if (v.length() > 0 && v.indexOf("closed") < 0) return true;
+            if (head.indexOf("E-Skip") >= 0 && v.indexOf("eseu") >= 0)             flags |= ALERT_ES;
+            if (head.indexOf("vhf-aurora") >= 0 && v.indexOf("mid lat aur") >= 0)  flags |= ALERT_AU;
+            p = close + 13;
         }
-        p = close + 13;
     }
-    return false;
+    String x = xmlTag(xml, "xray");
+    if (x.length() > 0 && (x[0] == 'M' || x[0] == 'm' || x[0] == 'X' || x[0] == 'x')) flags |= ALERT_XR;
+    return flags;
 }
 
 // Receives the (huge) stations.json as a stream - the whole file is never kept in RAM.
@@ -998,11 +1008,11 @@ static bool readIndices()
     const int k   = sK.toInt();
     Serial.printf("[IDX] SFI %d K %d\n", sfi, k);
     if (sfi <= 0 || k < 0 || k > 9) return false;
-    const bool es = sporadicEOpen(xml);
-    Serial.printf("[IDX] Es %s\n", es ? "OPEN" : "closed");
+    const uint8_t alerts = parseAlerts(xml);
+    Serial.printf("[IDX] alerts: Es %d Au %d X-r %d\n", (alerts & ALERT_ES) != 0, (alerts & ALERT_AU) != 0, (alerts & ALERT_XR) != 0);
 
     portENTER_CRITICAL(&g_mux);
-    g_data.es    = es;
+    g_data.alerts = alerts;
     g_data.sfi   = sfi;
     g_data.k     = k;
     g_data.idxOk = true;
@@ -1455,7 +1465,7 @@ static void buildUi()
     lblMuf = makeBlock(cardBands, "MUF", 30, COL_BLUE_CAPTION, nullptr);
     lblUnit = makeLabel(cardBands, FONT_UNIT, COL_UNIT, "MHz");
     lv_obj_set_style_translate_y(lblUnit, 6, 0);    // vertically centered against the LUF-MUF digits
-    lblEs = makeLabel(cardBands, FONT_UNIT, ES_COLOR, "Es");
+    lblEs = makeLabel(cardBands, FONT_UNIT, ALERT_COLOR, "Es");
     lv_obj_add_flag(lblEs, LV_OBJ_FLAG_FLOATING);   // outside the flex layout: placed by placeEs()
     lv_obj_add_flag(lblEs, LV_OBJ_FLAG_HIDDEN);
 
@@ -1627,7 +1637,7 @@ static uint32_t sfiColor(int sfi, int month)
     return (sfi >= sfiLimitNow(month)) ? COL_OK : COL_VALUE;
 }
 
-// "Es" centered above the unit label (its width changes between "MHz" and "*MHz")
+// The alert text centered above the unit label (its width changes between "MHz" and "*MHz")
 static void placeEs()
 {
     if (lblEs == nullptr) return;
@@ -1635,17 +1645,40 @@ static void placeEs()
     lv_coord_t x = lv_obj_get_x(lblUnit) + (lv_obj_get_width(lblUnit) - lv_obj_get_width(lblEs)) / 2;
     lv_coord_t y = lv_obj_get_y(lblUnit) + 6 - lv_obj_get_height(lblEs);   // 6 = translate_y of the unit label
     if (y < 0) y = 0;
-    lv_obj_set_pos(lblEs, x, y);
+    lv_obj_set_pos(lblEs, x, y - ALERT_RAISE_PX);
 }
 
-// Blinks "Es" (1 s on, 1 s off) while sporadic E is reported open
+// Text of the alert to show now (nullptr: none, or the "off" half of the blink). Several alerts take turns,
+// one blink period (on + off) each; "Au" replaces "Es".
+static const char *alertTextNow(uint8_t flags, uint32_t ms)
+{
+#if ALERT_TEST
+    (void)flags;
+    static const char *const testList[3] = { "Es", "Au", "X-r" };         // test stub: all three in turn
+    const char *t = testList[(ms / (2UL * ALERT_BLINK_MS)) % 3];
+#else
+    const char *list[2];
+    int n = 0;
+    if (flags & ALERT_XR) list[n++] = "X-r";
+    if (flags & ALERT_AU)      list[n++] = "Au";
+    else if (flags & ALERT_ES) list[n++] = "Es";
+    if (n == 0) return nullptr;
+    const char *t = list[(ms / (2UL * ALERT_BLINK_MS)) % n];
+#endif
+    return ((ms / ALERT_BLINK_MS) % 2 == 0) ? t : nullptr;
+}
+
 static void updateEs()
 {
-    static int shown = -1;
-    const int want = (esActive && ((millis() / ES_BLINK_MS) % 2 == 0)) ? 1 : 0;
+    static const char *shown = (const char *)1;      // impossible value: forces the first update
+    const char *want = alertTextNow(alertFlags, millis());
     if (want == shown) return;
     shown = want;
-    setHidden(lblEs, want == 0);
+    if (want != nullptr) {
+        lv_label_set_text(lblEs, want);
+        placeEs();
+    }
+    setHidden(lblEs, want == nullptr);
 }
 
 static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, bool backupStation, int month, bool lufStar)
@@ -1686,7 +1719,7 @@ static void refreshSolar()
     const bool idxOk  = d.idxOk  && (uint32_t)(nowMs - d.idxMs)  < INDICES_STALE_MS;
     const int  month  = currentMonth();
 
-    esActive = ES_TEST || (d.es && d.idxOk && (uint32_t)(nowMs - d.idxMs) < ES_STALE_MS);
+    alertFlags = (d.idxOk && (uint32_t)(nowMs - d.idxMs) < ALERT_STALE_MS) ? d.alerts : 0;
 
     const bool haveFoe = !isnan(d.foe) && d.foe > 0.0f;
     // Long press on TFT2 (page 1) with foE available: show the foE-less LUF (with "*") for LUF_ALT_MS
