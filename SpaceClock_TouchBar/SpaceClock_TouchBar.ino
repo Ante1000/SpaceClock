@@ -360,10 +360,10 @@ static float lufMultiplier(int doy, float sfi)
 }
 
 static double estimate_luf(const IonoReading *r, int doy, float sfi)
-{   // r->foe is expected to be already scaled by dawnFoeFactor() (see below)
+{
     if (r == NULL) return NAN;
 
-    bool has_foe  = (!isnan(r->foe)  && r->foe  >= 0.0);   // 0 is valid: foE scaled to a fully dark path
+    bool has_foe  = (!isnan(r->foe)  && r->foe  > 0.0);
     bool has_mufd = (!isnan(r->mufd) && r->mufd > 0.0);
     bool has_fof2 = (!isnan(r->fof2) && r->fof2 > 0.0);
 
@@ -503,47 +503,22 @@ static float nightLufBase(int month, float utHour, float k, float sfi)
     return luf;
 }
 
-// The lowest usable frequency of ANY path is set by the darkest path. At dawn the paths to the west are still
-// in the night, so the local foE (already lit by the sun) overstates the absorption there. The solar zenith is
-// therefore also taken at a point LUF_DAWN_SHIFT_DEG to the west of the station (11 deg = about 800 km at 50 N,
-// the shortest path of the P.533 scan) and the smaller cosine (the darker point) is used.
-#define LUF_DAWN_SHIFT_DEG  11.0f
-#define LUF_FOE_COS_OFF     0.04f
-static float lufCosEff(float latDeg, float lonDeg, time_t t, float *cosLocal)
-{
-    const float cL = cosf(solarZenithRad(latDeg, lonDeg, t)) + LUF_FOE_COS_OFF;
-    const float cW = cosf(solarZenithRad(latDeg, lonDeg - LUF_DAWN_SHIFT_DEG, t)) + LUF_FOE_COS_OFF;
-    if (cosLocal) *cosLocal = cL;
-    return (cW < cL) ? cW : cL;
-}
-
-// Factor (<= 1) that scales a measured foE to the darkest path: ((cos_eff + 0.04) / (cos_local + 0.04))^0.25.
-// 1.0 when the sun is below the extended horizon locally (the measured foE is night-time anyway), when the
-// position is unknown or when the RTC is not set.
-static float dawnFoeFactor(float latDeg, float lonDeg, time_t t)
-{
-    if (isnan(latDeg) || isnan(lonDeg) || !timeIsValid(t)) return 1.0f;
-    float cL;
-    const float cE = lufCosEff(latDeg, lonDeg, t, &cL);
-    if (cL <= 0.0f || cE >= cL) return 1.0f;
-    return powf((cE > 0.0f ? cE : 0.0f) / cL, 0.25f);
-}
-
 // LUF when foE is not available (shown as "*LUF"):
 //   LUF = max( night base, multiplier(doy, SFI) * foE_model ),  foE_model = 1.53 * (cos(z) + 0.04)^0.25 * SFI^0.154
-//   always limited to the MUF; cos(z) = the smaller of the solar cosines at the ionosonde and 11 deg to the west.
+//   always limited to the MUF; z = solar zenith angle at the ionosonde.
 // foE_model was fitted to Pruhonice (PQ052) foE measurements of 2021, 2025 and 2026 (about 100000 readings,
 // CS >= 70) against the 10.7 cm flux (DRAO, interpolated to the time of each reading). The 0.04 offset
 // extends the day branch slightly beyond the geometric horizon (the E layer is still lit at z = 85..92 deg).
 // The multiplier is the same as in estimate_luf() (with foE), so both methods use one scale.
 #define LUF_FOE_K        1.53f
+#define LUF_FOE_COS_OFF  0.04f
 #define LUF_FOE_SFI_EXP  0.154f
 // The last known SFI/K are used even when older than INDICES_STALE_MS. Daytime without any SFI
 // gives NAN (shown as "--"); at night SFI is not required. NAN also if no position / no RTC.
 static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, int k, float fof2, float mufd, time_t now)
 {
     if (isnan(latDeg) || isnan(lonDeg) || !timeIsValid(now)) return NAN;
-    const float c = lufCosEff(latDeg, lonDeg, now, nullptr);   // darkest of: here and 11 deg to the west
+    const float c = cosf(solarZenithRad(latDeg, lonDeg, now)) + LUF_FOE_COS_OFF;
 
     struct tm u;
     gmtime_r(&now, &u);
@@ -1621,7 +1596,7 @@ static void refreshSolar()
     const bool altActive = lufAltActive && ionoOk && haveFoe;
     const bool lufStar = ionoOk && (!haveFoe || altActive);   // "*LUF": computed without foE (changes with time)
     const time_t nowT  = time(nullptr);
-    const long   minuteKey = ionoOk ? (long)(nowT / 60) : 0;   // LUF depends on the time of day (dawn factor / *LUF)
+    const long   minuteKey = lufStar ? (long)(nowT / 60) : 0;
 
     static int  lastState  = -1;
     static long lastMinute = -1;
@@ -1634,7 +1609,7 @@ static void refreshSolar()
     if (ionoOk) {
         muf = d.mufd;
         if (haveFoe && !altActive) {
-            IonoReading r = { d.fof2, d.mufd, d.foe * (double)dawnFoeFactor(d.lat, d.lon, nowT) };
+            IonoReading r = { d.fof2, d.mufd, d.foe };
             int doy = 0;
             if (timeIsValid(nowT)) { struct tm u; gmtime_r(&nowT, &u); doy = u.tm_yday + 1; }
             luf = (float)estimate_luf(&r, doy, d.idxOk ? (float)d.sfi : -1.0f);   // the author's method (needs foE)
