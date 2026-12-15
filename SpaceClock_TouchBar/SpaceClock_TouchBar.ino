@@ -21,7 +21,7 @@
  *   - MUF(3000), foF2 and foE from the KC2G ionosonde network (PQ052, fallback SO148)
  *   - K index and SFI from hamqsl.com
  *   - LUF is estimated from foE / MUF / foF2 (see estimate_luf()); when foE is missing the label
- *     becomes "*LUF": a night model (K, SFI, season) or the solar zenith angle + SFI by day (lufWithoutFoe())
+ *     becomes "*LUF": a night model (P.372 noise table: month, UT hour; K, SFI) or the solar zenith angle + SFI by day (lufWithoutFoe())
  *   - NCDXF beacon schedule is computed from the RTC (UTC)
  *   - Storm warning (Open-Meteo, 5 points: QTH and ~18.5 km N/E/S/W): see "Storm detection" below
  *
@@ -433,12 +433,69 @@ static float solarZenithRad(float latDeg, float lonDeg, time_t t)
     return acosf(cz);
 }
 
-// Night-time LUF base for ~50 deg N (used when foE is missing): seasonal base (day of year) + K + SFI.
-// Seasonal base: cosine, 1.5 MHz on 15 January ... 2.5 MHz on 15 July (ITU-based).
-// doy: day of year 1..366 (shifted by half a year on the southern hemisphere); k, sfi: NAN if unknown.
-static float nightLufBase(int doy, float k, float sfi)
+// ---- Night-time LUF base (used when foE is missing) ------------------------------------------------
+// Lowest frequency at which the natural radio noise (atmospheric + galactic, ITU-R P.372-15, no man-made
+// noise) drops to a fixed reference level. The level was chosen so that a January night (22-03 LMT)
+// gives 1.5 MHz (63.72 dB above kT0b, 1 Hz). The table was generated with the ITU reference code
+// (github.com/ITU-R-Study-Group-3/ITU-R-HF, P372) for one place, one row per month, one column per UT hour.
+// It is a RELATIVE scale (noise-limited frequency), not a measured LUF. P.372 itself has only four
+// seasons (Dec-Feb, Mar-May, Jun-Aug, Sep-Nov) and four-hour time blocks, so the table is stepwise
+// (months within a season are identical, sharp drop after 03 LMT); the values are interpolated linearly
+// between the full hours. Spread of the real noise (deciles) is about +-8 dB, i.e. a factor 2 in frequency.
+//
+// Data: Central Europe (Krakow, 50.04 N, 19.95 E). The table is for the QTH, not for the ionosonde.
+// For another place regenerate it, or use the commented Orleans (central France, 47.90 N, 1.91 E)
+// table below (same reference level; there P.372 gives almost the same noise in summer and in winter).
+#define NIGHT_LUF_MIN 1.0f                     // lower limit of the night base [MHz]
+#define NIGHT_LUF_MAX 6.0f                     // upper limit [MHz]
+
+static const float NIGHT_LUF_TABLE[12][24] = {
+//   UT hour:      0     1     2     3     4     5     6     7     8     9    10    11    12    13    14    15    16    17    18    19    20    21    22    23
+    { 1.57f, 1.44f, 1.29f, 1.09f, 0.99f, 0.87f, 0.72f, 0.32f, 0.32f, 0.32f, 0.32f, 0.32f, 0.44f, 0.50f, 0.54f, 0.57f, 0.80f, 0.94f, 1.06f, 1.15f, 1.32f, 1.45f, 1.57f, 1.68f },   // Jan
+    { 1.57f, 1.44f, 1.29f, 1.09f, 0.99f, 0.87f, 0.72f, 0.32f, 0.32f, 0.32f, 0.32f, 0.32f, 0.44f, 0.50f, 0.54f, 0.57f, 0.80f, 0.94f, 1.06f, 1.15f, 1.32f, 1.45f, 1.57f, 1.68f },   // Feb
+    { 1.22f, 1.06f, 0.87f, 0.46f, 0.45f, 0.42f, 0.39f, 0.35f, 0.42f, 0.45f, 0.48f, 0.49f, 0.80f, 0.93f, 1.02f, 1.09f, 1.24f, 1.38f, 1.52f, 1.65f, 1.59f, 1.52f, 1.44f, 1.36f },   // Mar
+    { 1.22f, 1.06f, 0.87f, 0.46f, 0.45f, 0.42f, 0.39f, 0.35f, 0.42f, 0.45f, 0.48f, 0.49f, 0.80f, 0.93f, 1.02f, 1.09f, 1.24f, 1.38f, 1.52f, 1.65f, 1.59f, 1.52f, 1.44f, 1.36f },   // Apr
+    { 1.22f, 1.06f, 0.87f, 0.46f, 0.45f, 0.42f, 0.39f, 0.35f, 0.42f, 0.45f, 0.48f, 0.49f, 0.80f, 0.93f, 1.02f, 1.09f, 1.24f, 1.38f, 1.52f, 1.65f, 1.59f, 1.52f, 1.44f, 1.36f },   // May
+    { 2.50f, 2.11f, 1.61f, 0.73f, 0.69f, 0.65f, 0.58f, 0.45f, 0.75f, 0.84f, 0.90f, 0.95f, 1.30f, 1.52f, 1.68f, 1.82f, 2.16f, 2.47f, 2.73f, 2.97f, 2.94f, 2.91f, 2.87f, 2.84f },   // Jun
+    { 2.50f, 2.11f, 1.61f, 0.73f, 0.69f, 0.65f, 0.58f, 0.45f, 0.75f, 0.84f, 0.90f, 0.95f, 1.30f, 1.52f, 1.68f, 1.82f, 2.16f, 2.47f, 2.73f, 2.97f, 2.94f, 2.91f, 2.87f, 2.84f },   // Jul
+    { 2.50f, 2.11f, 1.61f, 0.73f, 0.69f, 0.65f, 0.58f, 0.45f, 0.75f, 0.84f, 0.90f, 0.95f, 1.30f, 1.52f, 1.68f, 1.82f, 2.16f, 2.47f, 2.73f, 2.97f, 2.94f, 2.91f, 2.87f, 2.84f },   // Aug
+    { 2.11f, 1.83f, 1.46f, 0.80f, 0.74f, 0.68f, 0.59f, 0.38f, 0.40f, 0.41f, 0.42f, 0.43f, 0.75f, 0.88f, 0.97f, 1.05f, 1.80f, 2.20f, 2.51f, 2.76f, 2.67f, 2.57f, 2.46f, 2.34f },   // Sep
+    { 2.11f, 1.83f, 1.46f, 0.80f, 0.74f, 0.68f, 0.59f, 0.38f, 0.40f, 0.41f, 0.42f, 0.43f, 0.75f, 0.88f, 0.97f, 1.05f, 1.80f, 2.20f, 2.51f, 2.76f, 2.67f, 2.57f, 2.46f, 2.34f },   // Oct
+    { 2.11f, 1.83f, 1.46f, 0.80f, 0.74f, 0.68f, 0.59f, 0.38f, 0.40f, 0.41f, 0.42f, 0.43f, 0.75f, 0.88f, 0.97f, 1.05f, 1.80f, 2.20f, 2.51f, 2.76f, 2.67f, 2.57f, 2.46f, 2.34f },   // Nov
+    { 1.57f, 1.44f, 1.29f, 1.09f, 0.99f, 0.87f, 0.72f, 0.32f, 0.32f, 0.32f, 0.32f, 0.32f, 0.44f, 0.50f, 0.54f, 0.57f, 0.80f, 0.94f, 1.06f, 1.15f, 1.32f, 1.45f, 1.57f, 1.68f },   // Dec
+};
+
+// Orleans (central France, 47.90 N, 1.91 E): replace the table above by this one (uncomment, same layout).
+// static const float NIGHT_LUF_TABLE[12][24] = {
+//    { 1.90f, 1.75f, 1.59f, 1.39f, 1.12f, 1.01f, 0.89f, 0.73f, 0.33f, 0.34f, 0.34f, 0.35f, 0.35f, 0.56f, 0.65f, 0.72f, 0.78f, 1.08f, 1.28f, 1.44f, 1.58f, 1.67f, 1.75f, 1.82f },   // Jan
+//    { 1.90f, 1.75f, 1.59f, 1.39f, 1.12f, 1.01f, 0.89f, 0.73f, 0.33f, 0.34f, 0.34f, 0.35f, 0.35f, 0.56f, 0.65f, 0.72f, 0.78f, 1.08f, 1.28f, 1.44f, 1.58f, 1.67f, 1.75f, 1.82f },   // Feb
+//    { 1.62f, 1.44f, 1.24f, 0.99f, 0.46f, 0.45f, 0.42f, 0.39f, 0.35f, 0.37f, 0.39f, 0.40f, 0.41f, 0.52f, 0.58f, 0.63f, 0.66f, 1.03f, 1.25f, 1.44f, 1.60f, 1.60f, 1.61f, 1.61f },   // Mar
+//    { 1.62f, 1.44f, 1.24f, 0.99f, 0.46f, 0.45f, 0.42f, 0.39f, 0.35f, 0.37f, 0.39f, 0.40f, 0.41f, 0.52f, 0.58f, 0.63f, 0.66f, 1.03f, 1.25f, 1.44f, 1.60f, 1.60f, 1.61f, 1.61f },   // Apr
+//    { 1.62f, 1.44f, 1.24f, 0.99f, 0.46f, 0.45f, 0.42f, 0.39f, 0.35f, 0.37f, 0.39f, 0.40f, 0.41f, 0.52f, 0.58f, 0.63f, 0.66f, 1.03f, 1.25f, 1.44f, 1.60f, 1.60f, 1.61f, 1.61f },   // May
+//    { 1.41f, 1.26f, 1.11f, 0.91f, 0.55f, 0.52f, 0.49f, 0.46f, 0.39f, 0.40f, 0.42f, 0.43f, 0.44f, 0.57f, 0.64f, 0.69f, 0.73f, 1.03f, 1.22f, 1.38f, 1.52f, 1.49f, 1.47f, 1.44f },   // Jun
+//    { 1.41f, 1.26f, 1.11f, 0.91f, 0.55f, 0.52f, 0.49f, 0.46f, 0.39f, 0.40f, 0.42f, 0.43f, 0.44f, 0.57f, 0.64f, 0.69f, 0.73f, 1.03f, 1.22f, 1.38f, 1.52f, 1.49f, 1.47f, 1.44f },   // Jul
+//    { 1.41f, 1.26f, 1.11f, 0.91f, 0.55f, 0.52f, 0.49f, 0.46f, 0.39f, 0.40f, 0.42f, 0.43f, 0.44f, 0.57f, 0.64f, 0.69f, 0.73f, 1.03f, 1.22f, 1.38f, 1.52f, 1.49f, 1.47f, 1.44f },   // Aug
+//    { 2.00f, 1.80f, 1.57f, 1.27f, 0.77f, 0.72f, 0.66f, 0.58f, 0.40f, 0.41f, 0.42f, 0.44f, 0.44f, 0.71f, 0.82f, 0.91f, 0.98f, 1.46f, 1.77f, 2.01f, 2.22f, 2.17f, 2.12f, 2.06f },   // Sep
+//    { 2.00f, 1.80f, 1.57f, 1.27f, 0.77f, 0.72f, 0.66f, 0.58f, 0.40f, 0.41f, 0.42f, 0.44f, 0.44f, 0.71f, 0.82f, 0.91f, 0.98f, 1.46f, 1.77f, 2.01f, 2.22f, 2.17f, 2.12f, 2.06f },   // Oct
+//    { 2.00f, 1.80f, 1.57f, 1.27f, 0.77f, 0.72f, 0.66f, 0.58f, 0.40f, 0.41f, 0.42f, 0.44f, 0.44f, 0.71f, 0.82f, 0.91f, 0.98f, 1.46f, 1.77f, 2.01f, 2.22f, 2.17f, 2.12f, 2.06f },   // Nov
+//    { 1.90f, 1.75f, 1.59f, 1.39f, 1.12f, 1.01f, 0.89f, 0.73f, 0.33f, 0.34f, 0.34f, 0.35f, 0.35f, 0.56f, 0.65f, 0.72f, 0.78f, 1.08f, 1.28f, 1.44f, 1.58f, 1.67f, 1.75f, 1.82f },   // Dec
+// };
+
+// month: 1..12 (UT date), utHour: 0..23.99 (UT, with minutes); k, sfi: NAN if unknown.
+// The corrections below (geomagnetic K, high solar flux) are added to the table value.
+static float nightLufBase(int month, float utHour, float k, float sfi)
 {
-    float luf = 2.0f - 0.5f * cosf(2.0f * (float)M_PI * ((float)doy - 15.0f) / 365.0f);
+    if (month < 1) month = 1;
+    if (month > 12) month = 12;
+    if (utHour < 0.0f) utHour = 0.0f;
+    int h0 = (int)utHour;
+    if (h0 > 23) h0 = 23;
+    const int h1 = (h0 + 1) % 24;
+    const float fr = utHour - (float)h0;
+    const float *row = NIGHT_LUF_TABLE[month - 1];
+    float luf = row[h0] + (row[h1] - row[h0]) * fr;               // linear interpolation between hours
+    if (luf < NIGHT_LUF_MIN) luf = NIGHT_LUF_MIN;
+    if (luf > NIGHT_LUF_MAX) luf = NIGHT_LUF_MAX;
 
     if (!isnan(k) && k > 2.0f)       luf += 0.25f * (k - 2.0f);   // geomagnetic disturbance
     if (!isnan(sfi) && sfi > 120.0f) luf += 0.15f;                // high solar flux
@@ -469,7 +526,7 @@ static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, int k, float fof
 
     const float sfiF = (sfi > 0) ? (float)sfi : NAN;
     const float kF   = (k >= 0) ? (float)k : NAN;
-    float luf = nightLufBase(doy, kF, sfiF);
+    float luf = nightLufBase(u.tm_mon + 1, (float)u.tm_hour + (float)u.tm_min / 60.0f + (float)u.tm_sec / 3600.0f, kF, sfiF);
 
     if (c > 0.0f) {                                           // sun above the (extended) horizon
         if (isnan(sfiF)) return NAN;
