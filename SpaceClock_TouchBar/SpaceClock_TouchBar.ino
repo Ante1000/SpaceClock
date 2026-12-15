@@ -359,28 +359,32 @@ static float lufMultiplier(int doy, float sfi)
     return mBase + mSeason + mSfi;
 }
 
+// Day of year used for the seasonal part of the multiplier: seasons are swapped on the southern hemisphere.
+// 0 = unknown (RTC not set): lufMultiplier() then uses the annual mean.
+static int lufDoy(float latDeg, const struct tm *u)
+{
+    if (u == nullptr) return 0;
+    int doy = u->tm_yday + 1;
+    if (!isnan(latDeg) && latDeg < 0.0f) doy += 183;
+    return doy;
+}
+
+// Propagation ceiling: LUF never exceeds the MUF (or, when only foF2 is known, 2.8 * foF2).
+static float lufCeiling(float luf, float mufd, float fof2)
+{
+    if (!isnan(mufd) && mufd > 0.0f)       return (luf > mufd) ? mufd : luf;
+    if (!isnan(fof2) && fof2 > 0.0f)       { const float approxMuf = fof2 * 2.8f; return (luf > approxMuf) ? approxMuf : luf; }
+    return luf;
+}
+
+// LUF from a measured foE (shown as "LUF"): multiplier(doy, SFI) * foE, at most 25 MHz and at most the MUF.
+// No lower limit. NAN when foE is missing.
 static double estimate_luf(const IonoReading *r, int doy, float sfi)
 {
-    if (r == NULL) return NAN;
-
-    bool has_foe  = (!isnan(r->foe)  && r->foe  > 0.0);
-    bool has_mufd = (!isnan(r->mufd) && r->mufd > 0.0);
-    bool has_fof2 = (!isnan(r->fof2) && r->fof2 > 0.0);
-
-    if (!has_foe && !has_mufd && !has_fof2) {
-        return NAN;
-    }
-
-    double est = has_foe ? ((double)lufMultiplier(doy, sfi) * r->foe) : 2.2;
-    if (est > 25.0) est = 25.0;                 // upper sanity limit only (no lower limit)
-
-    if (has_mufd && est > r->mufd) {
-        est = r->mufd;
-    } else if (has_fof2 && est > r->fof2 * 2.5) {
-        est = r->fof2 * 2.5;
-    }
-
-    return est;
+    if (r == NULL || isnan(r->foe) || r->foe <= 0.0) return NAN;
+    double est = (double)lufMultiplier(doy, sfi) * r->foe;
+    if (est > 25.0) est = 25.0;                 // upper sanity limit only
+    return (double)lufCeiling((float)est, (float)r->mufd, (float)r->fof2);
 }
 
 // ----------------------------------------------------------------------------
@@ -504,15 +508,17 @@ static float nightLufBase(int month, float utHour, float k, float sfi)
 }
 
 // LUF when foE is not available (shown as "*LUF"):
-//   LUF = max( night base, multiplier(doy, SFI) * foE_model ),  foE_model = 1.53 * (cos(z) + 0.04)^0.25 * SFI^0.154
+//   LUF = max( night base, multiplier(doy, SFI) * foE_model ),  foE_model = 1.70 * (cos(z) + 0.04)^0.25 * SFI^0.140
 //   always limited to the MUF; z = solar zenith angle at the ionosonde.
-// foE_model was fitted to Pruhonice (PQ052) foE measurements of 2021, 2025 and 2026 (about 100000 readings,
-// CS >= 70) against the 10.7 cm flux (DRAO, interpolated to the time of each reading). The 0.04 offset
+// foE_model was fitted to the foE measurements of Pruhonice (PQ052) and Sopron (SO148) of 2021, 2025 and 2026
+// (about 190000 readings with confidence score CS > 50) against the 10.7 cm flux (DRAO, interpolated to the
+// time of each reading); one common K and q for both stations (mean error 0.16..0.18 MHz against the method
+// with foE; Pruhonice alone would give K = 1.53, q = 0.154, Sopron alone K = 1.93, q = 0.12). The 0.04 offset
 // extends the day branch slightly beyond the geometric horizon (the E layer is still lit at z = 85..92 deg).
 // The multiplier is the same as in estimate_luf() (with foE), so both methods use one scale.
-#define LUF_FOE_K        1.53f
+#define LUF_FOE_K        1.70f
 #define LUF_FOE_COS_OFF  0.04f
-#define LUF_FOE_SFI_EXP  0.154f
+#define LUF_FOE_SFI_EXP  0.140f
 // The last known SFI/K are used even when older than INDICES_STALE_MS. Daytime without any SFI
 // gives NAN (shown as "--"); at night SFI is not required. NAN also if no position / no RTC.
 static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, int k, float fof2, float mufd, time_t now)
@@ -522,8 +528,7 @@ static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, int k, float fof
 
     struct tm u;
     gmtime_r(&now, &u);
-    int doy = u.tm_yday + 1;
-    if (latDeg < 0.0f) doy += 183;                            // southern hemisphere: seasons swapped
+    const int doy = lufDoy(latDeg, &u);
 
     const float sfiF = (sfi > 0) ? (float)sfi : NAN;
     const float kF   = (k >= 0) ? (float)k : NAN;
@@ -531,15 +536,12 @@ static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, int k, float fof
 
     if (c > 0.0f) {                                           // sun above the (extended) horizon
         if (isnan(sfiF)) return NAN;
-        const float foeModel = LUF_FOE_K * powf(c, 0.25f) * powf(sfiF, LUF_FOE_SFI_EXP);
+        const float foeModel = LUF_FOE_K * sqrtf(sqrtf(c)) * powf(sfiF, LUF_FOE_SFI_EXP);   // c^0.25
         const float day = lufMultiplier(doy, sfiF) * foeModel;
         if (day > luf) luf = day;
     }
 
-    // never above the propagation ceiling
-    if (!isnan(mufd) && mufd > 0.0f)       { if (luf > mufd) luf = mufd; }
-    else if (!isnan(fof2) && fof2 > 0.0f)  { const float approxMuf = fof2 * 2.8f; if (luf > approxMuf) luf = approxMuf; }
-    return luf;
+    return lufCeiling(luf, mufd, fof2);                       // never above the propagation ceiling
 }
 
 // Several NTP measurements, drift = average offset. Only the daily sync (~24 h after the
@@ -1611,7 +1613,7 @@ static void refreshSolar()
         if (haveFoe && !altActive) {
             IonoReading r = { d.fof2, d.mufd, d.foe };
             int doy = 0;
-            if (timeIsValid(nowT)) { struct tm u; gmtime_r(&nowT, &u); doy = u.tm_yday + 1; }
+            if (timeIsValid(nowT)) { struct tm u; gmtime_r(&nowT, &u); doy = lufDoy(d.lat, &u); }
             luf = (float)estimate_luf(&r, doy, d.idxOk ? (float)d.sfi : -1.0f);   // the author's method (needs foE)
         } else {
             luf = lufWithoutFoe(d.lat, d.lon, d.idxOk ? d.sfi : -1, d.idxOk ? d.k : -1, d.fof2, d.mufd, nowT);
