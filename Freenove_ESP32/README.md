@@ -3,9 +3,12 @@
 A space-weather and ham-radio clock for the **Freenove ESP32-S3 2.8" display (FNK0104B: ILI9341 + FT6336U touch)**.
 One screen, everything inside one big rounded capsule:
 
-* **top row:** LUF (left) and MUF (right) in MHz, with a blinking alert in the middle
+* **top row:** LUF (left) and MUF (right), each with its caption centered over the reading; "MHz" sits on the baseline of the readings and
+  a blinking alert replaces it
   (`E sporadic !`, `MID LAT Aurora`, `HI LAT Aurora`, `Flare!` for X-ray class M, `Blackout!` for X)
-* **second row:** K index, SFI, sunspot number (SSN) and X-ray class (K / SFI coloured by propagation quality)
+* **second row:** K index, SFI, sunspot number (SN), Bz and X-ray class. Values are white; a *high* value is bright orange:
+  K >= 5, SFI / SN above a limit that follows the 11-year solar cycle (x0.8 in Nov-Feb), Bz <= -5 nT, X-ray class M or X.
+  For an X-class flare only the reading is shown, without the `X` caption
 * **middle:** big clock (UTC or local time, normal or SAN digits)
 * **bottom bar:** NCDXF beacon band, the beacon that transmits right now, its band frequency and QTH
 * **storm warning:** `APR. STORM X!` / `STORM X!` over the screen when thunderstorms are detected (Open-Meteo), blue pulse on the RGB LED
@@ -23,7 +26,7 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 | Tap on LUF | show the `*LUF` estimate (without foE) for 3 s |
 | Tap on the clock | UTC <-> local time |
 | Long press on the clock (0.6 s) | normal <-> SAN digits |
-| Hold the K / SFI / SSN / X-ray row (5 s) | demo of all the alerts |
+| Hold the K / SFI / SN / B / X-ray row (5 s) | demo of all the alerts |
 | Diagnostic mode: tap the gear (top left) | settings menu (see below) |
 
 ## Build
@@ -42,7 +45,7 @@ The beacon QTH names in `ncdxfQth[]` were written from memory - please check the
 
 ## Settings menu
 
-Open it with the gear in the top left corner of the diagnostic mode (long press the top right corner). The list scrolls;
+Open it with the gear in the top left corner of the diagnostic mode (long press the top right corner). Two pages (`Settings (1/2)`, `Settings (2/2)`), switched with the button at the bottom right;
 everything is stored in flash and survives a restart. Leaving the menu repeats the downloads that depend on what you changed.
 
 | Item | Notes |

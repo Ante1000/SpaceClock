@@ -3,8 +3,8 @@
  *
  * Landscape 320 x 240, ONE screen: everything sits in a single rounded "capsule" along the screen edges.
  *
- *   top      : LUF  -  MUF  MHz        (an alert blinks above "MHz": E sporadic ! / MID LAT Aurora / HI LAT Aurora / Flare!)
- *   2nd row  : K   SFI   SSN   X-ray
+ *   top      : LUF  -  MUF  MHz        (an alert blinks in place of "MHz": E sporadic ! / MID LAT Aurora / HI LAT Aurora / Flare!)
+ *   2nd row  : K   SFI   SN   B   X-ray   (bright orange when high; the "X" caption is dropped for an X-class flare)
  *   middle   : RTC clock (UTC or local; normal digits or SAN digits)
  *   bottom   : NCDXF band, the beacon transmitting now, its frequency and its QTH
  *   diag mode (dark orange): CAPE / LI, chip temperature, clock, RTC drift + correction, brightness
@@ -16,7 +16,7 @@
  *   - tap on the left / right half of the bottom bar : NCDXF band down / up (20 -> 17 -> 15 -> 12 -> 10 m)
  *   - long press in the top right corner (1 s)  : diagnostic mode on / off (it also ends after 60 s without a touch);
  *                                                  in the diagnostic mode the gear (top left) opens the settings menu
- *   - hold the K / SFI / SSN / X-ray row for 5 s: demo of the alerts and storm warnings
+ *   - hold the K / SFI / SN / B / X-ray row for 5 s: demo of the alerts and storm warnings
  *
  * Settings menu (green; gear in the top left corner of the diagnostic mode, everything is kept in flash):
  *   WiFi SSID and password (on-screen keyboard), background brightness (%), QTH latitude / longitude (decimal, 3 decimals,
@@ -221,7 +221,7 @@ static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAU
 #define STORM_COL_STORM       0xFFD400          // level 2: yellow
 #define STORM_COL_SEVERE      0xFF8A8A          // level 3: light red (easier to read than pure red)
 
-// ---- Propagation alerts blinking above "MHz" ----
+// ---- Propagation alerts blinking in place of "MHz" ----
 // From hamqsl.com (the same file as K and SFI):
 //   "E sporadic !"    sporadic E: <phenomenon name="E-Skip" ...> - Europe: the value contains "EsEU";
 //                     North America (settings menu): the "north_america" value is anything but "Band Closed"
@@ -230,7 +230,7 @@ static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAU
 //   "Flare!"          strong solar flare: <xray> class M..
 //   "Blackout!"       extreme solar flare: <xray> class X..
 // One alert blinks ALERT_BLINK_MS on / ALERT_BLINK_MS off; with several alerts they take turns.
-// Demo mode: hold the K / SFI / SSN / X-ray row for DEMO_PRESS_MS - see demoStart().
+// Demo mode: hold the K / SFI / SN / B / X-ray row for DEMO_PRESS_MS - see demoStart().
 // A status older than ALERT_STALE_MS is ignored (these phenomena are short-lived).
 #define ALERT_COLOR       0xFFF176              // bright yellow
 #define ALERT_BLINK_MS    2000
@@ -300,7 +300,9 @@ static const lv_coord_t UI_H = 240;
 #define CAP_RADIUS      26
 #define SIDE_MARGIN     36                      // LUF caption / MUF value distance from the left / right screen edge
 #define ZONE_TOP_H      56                      // LUF / MUF / MHz row
-#define ZONE_STATS_Y1   90                      // K / SFI / SSN / X-ray row: 56..90
+#define ZONE_STATS_Y1   90                      // K / SFI / SN / B / X-ray row: 56..90
+#define STATS_X0        24                      // the indices row runs from here ...
+#define STATS_X1       296                      // ... to here (equal gaps between the groups)
 #define ZONE_BAR_Y      166                     // bottom bar (NCDXF): from here down
 #define ZONE_CORNER_X   220                     // top right corner (diagnostic mode): x >= 220, y < ZONE_TOP_H
 #define ZONE_LUF_X      130                     // LUF (tap): x < 130, y < ZONE_TOP_H
@@ -329,12 +331,13 @@ static const lv_coord_t UI_H = 240;
 #define COL_BAD        0xF87171                 // red: bad value
 #define COL_VALUE      0xFFFFFF
 #define COL_UNIT       0xFFC857                 // amber - "MHz"
+#define COL_HIGH       0xFF8C00                 // bright orange: a "high" value in the indices row
 #define COL_STORM_BAND 0x6E0000                 // background of a level 3 storm warning
 
 #define FONT_CAPTION  (&lv_font_montserrat_10)  // LUF / MUF / K / SFI captions
 #define FONT_SMALL    (&lv_font_montserrat_12)  // clock caption, band frequency, QTH
 #define FONT_UNIT     (&lv_font_montserrat_14)  // "MHz", alerts
-#define FONT_STAT     (&lv_font_montserrat_16)  // K / SFI / SSN / X-ray values
+#define FONT_STAT     (&lv_font_montserrat_16)  // K / SFI / SN / B / X-ray values
 #define FONT_VALUE    (&lv_font_montserrat_26)  // LUF / MUF, band, callsign
 #define FONT_CLOCK    (&lv_font_montserrat_48)  // clock
 
@@ -354,6 +357,7 @@ struct SpaceData {
     float    lat, lon;            // position of the ionosonde station [deg], NAN if unknown
     uint8_t  alerts;              // ALERT_* bits from hamqsl.com, valid with idxMs
     int      ssn;                 // sunspot number from hamqsl.com, -1 when missing
+    float    bz;                  // interplanetary magnetic field Bz [nT] from hamqsl.com, NAN when missing
     char     xray[8];             // X-ray class (e.g. "B5.2") from hamqsl.com, "" when missing
 };
 // Result of the last storm check: levels 0..3 for the centre and the four directions
@@ -364,7 +368,7 @@ struct StormData {
 };
 static StormData      g_storm = { 0, 0, 0, 0, 0, false, NAN, NAN };
 static volatile bool  g_stormNew = false;        // a new answer is waiting to be processed
-static SpaceData      g_data = { NAN, NAN, NAN, -1, -1, false, false, 0, 0, false, NAN, NAN, 0, -1, "" };
+static SpaceData      g_data = { NAN, NAN, NAN, -1, -1, false, false, 0, 0, false, NAN, NAN, 0, -1, NAN, "" };
 static volatile bool  g_dirty = false;                 // new data waiting to be displayed
 static portMUX_TYPE   g_mux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -428,7 +432,7 @@ static lv_color_t        *frame_buf = nullptr;
 
 static lv_obj_t *capsule, *sepA, *sepB;
 static lv_obj_t *lblLufCap, *lblLuf, *lblMufCap, *lblMuf, *lblUnit, *lblAlert;
-static lv_obj_t *statsRow, *lblKCap, *lblK, *lblSfiCap, *lblSfi, *lblSsnCap, *lblSsn, *lblXrCap, *lblXr;
+static lv_obj_t *statsRow, *lblKCap, *lblK, *lblSfiCap, *lblSfi, *lblSnCap, *lblSn, *lblBCap, *lblB, *lblXrCap, *lblXr;
 static lv_obj_t *timeRow, *lblHH, *lblC1, *lblMM, *lblC2, *lblSS;   // clock with wider spaces around the colons
 static lv_obj_t *lblTime, *sanBox, *lblTimeCap, *lblTimeCap2;
 static lv_obj_t *lblBand, *lblBand2, *lblBeacon, *lblFreq, *lblQth;
@@ -1136,14 +1140,17 @@ static bool readIndices()
     const uint8_t alerts = parseAlerts(xml);
     String sSsn = xmlTag(xml, "sunspots");
     String sXr  = xmlTag(xml, "xray");
+    String sBz  = xmlTag(xml, "magneticfield");
     const int ssn = (sSsn.length() > 0) ? sSsn.toInt() : -1;
-    Serial.printf("[IDX] SSN %d X-ray %s\n", ssn, sXr.c_str());
+    const float bz = (sBz.length() > 0) ? sBz.toFloat() : NAN;
+    Serial.printf("[IDX] SN %d Bz %.1f X-ray %s\n", ssn, bz, sXr.c_str());
     Serial.printf("[IDX] alerts: Es %d Au-mid %d Au-hi %d Flare %d Blackout %d\n", (alerts & ALERT_ES) != 0, (alerts & ALERT_AU) != 0,
                   (alerts & ALERT_AUH) != 0, (alerts & ALERT_XR) != 0, (alerts & ALERT_XX) != 0);
 
     portENTER_CRITICAL(&g_mux);
     g_data.alerts = alerts;
     g_data.ssn   = ssn;
+    g_data.bz    = bz;
     strncpy(g_data.xray, sXr.c_str(), sizeof(g_data.xray) - 1);
     g_data.xray[sizeof(g_data.xray) - 1] = '\0';
     g_data.sfi   = sfi;
@@ -1500,7 +1507,17 @@ static void setHidden(lv_obj_t *o, bool hidden)
 static lv_obj_t *inNormal(lv_obj_t *o) { if (nNormal < 24) normalObjs[nNormal++] = o; return o; }
 static lv_obj_t *inDiag(lv_obj_t *o)   { if (nDiag < 12)   diagObjs[nDiag++]     = o; return o; }
 
-// One item of the K / SFI / SSN / X-ray row: a blue caption and its value side by side
+// Puts a caption (a 70 px wide, centered label) in the middle of the reading under it. The reading is left aligned at
+// SIDE_MARGIN (LUF) or right aligned at UI_W - SIDE_MARGIN (MUF); its width follows the text.
+static void centerCaption(lv_obj_t *cap, lv_obj_t *val, bool rightAligned)
+{
+    lv_point_t sz;
+    lv_txt_get_size(&sz, lv_label_get_text(val), FONT_VALUE, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    const lv_coord_t cx = rightAligned ? (UI_W - SIDE_MARGIN - sz.x / 2) : (SIDE_MARGIN + sz.x / 2);
+    lv_obj_set_x(cap, cx - lv_obj_get_width(cap) / 2);
+}
+
+// One item of the K / SFI / SN / B / X-ray row: a blue caption and its value side by side (a half-space apart)
 static void mkStat(lv_obj_t *row, const char *caption, lv_obj_t **capOut, lv_obj_t **valOut)
 {
     lv_obj_t *g = lv_obj_create(row);
@@ -1509,7 +1526,7 @@ static void mkStat(lv_obj_t *row, const char *caption, lv_obj_t **capOut, lv_obj
     lv_obj_clear_flag(g, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(g, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_flex_flow(g, LV_FLEX_FLOW_ROW);
-    lv_obj_set_style_pad_column(g, 5, 0);
+    lv_obj_set_style_pad_column(g, 2, 0);
     *capOut = lv_label_create(g);
     lv_obj_set_style_text_font(*capOut, FONT_STAT, 0);
     lv_obj_set_style_text_color(*capOut, lv_color_hex(COL_BLUE_CAPTION), 0);
@@ -1597,12 +1614,12 @@ static void applyView()
     lv_obj_set_style_text_color(lblTimeCap,  lv_color_hex(cap), 0);
     lv_obj_set_style_text_color(lblTimeCap2, lv_color_hex(cap), 0);
 
-    const lv_coord_t rowY = diagMode ? 64 : 97;      // the clock: lower in the normal view, higher in the diagnostic mode
+    const lv_coord_t rowY = diagMode ? 64 : 90;      // the clock: lower in the normal view, higher in the diagnostic mode
     lv_obj_set_y(timeRow, rowY);
     lv_obj_set_y(lblTime, rowY);
     lv_obj_set_y(sanBox,  rowY + 8);
-    lv_obj_set_y(lblTimeCap,  diagMode ? 120 : 150);
-    lv_obj_set_y(lblTimeCap2, diagMode ? 120 : 150);
+    lv_obj_set_y(lblTimeCap,  diagMode ? 120 : 144);
+    lv_obj_set_y(lblTimeCap2, diagMode ? 120 : 144);
     lv_obj_set_y(sepA, diagMode ? 62  : ZONE_STATS_Y1);
     lv_obj_set_y(sepB, diagMode ? 140 : SEP_B_Y);
     lv_obj_invalidate(lv_scr_act());
@@ -1644,40 +1661,45 @@ static void buildUi()
 
     // ---- top row: LUF - MUF  MHz ----
     const lv_coord_t R = UI_W - SIDE_MARGIN;                       // right edge of the content
-    lblLufCap = inNormal(mkLabel(FONT_CAPTION, COL_BLUE_CAPTION, SIDE_MARGIN, 12, 70, LV_TEXT_ALIGN_LEFT, "LUF"));
+    lblLufCap = inNormal(mkLabel(FONT_CAPTION, COL_BLUE_CAPTION, SIDE_MARGIN, 12, 70, LV_TEXT_ALIGN_CENTER, "LUF"));
     lblLuf    = inNormal(mkLabel(FONT_VALUE,   COL_VALUE,        SIDE_MARGIN, 22, 80, LV_TEXT_ALIGN_LEFT, "--"));
-    lblMufCap = inNormal(mkLabel(FONT_CAPTION, COL_BLUE_CAPTION, R - 70, 12, 70, LV_TEXT_ALIGN_RIGHT, "MUF"));
+    lblMufCap = inNormal(mkLabel(FONT_CAPTION, COL_BLUE_CAPTION, R - 70, 12, 70, LV_TEXT_ALIGN_CENTER, "MUF"));
     lblMuf    = inNormal(mkLabel(FONT_VALUE,   COL_VALUE,        R - 80, 22, 80, LV_TEXT_ALIGN_RIGHT, "--"));
-    lblUnit   = inNormal(mkLabel(FONT_UNIT,    COL_UNIT,         UI_W / 2 - 40, 36, 80, LV_TEXT_ALIGN_CENTER, "MHz"));
-    lblAlert  = mkLabel(FONT_UNIT, ALERT_COLOR, UI_W / 2 - 62, 13, 124, LV_TEXT_ALIGN_CENTER, "");
+    centerCaption(lblLufCap, lblLuf, false);
+    centerCaption(lblMufCap, lblMuf, true);
+    // "MHz" (and the alert that replaces it) sit on the baseline of the LUF / MUF readings, 2 px higher
+    const lv_coord_t unitY = 22 + (FONT_VALUE->line_height - FONT_VALUE->base_line) - 2 - (FONT_UNIT->line_height - FONT_UNIT->base_line);
+    lblUnit   = inNormal(mkLabel(FONT_UNIT,    COL_UNIT,         UI_W / 2 - 40, unitY, 80, LV_TEXT_ALIGN_CENTER, "MHz"));
+    lblAlert  = mkLabel(FONT_UNIT, ALERT_COLOR, UI_W / 2 - 62, unitY, 124, LV_TEXT_ALIGN_CENTER, "");
     lv_obj_add_flag(lblAlert, LV_OBJ_FLAG_HIDDEN);
 
-    // ---- second row: K  SFI  SSN  X-ray (caption and value on one line, same font as the band below) ----
+    // ---- second row: K  SFI  SN  B  X-ray (caption and value on one line, same font as the band below) ----
     statsRow = inNormal(lv_obj_create(lv_scr_act()));
     lv_obj_remove_style_all(statsRow);
-    lv_obj_set_size(statsRow, UI_W - 2 * SIDE_MARGIN, 24);
-    lv_obj_set_pos(statsRow, SIDE_MARGIN, 62);
+    lv_obj_set_size(statsRow, STATS_X1 - STATS_X0, 24);
+    lv_obj_set_pos(statsRow, STATS_X0, 62);
     lv_obj_clear_flag(statsRow, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(statsRow, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_flex_flow(statsRow, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(statsRow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     mkStat(statsRow, "K",   &lblKCap,   &lblK);
     mkStat(statsRow, "SFI", &lblSfiCap, &lblSfi);
-    mkStat(statsRow, "SSN", &lblSsnCap, &lblSsn);
+    mkStat(statsRow, "SN",  &lblSnCap,  &lblSn);
+    mkStat(statsRow, "B",   &lblBCap,   &lblB);
     mkStat(statsRow, "X",   &lblXrCap,  &lblXr);
 
     // ---- clock ----
-    lblTime = mkLabel(FONT_CLOCK, COL_VALUE, 10, 94, 300, LV_TEXT_ALIGN_CENTER, "--:--:--");   // shown until the RTC is set
+    lblTime = mkLabel(FONT_CLOCK, COL_VALUE, 10, 90, 300, LV_TEXT_ALIGN_CENTER, "--:--:--");   // shown until the RTC is set
     // normal digits: HH : MM : SS as separate labels in a row, so the gaps around the colons can be wider
     timeRow = lv_obj_create(lv_scr_act());
     lv_obj_remove_style_all(timeRow);
     lv_obj_set_size(timeRow, 300, 56);
-    lv_obj_set_pos(timeRow, 10, 94);
+    lv_obj_set_pos(timeRow, 10, 90);
     lv_obj_clear_flag(timeRow, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(timeRow, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_flex_flow(timeRow, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(timeRow, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(timeRow, 3, 0);     // extra space on both sides of every colon
+    lv_obj_set_style_pad_column(timeRow, 9, 0);     // extra space on both sides of every colon
     lblHH = lv_label_create(timeRow);
     lblC1 = lv_label_create(timeRow);
     lblMM = lv_label_create(timeRow);
@@ -1708,20 +1730,20 @@ static void buildUi()
     sanBox = lv_obj_create(lv_scr_act());            // SAN digits: same place as the normal digits
     lv_obj_remove_style_all(sanBox);
     lv_obj_set_size(sanBox, 300, SAN_H);
-    lv_obj_set_pos(sanBox, 10, 94 + 8);
+    lv_obj_set_pos(sanBox, 10, 90 + 8);
     lv_obj_clear_flag(sanBox, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(sanBox, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(sanBox, sanDrawCb, LV_EVENT_DRAW_MAIN, NULL);
     lv_obj_add_flag(sanBox, LV_OBJ_FLAG_HIDDEN);
 
-    lblTimeCap = mkBold(FONT_SMALL, COL_CLOCK_CAPTION, UI_W / 2 - 80, 148, 160, LV_TEXT_ALIGN_CENTER, "RTC UTC", &lblTimeCap2);
+    lblTimeCap = mkBold(FONT_SMALL, COL_CLOCK_CAPTION, UI_W / 2 - 80, 144, 160, LV_TEXT_ALIGN_CENTER, "RTC UTC", &lblTimeCap2);
 
     // ---- bottom bar: NCDXF band + beacon transmitting now ----
     lblBand   = inNormal(mkBold(FONT_STAT, COL_VALUE, SIDE_MARGIN - 6, 180, 110, LV_TEXT_ALIGN_LEFT, bandName[bandIdx], &lblBand2));
     inNormal(lblBand2);
-    lblBeacon = inNormal(mkLabel(FONT_VALUE, COL_OK, R - 150, 174, 150, LV_TEXT_ALIGN_RIGHT, "--"));
+    lblBeacon = inNormal(mkLabel(FONT_VALUE, COL_OK, R - 145, 174, 150, LV_TEXT_ALIGN_RIGHT, "--"));
     lblFreq   = inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, SIDE_MARGIN - 6, 210, 90, LV_TEXT_ALIGN_LEFT, bandFreq[bandIdx]));
-    lblQth    = inNormal(mkLabel(FONT_SMALL, COL_VALUE, R - 170, 210, 170, LV_TEXT_ALIGN_RIGHT, ""));
+    lblQth    = inNormal(mkLabel(FONT_SMALL, COL_VALUE, R - 165, 210, 170, LV_TEXT_ALIGN_RIGHT, ""));
 
     // ---- diagnostic mode (dark orange) ----
     lblGear      = inDiag(mkLabel(FONT_VALUE, COL_ORANGE_CAPTION, SIDE_MARGIN - 8, 10, 40, LV_TEXT_ALIGN_LEFT, LV_SYMBOL_SETTINGS));   // opens the settings menu
@@ -1781,13 +1803,15 @@ static int currentMonth()
     return t.tm_mon + 1;
 }
 
-// K: <= 3 green, 4 or 5 orange, >= 6 red
-static uint32_t kColor(int k)
+// Values that are "high" are drawn bright orange, all the others white.
+// K >= 5 (a geomagnetic storm)
+static bool kHigh(int k) { return k >= 5; }
+// Bz <= -5 nT (southward field: storm likely)
+static bool bzHigh(float bz) { return !isnan(bz) && bz <= -5.0f; }
+// X-ray class M or X (a flare)
+static bool xrayHigh(const char *cls)
 {
-    if (k < 0)  return COL_VALUE;
-    if (k <= 3) return COL_OK;
-    if (k <= 5) return COL_WARN;
-    return COL_BAD;
+    return cls != nullptr && (cls[0] == 'M' || cls[0] == 'm' || cls[0] == 'X' || cls[0] == 'x');
 }
 
 // "Very good propagation" SFI limit, summer value, following the 11-year solar cycle.
@@ -1828,11 +1852,21 @@ static int sfiLimitNow(int month)
     return (int)(lim + 0.5f);
 }
 
-// SFI: green when it reaches the current limit, otherwise white
-static uint32_t sfiColor(int sfi, int month)
+// SFI is high when it reaches the current limit
+static bool sfiHigh(int sfi, int month)
 {
-    if (sfi <= 0) return COL_VALUE;
-    return (sfi >= sfiLimitNow(month)) ? COL_OK : COL_VALUE;
+    return sfi > 0 && sfi >= sfiLimitNow(month);
+}
+
+// Sunspot number limit derived from the SFI limit by inverting the usual relation
+//   SFI ~ 63.7 + 0.728 * SN + 0.00089 * SN^2
+static int snLimitNow(int month)
+{
+    const float c    = 63.7f - (float)sfiLimitNow(month);
+    const float disc = 0.728f * 0.728f - 4.0f * 0.00089f * c;
+    if (disc <= 0.0f) return 0;
+    const float sn = (-0.728f + sqrtf(disc)) / (2.0f * 0.00089f);
+    return (sn < 0.0f) ? 0 : (int)(sn + 0.5f);
 }
 
 // Text of the alert to show now (nullptr: none, or the "off" half of the blink). Several alerts take turns,
@@ -1852,7 +1886,7 @@ static const char *alertTextNow(uint8_t flags, uint32_t ms)
 }
 
 // ---- Demo mode ---------------------------------------------------------------------------------
-// Hold the K / SFI / SSN / X-ray row for DEMO_PRESS_MS to start a demonstration of all the warnings:
+// Hold the K / SFI / SN / B / X-ray row for DEMO_PRESS_MS to start a demonstration of all the warnings:
 //   1. the five alerts blink twice each (10 blinks of 2 s on / 2 s off)
 //   2. the RGB LED blinks blue and the storm texts appear: "APR. STORM N!" (white), then "STORM !" (red)
 //   3. the diagnostic mode for DEMO_DIAG_MS
@@ -1918,7 +1952,7 @@ static void demoUpdate()
     }
 }
 
-// The blinking alert above "MHz" (not in the diagnostic mode)
+// The blinking alert, drawn in place of "MHz" (not in the diagnostic mode)
 static void updateAlert()
 {
     const char *want = diagMode ? nullptr : (demoActive ? demoAlertText(demoTime()) : alertTextNow(alertFlags, millis()));
@@ -1926,18 +1960,17 @@ static void updateAlert()
     alertShown = want;
     if (want != nullptr) lv_label_set_text(lblAlert, want);
     setHidden(lblAlert, want == nullptr);
+    setHidden(lblUnit, diagMode || want != nullptr);     // "MHz" is hidden while an alert is shown
 }
 
-// X-ray class: M orange, X red, otherwise white
-static uint32_t xrayColor(const char *cls)
+// Sets the text and the colour (white / bright orange) of one value in the indices row
+static void setStat(lv_obj_t *lbl, const char *text, bool high)
 {
-    if (cls == nullptr || cls[0] == '\0') return COL_VALUE;
-    if (cls[0] == 'X' || cls[0] == 'x') return COL_BAD;
-    if (cls[0] == 'M' || cls[0] == 'm') return COL_WARN;
-    return COL_VALUE;
+    lv_label_set_text(lbl, text);
+    lv_obj_set_style_text_color(lbl, lv_color_hex(high ? COL_HIGH : COL_VALUE), 0);
 }
 
-static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, int ssn, const char *xray,
+static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, int ssn, float bz, const char *xray,
                           bool backupStation, int month, bool lufStar)
 {
     char buf[12];
@@ -1945,25 +1978,30 @@ static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, int s
     fmtFreq(buf, sizeof(buf), lufMHz, 1);
     lv_label_set_text(lblLuf, buf);
     lv_label_set_text(lblLufCap, lufStar ? "*LUF" : "LUF");        // "*" = estimated without foE
+    centerCaption(lblLufCap, lblLuf, false);
 
     fmtFreq(buf, sizeof(buf), mufMHz, 1);
     lv_label_set_text(lblMuf, buf);
+    centerCaption(lblMufCap, lblMuf, true);
     lv_label_set_text(lblUnit, backupStation ? "*MHz" : "MHz");    // "*" = data from the backup station
 
-    if (k >= 0) snprintf(buf, sizeof(buf), "%d", k); else snprintf(buf, sizeof(buf), "--");
-    lv_label_set_text(lblK, buf);
-    lv_obj_set_style_text_color(lblK, lv_color_hex(kColor(k)), 0);
+    char vb[12];
+    if (k >= 0) snprintf(vb, sizeof(vb), "%d", k); else snprintf(vb, sizeof(vb), "--");
+    setStat(lblK, vb, kHigh(k));
 
-    if (sfiValue > 0) snprintf(buf, sizeof(buf), "%d", sfiValue); else snprintf(buf, sizeof(buf), "--");
-    lv_label_set_text(lblSfi, buf);
-    lv_obj_set_style_text_color(lblSfi, lv_color_hex(sfiColor(sfiValue, month)), 0);
+    if (sfiValue > 0) snprintf(vb, sizeof(vb), "%d", sfiValue); else snprintf(vb, sizeof(vb), "--");
+    setStat(lblSfi, vb, sfiHigh(sfiValue, month));
 
-    if (ssn >= 0) snprintf(buf, sizeof(buf), "%d", ssn); else snprintf(buf, sizeof(buf), "--");
-    lv_label_set_text(lblSsn, buf);
+    if (ssn >= 0) snprintf(vb, sizeof(vb), "%d", ssn); else snprintf(vb, sizeof(vb), "--");
+    setStat(lblSn, vb, ssn >= 0 && ssn >= snLimitNow(month));
 
+    if (!isnan(bz)) snprintf(vb, sizeof(vb), "%.1f", bz); else snprintf(vb, sizeof(vb), "--");
+    setStat(lblB, vb, bzHigh(bz));
+
+    // X-ray class: with an X-class flare only the reading is shown, without the "X" caption
     const bool haveXr = (xray != nullptr && xray[0] != '\0');
-    lv_label_set_text(lblXr, haveXr ? xray : "--");
-    lv_obj_set_style_text_color(lblXr, lv_color_hex(haveXr ? xrayColor(xray) : COL_VALUE), 0);
+    setStat(lblXr, haveXr ? xray : "--", haveXr && xrayHigh(xray));
+    setHidden(lblXrCap, haveXr && (xray[0] == 'X' || xray[0] == 'x'));
 }
 
 // Takes freshly downloaded data (or notices that it got stale), computes LUF and refreshes the solar values
@@ -2011,7 +2049,7 @@ static void refreshSolar()
             luf = lufWithoutFoe(d.lat, d.lon, d.idxOk ? d.sfi : -1, d.idxOk ? d.k : -1, d.fof2, d.mufd, nowT);
         }
     }
-    showSolarData(luf, muf, idxOk ? d.k : -1, idxOk ? d.sfi : -1, idxOk ? d.ssn : -1, idxOk ? d.xray : "",
+    showSolarData(luf, muf, idxOk ? d.k : -1, idxOk ? d.sfi : -1, idxOk ? d.ssn : -1, idxOk ? d.bz : NAN, idxOk ? d.xray : "",
                   ionoOk && d.fallback, month, lufStar);
 }
 
@@ -2435,7 +2473,10 @@ static void settingsSave()
 #define COL_SET_TEXT    0x96FFAA
 #define COL_SET_ROW     0x0C5A28
 #define SET_LIST_Y      34
-#define SET_LIST_H      150
+#define SET_LIST_H      156                      // 6 rows of 26 px: one page
+#define SET_ROW_H        26
+#define SET_PER_PAGE      6                      // rows per page
+#define SET_PAGES         2
 
 enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_ST2, SI_ON, SI_OFF, SI_ES, SI_STORM, SI_COUNT };
 static const char *const settingName[SI_COUNT] = {
@@ -2446,7 +2487,9 @@ static const char *const settingName[SI_COUNT] = {
 enum { CH_WIFI = 1, CH_STATION = 2, CH_QTH = 4, CH_ES = 8, CH_STORM = 16 };
 static uint8_t   settingsChanged = 0;
 
-static lv_obj_t *setRoot = nullptr;              // the list screen
+static lv_obj_t *setRoot = nullptr;              // the settings screen (capsule + the current page)
+static lv_obj_t *setPageBox = nullptr;           // title, rows and buttons of the current page
+static int       setPage = 0;                    // 0 .. SET_PAGES - 1
 static lv_obj_t *setRowVal[SI_COUNT];            // value label of every row
 static lv_obj_t *ovRoot  = nullptr;              // editor on top of the list (keyboard / picker / brightness)
 static lv_obj_t *edTa = nullptr, *edKb = nullptr, *edRoller = nullptr, *edSlider = nullptr, *edValLbl = nullptr, *edErr = nullptr;
@@ -2800,6 +2843,7 @@ static void settingsClose(bool applyNet)
     settingsCloseEditor();
     if (setRoot) lv_obj_del_async(setRoot);
     setRoot = nullptr;
+    setPageBox = nullptr;                        // deleted together with setRoot
     for (int i = 0; i < SI_COUNT; i++) setRowVal[i] = nullptr;
     settingsOpen = false;
     if (touchIndev) lv_indev_enable(touchIndev, false);
@@ -2822,6 +2866,70 @@ static void settingsBackCb(lv_event_t *)
 {
     if (ovRoot) return;
     settingsClose(true);
+}
+
+static void settingsBuildPage();
+
+static void settingsPageCb(lv_event_t *)
+{
+    if (ovRoot) return;
+    setPage = (setPage + 1) % SET_PAGES;
+    settingsBuildPage();
+}
+
+// Builds the current page of the menu: title "Settings (n/2)", its rows and the two buttons
+static void settingsBuildPage()
+{
+    if (!setRoot) return;
+    for (int i = 0; i < SI_COUNT; i++) setRowVal[i] = nullptr;
+    if (setPageBox) lv_obj_del_async(setPageBox);    // the old page goes away after this event is handled
+    setPageBox = lv_obj_create(setRoot);
+    lv_obj_remove_style_all(setPageBox);
+    lv_obj_set_size(setPageBox, UI_W, UI_H);
+    lv_obj_set_pos(setPageBox, 0, 0);
+    lv_obj_clear_flag(setPageBox, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(setPageBox, LV_OBJ_FLAG_CLICKABLE);
+
+    char t[24];
+    snprintf(t, sizeof(t), "Settings (%d/%d)", setPage + 1, SET_PAGES);
+    lv_obj_t *title = setLabel(setPageBox, FONT_STAT, COL_SET_TEXT, t);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 10);
+
+    lv_obj_t *list = lv_obj_create(setPageBox);                  // the rows of this page (no scrolling)
+    lv_obj_remove_style_all(list);
+    lv_obj_set_size(list, UI_W - 40, SET_LIST_H);
+    lv_obj_set_pos(list, 20, SET_LIST_Y);
+    lv_obj_clear_flag(list, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(list, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(list, 0, 0);
+    for (int i = setPage * SET_PER_PAGE; i < SI_COUNT && i < (setPage + 1) * SET_PER_PAGE; i++) {
+        lv_obj_t *row = lv_obj_create(list);
+        lv_obj_remove_style_all(row);
+        lv_obj_set_size(row, lv_pct(100), SET_ROW_H);
+        lv_obj_set_style_radius(row, 6, 0);
+        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
+        lv_obj_set_style_bg_color(row, lv_color_hex(COL_SET_ROW), LV_STATE_PRESSED);
+        lv_obj_set_style_border_width(row, 1, 0);
+        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_border_color(row, lv_color_hex(0x145A2A), 0);
+        lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_t *nm = setLabel(row, FONT_UNIT, 0xFFFFFF, settingName[i]);
+        lv_obj_align(nm, LV_ALIGN_LEFT_MID, 6, 0);
+        lv_obj_t *val = setLabel(row, FONT_UNIT, COL_SET_TEXT, "");
+        lv_obj_set_width(val, 150);
+        lv_label_set_long_mode(val, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_align(val, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_align(val, LV_ALIGN_RIGHT_MID, -6, 0);
+        setRowVal[i] = val;
+        lv_obj_add_event_cb(row, settingRowCb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+    }
+    settingsRefreshRows();
+
+    setButton(setPageBox, "< Back", 40, 194, 110, 32, settingsBackCb, 0);
+    setButton(setPageBox, (setPage + 1 < SET_PAGES) ? "next page  >" : "< page 1", 170, 194, 110, 32, settingsPageCb, 0);
 }
 
 static void settingsOpenMenu()
@@ -2851,46 +2959,8 @@ static void settingsOpenMenu()
     lv_obj_clear_flag(cap, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(cap, LV_OBJ_FLAG_CLICKABLE);
 
-    lv_obj_t *title = setLabel(setRoot, FONT_STAT, COL_SET_TEXT, "Settings");
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 10);
-
-    lv_obj_t *list = lv_obj_create(setRoot);                     // scrollable list of the settings
-    lv_obj_remove_style_all(list);
-    lv_obj_set_size(list, UI_W - 40, SET_LIST_H);
-    lv_obj_set_pos(list, 20, SET_LIST_Y);
-    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(list, 2, 0);
-    lv_obj_set_scroll_dir(list, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
-    lv_obj_set_style_bg_color(list, lv_color_hex(COL_SET_BORDER), LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_opa(list, LV_OPA_COVER, LV_PART_SCROLLBAR);
-    for (int i = 0; i < SI_COUNT; i++) {
-        lv_obj_t *row = lv_obj_create(list);
-        lv_obj_remove_style_all(row);
-        lv_obj_set_size(row, lv_pct(100), 30);
-        lv_obj_set_style_radius(row, 6, 0);
-        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
-        lv_obj_set_style_bg_color(row, lv_color_hex(COL_SET_ROW), LV_STATE_PRESSED);
-        lv_obj_set_style_border_width(row, 1, 0);
-        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
-        lv_obj_set_style_border_color(row, lv_color_hex(0x145A2A), 0);
-        lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_flag(row, LV_OBJ_FLAG_SCROLL_CHAIN);
-        lv_obj_t *nm = setLabel(row, FONT_UNIT, 0xFFFFFF, settingName[i]);
-        lv_obj_align(nm, LV_ALIGN_LEFT_MID, 6, 0);
-        lv_obj_t *val = setLabel(row, FONT_UNIT, COL_SET_TEXT, "");
-        lv_obj_set_width(val, 150);
-        lv_label_set_long_mode(val, LV_LABEL_LONG_DOT);
-        lv_obj_set_style_text_align(val, LV_TEXT_ALIGN_RIGHT, 0);
-        lv_obj_align(val, LV_ALIGN_RIGHT_MID, -6, 0);
-        setRowVal[i] = val;
-        lv_obj_add_event_cb(row, settingRowCb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-    }
-    settingsRefreshRows();
-
-    setButton(setRoot, "< Back", 100, 192, 120, 34, settingsBackCb, 0);
+    setPage = 0;
+    settingsBuildPage();
 }
 
 // ----------------------------------------------------------------------------
@@ -3006,7 +3076,7 @@ void setup()
 
     lvgl_port_init();
     buildUi();
-    showSolarData(NAN, NAN, -1, -1, -1, "", false, 0, false);
+    showSolarData(NAN, NAN, -1, -1, -1, NAN, "", false, 0, false);
 
     // The RTC runs on UTC; the TZ variable only matters for localtime_r() (local clock, download window)
     setenv("TZ", TZ_LOCAL_STRING, 1);
