@@ -30,7 +30,7 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 | Tap on LUF | show the `*LUF` estimate (without foE) for 3 s |
 | Tap on the clock | UTC <-> local time |
 | Long press on the clock (0.6 s) | normal <-> SAN digits |
-| Long press on the bottom bar (1.2 s) | random ham radio maxims (yellow italics, new one every 5 min) instead of the beacon frequency and QTH; long press again to go back |
+| Long press on the bottom bar (1.2 s) | random ham radio maxims (yellow italics, new one every 15 min) instead of the beacon frequency and QTH; long press again to go back |
 | Hold the K / SFI / SN / B / X-ray row (5 s) | demo of all the alerts |
 | Diagnostic mode: tap the gear (top left) | settings menu (see below) |
 

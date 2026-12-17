@@ -14,7 +14,7 @@
  *   - tap on the clock                          : UTC <-> local time
  *   - long press on the clock (0.6 s)           : normal digits <-> SAN digits
  *   - tap on the left / right half of the bottom bar : NCDXF band down / up (20 -> 17 -> 15 -> 12 -> 10 m)
- *   - long press on the bottom bar (1.2 s)      : random ham radio maxims (italic, new one every 5 min) instead of the
+ *   - long press on the bottom bar (1.2 s)      : random ham radio maxims (italic, new one every 15 min) instead of the
  *                                                  beacon frequency / QTH; long press again to go back
  *   - long press in the top right corner (1 s)  : diagnostic mode on / off (it also ends after 60 s without a touch);
  *                                                  in the diagnostic mode the gear (top left) opens the settings menu
@@ -222,7 +222,7 @@ static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAU
 #define STORM_TEXT_PERIOD_MS   10000            // warning text: shown for STORM_TEXT_SHOW_MS (4 s) every 10 s,
 #define STORM_TEXT_SHOW_MS     4000             // in the bottom (NCDXF) field instead of the beacon info
 #define MAXIM_PRESS_MS        1200              // long press on the bottom bar: maxims <-> beacon info
-#define MAXIM_PERIOD_MS     300000UL            // a new random maxim every 5 minutes
+#define MAXIM_PERIOD_MS     900000UL            // a new random maxim every 15 minutes
 #define MAXIM_Y                203              // two rows of the 15 px italic font: 203..233
 #define COL_MAXIM         0xFFD400              // yellow
 #define FONT_MAXIM    (&font_italic_12)
