@@ -214,8 +214,12 @@ static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAU
 #define STORM_LED_LEVEL        80               // blue brightness 0..255
 #define STORM_LED_ON_MS        50
 #define STORM_LED_PERIOD_MS    2000
-#define STORM_TEXT_PERIOD_MS   10000            // warning text: shown for STORM_TEXT_SHOW_MS (3 s) every 10 s
-#define STORM_TEXT_SHOW_MS     3000
+#define STORM_TEXT_PERIOD_MS   10000            // warning text: shown for STORM_TEXT_SHOW_MS (4 s) every 10 s,
+#define STORM_TEXT_SHOW_MS     4000             // in the bottom (NCDXF) field instead of the beacon info
+#define STORM_CARD_X            22              // the warning field: below the separator, inside the capsule
+#define STORM_CARD_Y           172
+#define STORM_CARD_W           276
+#define STORM_CARD_H            56
 #define STORM_LETTER_SPACE   -1                 // slightly tighter letters, so a larger font fits
 #define STORM_COL_APPROACH    0xFFFFFF          // "APR. STORM" (level 1): white
 #define STORM_COL_STORM       0xFFD400          // level 2: yellow
@@ -437,7 +441,7 @@ static lv_obj_t *timeRow, *lblHH, *lblC1, *lblMM, *lblC2, *lblSS;   // clock wit
 static lv_obj_t *lblTime, *sanBox, *lblTimeCap, *lblTimeCap2;
 static lv_obj_t *lblBand, *lblBand2, *lblBeacon, *lblFreq, *lblQth;
 static lv_obj_t *lblGear, *lblDiagTag, *lblStormInfo, *lblTemp, *lblDriftCap, *lblDrift, *lblAdjCap, *lblAdj, *lblHint, *lblBright;
-static lv_obj_t *cardStorm, *lblStorm;          // storm warning over the middle of the capsule
+static lv_obj_t *cardStorm, *lblStorm;          // storm warning in the bottom (NCDXF) field
 static lv_obj_t *normalObjs[24];                // visible in the normal view only
 static int       nNormal = 0;
 static lv_obj_t *diagObjs[12];                  // visible in the diagnostic mode only
@@ -1758,11 +1762,11 @@ static void buildUi()
     lblBright    = inDiag(mkLabel(FONT_SMALL, COL_ORANGE_CAPTION, R - 100, 202, 100, LV_TEXT_ALIGN_RIGHT, "Brightness 100%"));
     for (int i = 0; i < nDiag; i++) lv_obj_add_flag(diagObjs[i], LV_OBJ_FLAG_HIDDEN);
 
-    // ---- storm warning (over the middle of the capsule, hidden most of the time) ----
+    // ---- storm warning (covers the bottom NCDXF field, hidden most of the time) ----
     cardStorm = lv_obj_create(lv_scr_act());
     lv_obj_remove_style_all(cardStorm);
-    lv_obj_set_size(cardStorm, UI_W - 20, ZONE_BAR_Y - 2 - ZONE_TOP_H);   // hides the K / SFI row, the clock and the separators
-    lv_obj_set_pos(cardStorm, 10, ZONE_TOP_H);
+    lv_obj_set_size(cardStorm, STORM_CARD_W, STORM_CARD_H);   // hides the band, the beacon call, its frequency and QTH
+    lv_obj_set_pos(cardStorm, STORM_CARD_X, STORM_CARD_Y);
     lv_obj_set_style_radius(cardStorm, 12, 0);
     lv_obj_set_style_bg_opa(cardStorm, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(cardStorm, lv_color_hex(COL_CAP_BG), 0);
@@ -1770,7 +1774,7 @@ static void buildUi()
     lblStorm = lv_label_create(cardStorm);
     lv_obj_set_style_text_font(lblStorm, FONT_CLOCK, 0);
     lv_obj_set_style_text_letter_space(lblStorm, STORM_LETTER_SPACE, 0);
-    lv_obj_set_width(lblStorm, UI_W - 24);                      // fixed width: no resize artifacts
+    lv_obj_set_width(lblStorm, STORM_CARD_W - 8);                      // fixed width: no resize artifacts
     lv_label_set_long_mode(lblStorm, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_align(lblStorm, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_add_flag(cardStorm, LV_OBJ_FLAG_HIDDEN);
@@ -1888,7 +1892,7 @@ static const char *alertTextNow(uint8_t flags, uint32_t ms)
 // ---- Demo mode ---------------------------------------------------------------------------------
 // Hold the K / SFI / SN / B / X-ray row for DEMO_PRESS_MS to start a demonstration of all the warnings:
 //   1. the five alerts blink twice each (10 blinks of 2 s on / 2 s off)
-//   2. the RGB LED blinks blue and the storm texts appear: "APR. STORM N!" (white), then "STORM !" (red)
+//   2. the RGB LED blinks blue and the storm texts appear in the bottom field for 4 s each: "APR. STORM N!" (white), then "STORM !" (red)
 //   3. the diagnostic mode for DEMO_DIAG_MS
 //   4. the normal view; the demo ends.
 // Nothing is downloaded or changed by the demo; it only drives the display and the LED.
@@ -1925,8 +1929,8 @@ static const char *demoStormText(uint32_t *color)
 {
     if (!demoStormPhase()) return nullptr;
     const uint32_t tb = demoTime() - DEMO_ALERT_MS;
-    if (tb < 3000)                  { *color = STORM_COL_APPROACH; return "APR. STORM N!"; }
-    if (tb >= 5000 && tb < 8000)    { *color = STORM_COL_SEVERE;   return "STORM !"; }
+    if (tb < STORM_TEXT_SHOW_MS)                       { *color = STORM_COL_APPROACH; return "APR. STORM N!"; }
+    if (tb >= 6000 && tb < 6000 + STORM_TEXT_SHOW_MS)  { *color = STORM_COL_SEVERE;   return "STORM !"; }
     return nullptr;
 }
 
@@ -2311,13 +2315,14 @@ static void stormLedUpdate()
     }
 }
 
-// Warning text over the middle of the capsule: for STORM_TEXT_SHOW_MS every STORM_TEXT_PERIOD_MS while the last answer has a level > 0.
+// Warning text in the bottom (NCDXF) field, instead of the beacon info: for STORM_TEXT_SHOW_MS (4 s) every STORM_TEXT_PERIOD_MS
+// while the last answer has a level > 0; in between the beacon info is back.
 //  - all levels <= 1 : white "APR. STORM X!" (X = directions with level 1; N, E, S, W, C; up to 2 of them)
 //  - any level >= 2  : yellow (max 2) / light red on a dark red band (max 3) "STORM X!" (X = directions with level >= 2,
 //                      1-2 letters, none of them C); more than 2 directions or C: "STORM !"
 // No warnings in the diagnostic mode (it is left when a storm starts).
-// A cover card in the colour of the capsule hides the normal content while the text is shown;
-// afterwards the normal view is visible again.
+// A cover card in the colour of the capsule hides the NCDXF field while the text is shown; the clock and the indices stay visible.
+// Afterwards the beacon info is visible again.
 static void stormTextUpdate()
 {
     static bool shown = false;
@@ -2400,7 +2405,7 @@ static void stormTextUpdate()
         for (size_t i = 0; i < sizeof(stormFonts) / sizeof(stormFonts[0]); i++) {
             lv_point_t sz;
             lv_txt_get_size(&sz, txt, stormFonts[i], STORM_LETTER_SPACE, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-            if (sz.x <= UI_W - 30) { font = stormFonts[i]; break; }
+            if (sz.x <= STORM_CARD_W - 12 && stormFonts[i]->line_height <= STORM_CARD_H) { font = stormFonts[i]; break; }
         }
         lv_obj_set_style_bg_color(cardStorm, lv_color_hex(color == STORM_COL_SEVERE ? COL_STORM_BAND : COL_CAP_BG), 0);
         lv_obj_set_style_text_font(lblStorm, font, 0);

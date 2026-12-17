@@ -15,7 +15,7 @@ One screen, everything inside one big rounded capsule:
   For an X-class flare only the reading is shown, without the `X` caption
 * **middle:** big clock (UTC or local time, normal or SAN digits)
 * **bottom bar:** NCDXF beacon band, the beacon that transmits right now, its band frequency and QTH
-* **storm warning:** `APR. STORM X!` / `STORM X!` over the screen when thunderstorms are detected (Open-Meteo), blue pulse on the RGB LED
+* **storm warning:** `APR. STORM X!` / `STORM X!` shown for 4 s every 10 s in the bottom field instead of the beacon info (the clock and the indices stay visible) when thunderstorms are detected (Open-Meteo), blue pulse on the RGB LED
 * **diagnostic mode** (dark orange): CAPE / lifted index, chip temperature, RTC drift and correction, brightness
 
 LUF/noise estimates use the ITU-R P.372 noise model (tabulated for central Europe); the beacon schedule, RTC sync and
