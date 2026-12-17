@@ -14,6 +14,8 @@
  *   - tap on the clock                          : UTC <-> local time
  *   - long press on the clock (0.6 s)           : normal digits <-> SAN digits
  *   - tap on the left / right half of the bottom bar : NCDXF band down / up (20 -> 17 -> 15 -> 12 -> 10 m)
+ *   - long press on the bottom bar (1.2 s)      : random ham radio maxims (italic, new one every 5 min) instead of the
+ *                                                  beacon frequency / QTH; long press again to go back
  *   - long press in the top right corner (1 s)  : diagnostic mode on / off (it also ends after 60 s without a touch);
  *                                                  in the diagnostic mode the gear (top left) opens the settings menu
  *   - hold the K / SFI / SN / B / X-ray row for 5 s: demo of the alerts and storm warnings
@@ -61,6 +63,9 @@
 #include <Wire.h>
 #include <TFT_eSPI.h>      // ILI9341 driver (Freenove setup selected in User_Setup_Select.h)
 #include <lvgl.h>
+#include "ham_maxims.h"   // 180 ham radio maxims (long press on the bottom bar)
+
+extern "C" { extern const lv_font_t font_italic_12; }   // Montserrat Medium Italic 12 px (font_italic_12.c)
 
 // ----------------------------------------------------------------------------
 //  User settings
@@ -216,6 +221,11 @@ static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAU
 #define STORM_LED_PERIOD_MS    2000
 #define STORM_TEXT_PERIOD_MS   10000            // warning text: shown for STORM_TEXT_SHOW_MS (4 s) every 10 s,
 #define STORM_TEXT_SHOW_MS     4000             // in the bottom (NCDXF) field instead of the beacon info
+#define MAXIM_PRESS_MS        1200              // long press on the bottom bar: maxims <-> beacon info
+#define MAXIM_PERIOD_MS     300000UL            // a new random maxim every 5 minutes
+#define MAXIM_Y                203              // two rows of the 15 px italic font: 203..233
+#define COL_MAXIM         0xFFD400              // yellow
+#define FONT_MAXIM    (&font_italic_12)
 #define STORM_CARD_X            22              // the warning field: below the separator, inside the capsule
 #define STORM_CARD_Y           172
 #define STORM_CARD_W           276
@@ -442,6 +452,11 @@ static lv_obj_t *lblTime, *sanBox, *lblTimeCap, *lblTimeCap2;
 static lv_obj_t *lblBand, *lblBand2, *lblBeacon, *lblFreq, *lblQth;
 static lv_obj_t *lblGear, *lblDiagTag, *lblStormInfo, *lblTemp, *lblDriftCap, *lblDrift, *lblAdjCap, *lblAdj, *lblHint, *lblBright;
 static lv_obj_t *cardStorm, *lblStorm;          // storm warning in the bottom (NCDXF) field
+static lv_obj_t *lblMaxim;                      // ham radio maxim (two rows) instead of the beacon frequency / QTH
+static bool      maximMode = false;
+static bool      stormCardVisible = false;      // the storm warning covers the bottom field right now
+static int       maximIdx = -1;
+static uint32_t  maximChangeMs = 0;
 static lv_obj_t *normalObjs[24];                // visible in the normal view only
 static int       nNormal = 0;
 static lv_obj_t *diagObjs[12];                  // visible in the diagnostic mode only
@@ -1601,6 +1616,49 @@ static void sanDrawCb(lv_event_t *e)
     }
 }
 
+// Maxims: the frequency and QTH of the beacon are replaced by a random maxim (two rows); visible only in the normal view
+// and not while the storm warning covers the bottom field
+static void maximApply()
+{
+    if (lblMaxim == nullptr) return;
+    const bool show = maximMode && !diagMode && !stormCardVisible;
+    setHidden(lblMaxim, !show);
+    if (maximMode) {                                  // the beacon frequency and QTH give way to the maxim
+        setHidden(lblFreq, true);
+        setHidden(lblQth,  true);
+    }
+}
+
+static void maximPick()
+{
+    if (hamRadioMaximsCount == 0) return;
+    int idx = (int)(esp_random() % hamRadioMaximsCount);
+    if (hamRadioMaximsCount > 1 && idx == maximIdx) idx = (idx + 1) % (int)hamRadioMaximsCount;   // never the same twice in a row
+    maximIdx = idx;
+    lv_label_set_text(lblMaxim, hamRadioMaxims[idx]);
+    maximChangeMs = millis();
+}
+
+// Long press on the bottom bar: maxims <-> beacon frequency and QTH
+static void maximToggle()
+{
+    maximMode = !maximMode;
+    if (maximMode) {
+        maximPick();
+    } else {
+        setHidden(lblFreq, diagMode);
+        setHidden(lblQth,  diagMode);
+    }
+    maximApply();
+    lv_obj_invalidate(lv_scr_act());
+}
+
+// A new maxim every MAXIM_PERIOD_MS
+static void maximTick()
+{
+    if (maximMode && (uint32_t)(millis() - maximChangeMs) >= MAXIM_PERIOD_MS) maximPick();
+}
+
 // Normal view <-> diagnostic mode: colours, visibility and the vertical position of the clock
 static void applyView()
 {
@@ -1626,6 +1684,7 @@ static void applyView()
     lv_obj_set_y(lblTimeCap2, diagMode ? 120 : 144);
     lv_obj_set_y(sepA, diagMode ? 62  : ZONE_STATS_Y1);
     lv_obj_set_y(sepB, diagMode ? 140 : SEP_B_Y);
+    maximApply();                                     // a visible maxim keeps the beacon frequency / QTH hidden
     lv_obj_invalidate(lv_scr_act());
 }
 
@@ -1748,6 +1807,10 @@ static void buildUi()
     lblBeacon = inNormal(mkLabel(FONT_VALUE, COL_OK, R - 145, 174, 150, LV_TEXT_ALIGN_RIGHT, "--"));
     lblFreq   = inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, SIDE_MARGIN - 6, 210, 90, LV_TEXT_ALIGN_LEFT, bandFreq[bandIdx]));
     lblQth    = inNormal(mkLabel(FONT_SMALL, COL_VALUE, R - 165, 210, 170, LV_TEXT_ALIGN_RIGHT, ""));
+    lblMaxim  = mkLabel(FONT_MAXIM, COL_MAXIM, 24, MAXIM_Y, 272, LV_TEXT_ALIGN_CENTER, "");   // not in the normal list: shown on demand
+    lv_label_set_long_mode(lblMaxim, LV_LABEL_LONG_WRAP);
+    lv_obj_set_height(lblMaxim, 2 * FONT_MAXIM->line_height);
+    lv_obj_add_flag(lblMaxim, LV_OBJ_FLAG_HIDDEN);
 
     // ---- diagnostic mode (dark orange) ----
     lblGear      = inDiag(mkLabel(FONT_VALUE, COL_ORANGE_CAPTION, SIDE_MARGIN - 8, 10, 40, LV_TEXT_ALIGN_LEFT, LV_SYMBOL_SETTINGS));   // opens the settings menu
@@ -2325,7 +2388,7 @@ static void stormLedUpdate()
 // Afterwards the beacon info is visible again.
 static void stormTextUpdate()
 {
-    static bool shown = false;
+    bool &shown = stormCardVisible;
     static char lastTxt[24] = "";
     uint32_t demoColor = 0;
     const char *demoTxt = demoStormText(&demoColor);                    // the demo mode overrides the real warnings
@@ -2335,6 +2398,7 @@ static void stormTextUpdate()
         if (shown) {
             shown = false;
             setHidden(cardStorm, true);
+            maximApply();                               // a maxim (if on) is visible again
             lv_obj_invalidate(lv_scr_act());            // full repaint: no remnants of the warning
         }
         return;
@@ -2415,8 +2479,9 @@ static void stormTextUpdate()
         strcpy(lastTxt, txt);
         lv_obj_move_foreground(cardStorm);
         setHidden(cardStorm, false);
-        lv_obj_invalidate(lv_scr_act());
         shown = true;
+        maximApply();                                   // the maxim gives way to the warning
+        lv_obj_invalidate(lv_scr_act());
     }
 }
 
@@ -3032,6 +3097,9 @@ static void handleTouch()
         } else if (zone == Z_CLOCK && !diagMode && held >= LONG_PRESS_MS) { // SAN digits <-> normal digits
             longHandled = true;
             useSan = !useSan;
+        } else if ((zone == Z_BAR_LEFT || zone == Z_BAR_RIGHT) && !diagMode && held >= MAXIM_PRESS_MS) {   // maxims <-> beacon info
+            longHandled = true;
+            maximToggle();
         }
     }
 
@@ -3165,6 +3233,7 @@ void loop()
     refreshSolar();
     demoUpdate();
     updateAlert();
+    maximTick();
     updateDiag();
     stormProcessResult();
     scheduler();

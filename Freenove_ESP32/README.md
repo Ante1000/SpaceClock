@@ -30,6 +30,7 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 | Tap on LUF | show the `*LUF` estimate (without foE) for 3 s |
 | Tap on the clock | UTC <-> local time |
 | Long press on the clock (0.6 s) | normal <-> SAN digits |
+| Long press on the bottom bar (1.2 s) | random ham radio maxims (yellow italics, new one every 5 min) instead of the beacon frequency and QTH; long press again to go back |
 | Hold the K / SFI / SN / B / X-ray row (5 s) | demo of all the alerts |
 | Diagnostic mode: tap the gear (top left) | settings menu (see below) |
 
@@ -62,3 +63,8 @@ everything is stored in flash and survives a restart. Leaving the menu repeats t
 | Screen / data ON from, Screen OFF from | local hours (default 07:00 and 01:00): data are downloaded from the ON hour to midnight, the screen is dark from the OFF hour to the ON hour |
 | E sporadic alert | Europe (`EsEU`) or North America |
 | Storm alert | ON / OFF (OFF also stops the Open-Meteo checks) |
+
+## Credits
+
+The italic font `font_italic_12.c` is generated from Montserrat Medium Italic (Copyright 2011 The Montserrat Project Authors,
+SIL Open Font License 1.1, https://openfontlicense.org). The maxims are in `ham_maxims.h`.
