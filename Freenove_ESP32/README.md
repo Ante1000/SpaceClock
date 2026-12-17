@@ -4,7 +4,7 @@ A space-weather and ham-radio clock for the **Freenove ESP32-S3 2.8" display (FN
 One screen, everything inside one big rounded capsule:
 
 * **top row:** LUF (left) and MUF (right) in MHz, with a blinking alert in the middle
-  (`E sporadic !`, `Aurora`, `X-Ray flux !`)
+  (`E sporadic !`, `MID LAT Aurora`, `HI LAT Aurora`, `Flare!`)
 * **second row:** K index, SFI, sunspot number (SSN) and X-ray class (K / SFI coloured by propagation quality)
 * **middle:** big clock (UTC or local time, normal or SAN digits)
 * **bottom bar:** NCDXF beacon band, the beacon that transmits right now, its band frequency and QTH
@@ -24,7 +24,7 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 | Tap on the clock | UTC <-> local time |
 | Long press on the clock (0.6 s) | normal <-> SAN digits |
 | Hold the K / SFI / SSN / X-ray row (5 s) | demo of all the alerts |
-| Diagnostic mode: tap upper / lower half | brightness up / down (saved in flash) |
+| Diagnostic mode: tap the gear (top left) | settings menu (see below) |
 
 ## Build
 
@@ -33,8 +33,25 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 3. TFT_eSPI: in `User_Setup_Select.h` enable only the Freenove setup `FNK0104AB_2.8_240x320_ILI9341.h`.
 4. **lv_conf.h:** overwrite `libraries/lvgl/src/lv_conf.h` with `lvgl_config/lv_conf.h` (Freenove's lvgl zip ships its own
    file there, which overrides everything else). If there is no such file, copy it next to the `lvgl` folder.
-5. Put your WiFi name and password into `WIFI_SSID` / `WIFI_PASSWORD`, check `TZ_LOCAL_STRING`, the NTP servers and the ionosonde stations.
+5. WiFi, QTH, time zone, ionosondes and the other options are set in the on-screen settings menu (below); `WIFI_SSID` / `WIFI_PASSWORD`
+   in the source are only defaults for a fresh board. Check the NTP servers in the source.
 6. Pins: touch SDA 16, SCL 15, RST 18, INT 17; backlight 45; RGB LED 42. If the touch coordinates are wrong in landscape,
    change `TOUCH_SWAP_XY`, `TOUCH_INVERT_X`, `TOUCH_INVERT_Y` (set `TOUCH_DEBUG 1` to print positions).
 
 The beacon QTH names in `ncdxfQth[]` were written from memory - please check them.
+
+## Settings menu
+
+Open it with the gear in the top left corner of the diagnostic mode (long press the top right corner). The list scrolls;
+everything is stored in flash and survives a restart. Leaving the menu repeats the downloads that depend on what you changed.
+
+| Item | Notes |
+|---|---|
+| WiFi SSID, WiFi password | on-screen keyboard |
+| Background brightness | slider, 10-100 %, live preview |
+| QTH latitude, longitude | decimal degrees, 3 decimals (about 110 m) - used for the storm check |
+| Local time zone | list of cities (POSIX rules, with daylight saving) |
+| Ionosonde, backup ionosonde | list of KC2G stations (default Pruhonice PQ052 / Sopron SO148); the backup is used when it is more than 20 min newer or the main one has no fresh data (`*MHz`) |
+| Screen / data ON from, Screen OFF from | local hours (default 07:00 and 01:00): data are downloaded from the ON hour to midnight, the screen is dark from the OFF hour to the ON hour |
+| E sporadic alert | Europe (`EsEU`) or North America |
+| Storm alert | ON / OFF (OFF also stops the Open-Meteo checks) |

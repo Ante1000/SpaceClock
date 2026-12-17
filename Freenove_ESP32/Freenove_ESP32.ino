@@ -3,7 +3,7 @@
  *
  * Landscape 320 x 240, ONE screen: everything sits in a single rounded "capsule" along the screen edges.
  *
- *   top      : LUF  -  MUF  MHz        (an alert blinks above "MHz": E sporadic ! / Aurora / X-Ray flux !)
+ *   top      : LUF  -  MUF  MHz        (an alert blinks above "MHz": E sporadic ! / MID LAT Aurora / HI LAT Aurora / Flare!)
  *   2nd row  : K   SFI   SSN   X-ray
  *   middle   : RTC clock (UTC or local; normal digits or SAN digits)
  *   bottom   : NCDXF band, the beacon transmitting now, its frequency and its QTH
@@ -15,8 +15,14 @@
  *   - long press on the clock (0.6 s)           : normal digits <-> SAN digits
  *   - tap on the left / right half of the bottom bar : NCDXF band down / up (20 -> 17 -> 15 -> 12 -> 10 m)
  *   - long press in the top right corner (1 s)  : diagnostic mode on / off (it also ends after 60 s without a touch);
- *                                                  in the diagnostic mode tap the upper half = brighter, lower half = dimmer
+ *                                                  in the diagnostic mode the gear (top left) opens the settings menu
  *   - hold the K / SFI / SSN / X-ray row for 5 s: demo of the alerts and storm warnings
+ *
+ * Settings menu (green; gear in the top left corner of the diagnostic mode, everything is kept in flash):
+ *   WiFi SSID and password (on-screen keyboard), background brightness (%), QTH latitude / longitude (decimal, 3 decimals,
+ *   used for the storm check), local time zone (city list), ionosonde and backup ionosonde (list), ON hour (data downloads and
+ *   screen switch on) and OFF hour (screen switches off, up to the ON hour), region of the "E sporadic" alert (Europe / North
+ *   America), storm alert ON / OFF. The values in the source are only the defaults for a fresh board.
  *
  * Data (downloaded in a background task, the UI never blocks):
  *   - NTP sync of the RTC (UTC) + drift measurement + temperature/drift RTC correction
@@ -59,15 +65,19 @@
 // ----------------------------------------------------------------------------
 //  User settings
 // ----------------------------------------------------------------------------
+// WiFi: these are only the defaults. Normally you enter the name and the password in the settings menu
+// (gear in the diagnostic mode); they are then kept in flash.
 #define WIFI_SSID        "YOUR_WIFI_SSID"
 #define WIFI_PASSWORD    "YOUR_WIFI_PASSWORD"
 #define WIFI_TIMEOUT_MS  20000UL
 
 // The RTC always runs on UTC and the clock starts in UTC. A tap on the clock switches it to
 // local time (this time zone) and back. Beacons always use UTC.
-// The local time zone is also used for the download window below.
-// set your local time parameters (POSIX TZ string):
-#define TZ_LOCAL_STRING  "CET-1CEST,M3.5.0,M10.5.0/3"
+// The local time zone is also used for the download window and the display-off hours below.
+// set your local time parameters: default = index of a city in the list tzCity[] below
+// (2 = Paris, Berlin, Warsaw: "CET-1CEST,M3.5.0,M10.5.0/3"); it can be changed in the settings menu
+#define TZ_DEFAULT_INDEX 2
+#define TZ_LOCAL_STRING  (tzCity[cfg.tz].posix)
 
 // Time servers (NTP). Keep the pair that is closest to you, comment out the others.
 static const char *NTP_SERVER_1 = "tempus2.gum.gov.pl";      // Poland (GUM)
@@ -84,8 +94,91 @@ static const char *NTP_SERVER_2 = "pl.pool.ntp.org";
 // ...time server if your location is Australia / Oceania:
 //static const char *NTP_SERVER_1 = "au.pool.ntp.org";
 //static const char *NTP_SERVER_2 = "oceania.pool.ntp.org";
-// Display off (backlight 0) from this local hour up to DOWNLOAD_HOUR_FROM (1..8 = 01:00-07:59 local)
-#define DISPLAY_OFF_HOUR_FROM  1
+// ---- Settings kept in flash (settings menu: gear in the diagnostic mode) ----
+// The values written here are only the defaults used until the menu saves something.
+#define QTH_LAT_DEFAULT   50.040f               // your QTH (Krakow), used for the storm check (Open-Meteo)
+#define QTH_LON_DEFAULT   19.950f
+#define ON_HOUR_DEFAULT    7                    // data downloads and the screen are ON from this local hour ...
+#define OFF_HOUR_DEFAULT   1                    // ... the screen is OFF from this local hour up to the ON hour (01:00-06:59)
+
+struct TzCity { const char *name; const char *posix; };
+static const TzCity tzCity[] = {
+    { "London",                      "GMT0BST,M3.5.0/1,M10.5.0" },
+    { "Lisbon",                      "WET0WEST,M3.5.0/1,M10.5.0" },
+    { "Paris, Berlin, Warsaw",       "CET-1CEST,M3.5.0,M10.5.0/3" },
+    { "Athens, Helsinki, Kyiv",      "EET-2EEST,M3.5.0/3,M10.5.0/4" },
+    { "Istanbul",                    "<+03>-3" },
+    { "Moscow",                      "MSK-3" },
+    { "Dubai",                       "<+04>-4" },
+    { "Delhi",                       "IST-5:30" },
+    { "Bangkok",                     "<+07>-7" },
+    { "Beijing, Singapore",          "CST-8" },
+    { "Tokyo, Seoul",                "JST-9" },
+    { "Sydney",                      "AEST-10AEDT,M10.1.0,M4.1.0/3" },
+    { "Auckland",                    "NZST-12NZDT,M9.5.0,M4.1.0/3" },
+    { "Honolulu",                    "HST10" },
+    { "Anchorage",                   "AKST9AKDT,M3.2.0,M11.1.0" },
+    { "Los Angeles",                 "PST8PDT,M3.2.0,M11.1.0" },
+    { "Denver",                      "MST7MDT,M3.2.0,M11.1.0" },
+    { "Chicago",                     "CST6CDT,M3.2.0,M11.1.0" },
+    { "New York",                    "EST5EDT,M3.2.0,M11.1.0" },
+    { "Sao Paulo",                   "<-03>3" },
+    { "UTC",                         "UTC0" }
+};
+#define TZ_COUNT (sizeof(tzCity) / sizeof(tzCity[0]))
+
+// KC2G ionosondes that were reporting in the stations.json snapshot (alphabetical); more codes: https://prop.kc2g.com
+struct IonoStation { const char *code; const char *name; };
+static const IonoStation ionoStation[] = {
+    { "AT138", "Athens, Greece" },
+    { "BBJ3R", "Bahia Blanca, Argentina" },
+    { "BVJ03", "Boa Vista, Brazil" },
+    { "CGK21", "Campo Grande, Brazil" },
+    { "CB53N", "Canberra, Australia" },
+    { "DW41K", "Darwin, Australia" },
+    { "DB049", "Dourbes, Belgium" },
+    { "FF051", "Fairford, England" },
+    { "GA762", "Gakona, AK, USA" },
+    { "GM037", "Gibilmanna, Italy" },
+    { "GR13L", "Grahamstown, South Africa" },
+    { "GU513", "Guam, USA" },
+    { "HE13N", "Hermanus, South Africa" },
+    { "HO54K", "Hobart, Australia" },
+    { "IF843", "Idaho Natl Lab, ID, USA" },
+    { "JR055", "Juliusruh, Germany" },
+    { "MHJ45", "Millstone Hill, MA, USA" },
+    { "NI135", "Nicosia, Cyprus" },
+    { "ND61R", "Niue Island" },
+    { "PF765", "Poker Flat, AK, USA" },
+    { "PQ052", "Pruhonice, Czech Republic" },
+    { "RM041", "Rome, Italy" },
+    { "RO041", "Rome, Italy" },
+    { "EB040", "Roquetes, Spain" },
+    { "SAA0K", "Sao Luis, Brazil" },
+    { "SO148", "Sopron, Hungary" },
+    { "TV51R", "Townsville, Australia" },
+    { "TR169", "Tromso, Norway" },
+    { "TUJ2O", "Tucuman, Argentina" },
+    { "MZ152", "Warsaw, Poland" }
+};
+#define IONO_COUNT (sizeof(ionoStation) / sizeof(ionoStation[0]))
+
+struct Settings {
+    char     ssid[33];
+    char     pass[65];
+    float    lat, lon;            // QTH [deg], decimal, 3 decimals are enough (~110 m)
+    uint8_t  tz;                  // index in tzCity[]
+    char     stPrimary[8];        // ionosonde codes (KC2G)
+    char     stBackup[8];
+    uint8_t  onHour, offHour;     // local hours: see ON_HOUR_DEFAULT / OFF_HOUR_DEFAULT
+    uint8_t  esNA;                // E sporadic alert: 0 = Europe, 1 = North America
+    uint8_t  stormOn;             // storm alert: 1 = ON
+};
+static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAULT, TZ_DEFAULT_INDEX,
+                        "PQ052", "SO148", ON_HOUR_DEFAULT, OFF_HOUR_DEFAULT, 0, 1 };
+
+// Display off (backlight 0) from this local hour up to DOWNLOAD_HOUR_FROM
+#define DISPLAY_OFF_HOUR_FROM  (cfg.offHour)
 
 // Light sleep between the loop passes (saves power): ONLY while the display is switched off (night hours,
 // backlight 0), so the backlight PWM is not a problem. Never while WiFi is on / a network session runs
@@ -96,9 +189,9 @@ static const char *NTP_SERVER_2 = "pl.pool.ntp.org";
 #define NTP_DAILY_HOUR_UTC  8        // daily NTP sync + drift measurement at HH:15 UTC
 
 // Data downloads (storm check, ionosonde, K/SFI) happen only in this window of the day, in LOCAL time
-// (TZ_LOCAL_STRING). TO is exclusive: 8..24 = 08:00-23:59 local.
+// (TZ_LOCAL_STRING). FROM is the ON hour of the settings menu; TO is exclusive: 24 = up to 23:59 local.
 // Outside the window nothing is downloaded (except the first session after power-up and the daily NTP sync).
-#define DOWNLOAD_HOUR_FROM  8
+#define DOWNLOAD_HOUR_FROM  (cfg.onHour)
 #define DOWNLOAD_HOUR_TO    24
 
 // ---- Storm detection ----
@@ -110,8 +203,8 @@ static const char *NTP_SERVER_2 = "pl.pool.ntp.org";
 // Storm mode (any level > 0): check every STORM_POLL_ACTIVE_MIN minutes, ionosonde and K/SFI downloads are
 // suspended, the RGB LED blinks blue and the warning text flashes on the screen. The mode ends after
 // STORM_CLEAR_POLLS consecutive all-zero answers (2 x 4 min = 8 min) or when the download window ends.
-static const float qthLat  = 50.04f;            // your QTH (Krakow)
-static const float qthLong = 19.95f;
+#define qthLat   (cfg.lat)                      // your QTH: set in the settings menu (default QTH_LAT_DEFAULT)
+#define qthLong  (cfg.lon)
 #define STORM_POLL_NORMAL_MIN  18
 #define STORM_POLL_ACTIVE_MIN  4
 #define STORM_CLEAR_POLLS      2
@@ -130,9 +223,11 @@ static const float qthLong = 19.95f;
 
 // ---- Propagation alerts blinking above "MHz" ----
 // From hamqsl.com (the same file as K and SFI):
-//   "E sporadic !"  sporadic E in Europe: <phenomenon name="E-Skip" ...> whose value contains "EsEU"
-//   "Aurora"        mid-latitude aurora:  <phenomenon name="vhf-aurora" ...> whose value contains "MID LAT AUR" (replaces "E sporadic !")
-//   "X-Ray flux !"  strong solar flare:   <xray> class M.. or X..
+//   "E sporadic !"    sporadic E: <phenomenon name="E-Skip" ...> - Europe: the value contains "EsEU";
+//                     North America (settings menu): the "north_america" value is anything but "Band Closed"
+//   "MID LAT Aurora"  <phenomenon name="vhf-aurora" ...> whose value contains "MID LAT AUR" (replaces "E sporadic !")
+//   "HI LAT Aurora"   the same phenomenon, value "HIGH LAT AUR" (only when there is no mid-latitude aurora)
+//   "Flare!"          strong solar flare: <xray> class M.. or X..
 // One alert blinks ALERT_BLINK_MS on / ALERT_BLINK_MS off; with several alerts they take turns.
 // Demo mode: hold the K / SFI / SSN / X-ray row for DEMO_PRESS_MS - see demoStart().
 // A status older than ALERT_STALE_MS is ignored (these phenomena are short-lived).
@@ -140,17 +235,19 @@ static const float qthLong = 19.95f;
 #define ALERT_BLINK_MS    2000
 #define ALERT_STALE_MS    (3UL * 3600UL * 1000UL)
 #define ALERT_TEXT_ES     "E sporadic !"
-#define ALERT_TEXT_AU     "Aurora"
-#define ALERT_TEXT_XR     "X-Ray flux !"
-#define ALERT_ES  1
-#define ALERT_AU  2
-#define ALERT_XR  4
+#define ALERT_TEXT_AU     "MID LAT Aurora"
+#define ALERT_TEXT_AUH    "HI LAT Aurora"
+#define ALERT_TEXT_XR     "Flare!"
+#define ALERT_ES   1
+#define ALERT_AU   2
+#define ALERT_XR   4
+#define ALERT_AUH  8
 
 // KC2G ionosonde stations: the primary one and a fallback (taken from the original program)
-// define your nearest ionosonde stations (primary and backup); station codes are listed at https://prop.kc2g.com
+// define your nearest iono testing stations (primary and backup): choose them in the settings menu (list ionoStation[] above)
 static const char *IONO_URL         = "https://prop.kc2g.com/api/stations.json";
-static const char *STATION_PRIMARY  = "PQ052";   // Pruhonice, Czechia
-static const char *STATION_FALLBACK = "SO148";   // Sopron, Hungary
+#define STATION_PRIMARY   (cfg.stPrimary)         // default Pruhonice (PQ052); chosen in the settings menu
+#define STATION_FALLBACK  (cfg.stBackup)          // default Sopron (SO148)
 #define FALLBACK_NEWER_SEC  (20L * 60L)   // the backup station is preferred only if its data is more than 20 min newer
 #define FOE_BORROW_MAX_SEC  (60L * 60L)   // backup station without foE: use the primary station's foE if not older than 60 min
 static const char *INDICES_URL      = "https://www.hamqsl.com/solarxml.php";
@@ -192,7 +289,6 @@ static const lv_coord_t UI_H = 240;
 #define TOUCH_DEBUG    0                        // 1 = print the touch position on Serial
 
 #define BACKLIGHT_LEVEL 255                     // 0..255 (start value)
-#define BACKLIGHT_STEP   32                     // diagnostic mode: step of the brightness change
 #define BACKLIGHT_MIN    16                     // never fully dark
 #define BACKLIGHT_PWM_HZ 5000
 
@@ -205,6 +301,8 @@ static const lv_coord_t UI_H = 240;
 #define ZONE_BAR_Y      166                     // bottom bar (NCDXF): from here down
 #define ZONE_CORNER_X   220                     // top right corner (diagnostic mode): x >= 220, y < ZONE_TOP_H
 #define ZONE_LUF_X      130                     // LUF (tap): x < 130, y < ZONE_TOP_H
+#define ZONE_GEAR_X      70                     // gear (diagnostic mode, settings menu): x < 70, y < ZONE_TOP_H
+#define SEP_B_Y         168                     // separator above the bottom bar
 
 // ----------------------------------------------------------------------------
 //  Look
@@ -316,7 +414,7 @@ static bool    useLocal = false;                // false = clock shows UTC, true
 
 // Touch zones. NOTE: must stay above the first function - the Arduino IDE inserts
 // auto-generated function prototypes there and they need this type.
-enum Zone { Z_NONE, Z_LUF, Z_CORNER, Z_STATS, Z_CLOCK, Z_BAR_LEFT, Z_BAR_RIGHT };
+enum Zone { Z_NONE, Z_LUF, Z_CORNER, Z_STATS, Z_CLOCK, Z_BAR_LEFT, Z_BAR_RIGHT, Z_GEAR };
 
 // ----------------------------------------------------------------------------
 TFT_eSPI tft = TFT_eSPI();
@@ -327,11 +425,11 @@ static lv_color_t        *frame_buf = nullptr;
 
 static lv_obj_t *capsule, *sepA, *sepB;
 static lv_obj_t *lblLufCap, *lblLuf, *lblMufCap, *lblMuf, *lblUnit, *lblAlert;
-static lv_obj_t *lblKCap, *lblK, *lblSfiCap, *lblSfi, *lblSsnCap, *lblSsn, *lblXrCap, *lblXr;
+static lv_obj_t *statsRow, *lblKCap, *lblK, *lblSfiCap, *lblSfi, *lblSsnCap, *lblSsn, *lblXrCap, *lblXr;
 static lv_obj_t *timeRow, *lblHH, *lblC1, *lblMM, *lblC2, *lblSS;   // clock with wider spaces around the colons
 static lv_obj_t *lblTime, *sanBox, *lblTimeCap, *lblTimeCap2;
 static lv_obj_t *lblBand, *lblBand2, *lblBeacon, *lblFreq, *lblQth;
-static lv_obj_t *lblDiagTag, *lblStormInfo, *lblTemp, *lblDriftCap, *lblDrift, *lblAdjCap, *lblAdj, *lblHint, *lblBright;
+static lv_obj_t *lblGear, *lblDiagTag, *lblStormInfo, *lblTemp, *lblDriftCap, *lblDrift, *lblAdjCap, *lblAdj, *lblHint, *lblBright;
 static lv_obj_t *cardStorm, *lblStorm;          // storm warning over the middle of the capsule
 static lv_obj_t *normalObjs[24];                // visible in the normal view only
 static int       nNormal = 0;
@@ -339,6 +437,13 @@ static lv_obj_t *diagObjs[12];                  // visible in the diagnostic mod
 static int       nDiag = 0;
 static bool      diagMode  = false;
 static bool      touchHeld = false;             // a finger is on the glass
+static bool      g_tdown = false;               // last touch sample (shared with the LVGL input device)
+static int       g_tx = 0, g_ty = 0;
+static bool      settingsOpen = false;          // the settings menu (or one of its editors) is on the screen
+static bool      touchIgnore  = false;          // after closing the settings: ignore the touch until the finger is lifted
+static lv_indev_drv_t indev_drv;
+static lv_indev_t    *touchIndev = nullptr;
+static void settingsForceClose();               // defined below
 static int       backlightApplied = -1;         // last value written to the backlight (-1: unknown)
 static int       backlightLevel = BACKLIGHT_LEVEL;   // changed in the diagnostic mode
 static int       lastAdjMs = 0;                 // last correction passed to adjtime() [ms per 10 min]
@@ -755,9 +860,11 @@ static String xmlTag(const String &xml, const char *tag)
     return v;
 }
 
-// Alerts from the hamqsl.com file: ALERT_ES when an E-Skip phenomenon reads "EsEU", ALERT_AU when the
-// vhf-aurora phenomenon reads "MID LAT AUR" (both inside <calculatedvhfconditions>), ALERT_XR when the
-// X-ray class (<xray>) is M or X. Case does not matter.
+// Alerts from the hamqsl.com file (see the comment at ALERT_COLOR for the exact words). Case does not matter.
+//   ALERT_ES : an E-Skip phenomenon reads "EsEU" (Europe) - or, with the North America setting, the
+//              "north_america" E-Skip phenomenon reads anything but "Band Closed"
+//   ALERT_AU : vhf-aurora reads "MID LAT AUR"; ALERT_AUH: it reads "HIGH LAT AUR" (and there is no mid-latitude aurora)
+//   ALERT_XR : the X-ray class (<xray>) is M or X
 static uint8_t parseAlerts(const String &xml)
 {
     uint8_t flags = 0;
@@ -777,8 +884,17 @@ static uint8_t parseAlerts(const String &xml)
             String v = xml.substring(tagEnd + 1, close);
             v.trim();
             v.toLowerCase();
-            if (head.indexOf("E-Skip") >= 0 && v.indexOf("eseu") >= 0)             flags |= ALERT_ES;
-            if (head.indexOf("vhf-aurora") >= 0 && v.indexOf("mid lat aur") >= 0)  flags |= ALERT_AU;
+            if (head.indexOf("E-Skip") >= 0) {
+                if (!cfg.esNA) {
+                    if (v.indexOf("eseu") >= 0) flags |= ALERT_ES;
+                } else if (head.indexOf("north_america") >= 0 && v.length() > 0 && v.indexOf("closed") < 0) {
+                    flags |= ALERT_ES;
+                }
+            }
+            if (head.indexOf("vhf-aurora") >= 0) {
+                if (v.indexOf("mid lat aur") >= 0)                                  flags |= ALERT_AU;
+                else if (v.indexOf("high lat aur") >= 0 || v.indexOf("hi lat aur") >= 0) flags |= ALERT_AUH;
+            }
             p = close + 13;
         }
     }
@@ -1016,7 +1132,8 @@ static bool readIndices()
     String sXr  = xmlTag(xml, "xray");
     const int ssn = (sSsn.length() > 0) ? sSsn.toInt() : -1;
     Serial.printf("[IDX] SSN %d X-ray %s\n", ssn, sXr.c_str());
-    Serial.printf("[IDX] alerts: Es %d Au %d X-r %d\n", (alerts & ALERT_ES) != 0, (alerts & ALERT_AU) != 0, (alerts & ALERT_XR) != 0);
+    Serial.printf("[IDX] alerts: Es %d Au-mid %d Au-hi %d Flare %d\n", (alerts & ALERT_ES) != 0, (alerts & ALERT_AU) != 0,
+                  (alerts & ALERT_AUH) != 0, (alerts & ALERT_XR) != 0);
 
     portENTER_CRITICAL(&g_mux);
     g_data.alerts = alerts;
@@ -1147,7 +1264,7 @@ static void requestNet(uint32_t req)
 static bool connectToWiFi()
 {
     WiFi.mode(WIFI_STA);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    WiFi.begin(cfg.ssid, cfg.pass);
     Serial.print("[WIFI] connecting");
     uint32_t t0 = millis();
     while (WiFi.status() != WL_CONNECTED && (uint32_t)(millis() - t0) < WIFI_TIMEOUT_MS) {
@@ -1178,7 +1295,7 @@ static void runNetSession(uint32_t req)
             syncTime((req & REQ_DAILY) != 0);
             Serial.println("[NTP] sync done");
         }
-        if (req & REQ_STORM) {
+        if ((req & REQ_STORM) && cfg.stormOn) {
             bool ok = false;
             for (int i = 0; i < 2 && !ok; i++) {
                 ok = readStorm();
@@ -1237,6 +1354,14 @@ static void my_disp_flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t 
     lv_disp_flush_ready(drv);
 }
 
+// The LVGL input device reads the sample taken by handleTouch()
+static void touchReadCb(lv_indev_drv_t *, lv_indev_data_t *data)
+{
+    data->state   = g_tdown ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    data->point.x = g_tx;
+    data->point.y = g_ty;
+}
+
 static void lvgl_port_init()
 {
     lv_init();
@@ -1254,6 +1379,14 @@ static void lvgl_port_init()
     disp_drv.flush_cb = my_disp_flush;
     disp_drv.draw_buf = &draw_buf;
     lv_disp_drv_register(&disp_drv);
+
+    // Touch as an LVGL pointer device - used only by the settings menu (the other screens use handleTouch());
+    // it is disabled until the menu is opened
+    lv_indev_drv_init(&indev_drv);
+    indev_drv.type    = LV_INDEV_TYPE_POINTER;
+    indev_drv.read_cb = touchReadCb;
+    touchIndev = lv_indev_drv_register(&indev_drv);
+    lv_indev_enable(touchIndev, false);
 }
 
 // Backlight: PWM on TFT_BL_PIN (works with ESP32 core 2.x and 3.x)
@@ -1361,6 +1494,26 @@ static void setHidden(lv_obj_t *o, bool hidden)
 static lv_obj_t *inNormal(lv_obj_t *o) { if (nNormal < 24) normalObjs[nNormal++] = o; return o; }
 static lv_obj_t *inDiag(lv_obj_t *o)   { if (nDiag < 12)   diagObjs[nDiag++]     = o; return o; }
 
+// One item of the K / SFI / SSN / X-ray row: a blue caption and its value side by side
+static void mkStat(lv_obj_t *row, const char *caption, lv_obj_t **capOut, lv_obj_t **valOut)
+{
+    lv_obj_t *g = lv_obj_create(row);
+    lv_obj_remove_style_all(g);
+    lv_obj_set_size(g, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_clear_flag(g, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(g, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(g, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(g, 5, 0);
+    *capOut = lv_label_create(g);
+    lv_obj_set_style_text_font(*capOut, FONT_STAT, 0);
+    lv_obj_set_style_text_color(*capOut, lv_color_hex(COL_BLUE_CAPTION), 0);
+    lv_label_set_text(*capOut, caption);
+    *valOut = lv_label_create(g);
+    lv_obj_set_style_text_font(*valOut, FONT_STAT, 0);
+    lv_obj_set_style_text_color(*valOut, lv_color_hex(COL_VALUE), 0);
+    lv_label_set_text(*valOut, "--");
+}
+
 static lv_obj_t *mkSep()
 {
     lv_obj_t *s = lv_obj_create(lv_scr_act());
@@ -1438,14 +1591,14 @@ static void applyView()
     lv_obj_set_style_text_color(lblTimeCap,  lv_color_hex(cap), 0);
     lv_obj_set_style_text_color(lblTimeCap2, lv_color_hex(cap), 0);
 
-    const lv_coord_t rowY = diagMode ? 64 : 94;      // the clock: lower in the normal view, higher in the diagnostic mode
+    const lv_coord_t rowY = diagMode ? 64 : 97;      // the clock: lower in the normal view, higher in the diagnostic mode
     lv_obj_set_y(timeRow, rowY);
     lv_obj_set_y(lblTime, rowY);
     lv_obj_set_y(sanBox,  rowY + 8);
-    lv_obj_set_y(lblTimeCap,  diagMode ? 120 : 148);
-    lv_obj_set_y(lblTimeCap2, diagMode ? 120 : 148);
+    lv_obj_set_y(lblTimeCap,  diagMode ? 120 : 150);
+    lv_obj_set_y(lblTimeCap2, diagMode ? 120 : 150);
     lv_obj_set_y(sepA, diagMode ? 62  : ZONE_STATS_Y1);
-    lv_obj_set_y(sepB, diagMode ? 140 : ZONE_BAR_Y);
+    lv_obj_set_y(sepB, diagMode ? 140 : SEP_B_Y);
     lv_obj_invalidate(lv_scr_act());
 }
 
@@ -1493,16 +1646,19 @@ static void buildUi()
     lblAlert  = mkLabel(FONT_UNIT, ALERT_COLOR, UI_W / 2 - 62, 13, 124, LV_TEXT_ALIGN_CENTER, "");
     lv_obj_add_flag(lblAlert, LV_OBJ_FLAG_HIDDEN);
 
-    // ---- second row: K  SFI  SSN  X-ray ----
-    const lv_coord_t colX[4] = { SIDE_MARGIN, 104, 170, 232 };
-    lblKCap   = inNormal(mkLabel(FONT_CAPTION, COL_BLUE_CAPTION, colX[0], 58, 60, LV_TEXT_ALIGN_LEFT, "K"));
-    lblK      = inNormal(mkLabel(FONT_STAT,    COL_VALUE,        colX[0], 68, 60, LV_TEXT_ALIGN_LEFT, "--"));
-    lblSfiCap = inNormal(mkLabel(FONT_CAPTION, COL_BLUE_CAPTION, colX[1], 58, 60, LV_TEXT_ALIGN_LEFT, "SFI"));
-    lblSfi    = inNormal(mkLabel(FONT_STAT,    COL_VALUE,        colX[1], 68, 60, LV_TEXT_ALIGN_LEFT, "--"));
-    lblSsnCap = inNormal(mkLabel(FONT_CAPTION, COL_BLUE_CAPTION, colX[2], 58, 60, LV_TEXT_ALIGN_LEFT, "SSN"));
-    lblSsn    = inNormal(mkLabel(FONT_STAT,    COL_VALUE,        colX[2], 68, 60, LV_TEXT_ALIGN_LEFT, "--"));
-    lblXrCap  = inNormal(mkLabel(FONT_CAPTION, COL_BLUE_CAPTION, colX[3], 58, 60, LV_TEXT_ALIGN_LEFT, "X-ray"));
-    lblXr     = inNormal(mkLabel(FONT_STAT,    COL_VALUE,        colX[3], 68, 60, LV_TEXT_ALIGN_LEFT, "--"));
+    // ---- second row: K  SFI  SSN  X-ray (caption and value on one line, same font as the band below) ----
+    statsRow = inNormal(lv_obj_create(lv_scr_act()));
+    lv_obj_remove_style_all(statsRow);
+    lv_obj_set_size(statsRow, UI_W - 2 * SIDE_MARGIN, 24);
+    lv_obj_set_pos(statsRow, SIDE_MARGIN, 62);
+    lv_obj_clear_flag(statsRow, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(statsRow, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(statsRow, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(statsRow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    mkStat(statsRow, "K",   &lblKCap,   &lblK);
+    mkStat(statsRow, "SFI", &lblSfiCap, &lblSfi);
+    mkStat(statsRow, "SSN", &lblSsnCap, &lblSsn);
+    mkStat(statsRow, "X",   &lblXrCap,  &lblXr);
 
     // ---- clock ----
     lblTime = mkLabel(FONT_CLOCK, COL_VALUE, 10, 94, 300, LV_TEXT_ALIGN_CENTER, "--:--:--");   // shown until the RTC is set
@@ -1555,22 +1711,23 @@ static void buildUi()
     lblTimeCap = mkBold(FONT_SMALL, COL_CLOCK_CAPTION, UI_W / 2 - 80, 148, 160, LV_TEXT_ALIGN_CENTER, "RTC UTC", &lblTimeCap2);
 
     // ---- bottom bar: NCDXF band + beacon transmitting now ----
-    lblBand   = inNormal(mkBold(FONT_VALUE, COL_VALUE, SIDE_MARGIN - 6, 172, 110, LV_TEXT_ALIGN_LEFT, bandName[bandIdx], &lblBand2));
+    lblBand   = inNormal(mkBold(FONT_STAT, COL_VALUE, SIDE_MARGIN - 6, 180, 110, LV_TEXT_ALIGN_LEFT, bandName[bandIdx], &lblBand2));
     inNormal(lblBand2);
     lblBeacon = inNormal(mkLabel(FONT_VALUE, COL_OK, R - 150, 174, 150, LV_TEXT_ALIGN_RIGHT, "--"));
     lblFreq   = inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, SIDE_MARGIN - 6, 210, 90, LV_TEXT_ALIGN_LEFT, bandFreq[bandIdx]));
     lblQth    = inNormal(mkLabel(FONT_SMALL, COL_VALUE, R - 170, 210, 170, LV_TEXT_ALIGN_RIGHT, ""));
 
     // ---- diagnostic mode (dark orange) ----
-    lblDiagTag   = inDiag(mkLabel(FONT_UNIT,  COL_ORANGE_CAPTION, SIDE_MARGIN - 8, 14, 60, LV_TEXT_ALIGN_LEFT, "DIAG"));
+    lblGear      = inDiag(mkLabel(FONT_VALUE, COL_ORANGE_CAPTION, SIDE_MARGIN - 8, 10, 40, LV_TEXT_ALIGN_LEFT, LV_SYMBOL_SETTINGS));   // opens the settings menu
+    lblDiagTag   = inDiag(mkLabel(FONT_UNIT,  COL_ORANGE_CAPTION, SIDE_MARGIN + 34, 18, 60, LV_TEXT_ALIGN_LEFT, "DIAG"));
     lblStormInfo = inDiag(mkLabel(FONT_UNIT,  COL_VALUE, R - 190, 14, 190, LV_TEXT_ALIGN_RIGHT, "C=--J LI=--"));   // CAPE / LI of the centre cell
     lblTemp      = inDiag(mkLabel(FONT_STAT,  COL_VALUE, R - 190, 34, 190, LV_TEXT_ALIGN_RIGHT, "TEMP=--.-C"));    // chip temperature
     lblDriftCap  = inDiag(mkLabel(FONT_CAPTION, COL_ORANGE_CAPTION, SIDE_MARGIN - 6, 148, 130, LV_TEXT_ALIGN_LEFT, "DRIFT ms/day"));
     lblDrift     = inDiag(mkLabel(FONT_VALUE, COL_VALUE, SIDE_MARGIN - 6, 160, 130, LV_TEXT_ALIGN_LEFT, "--"));
     lblAdjCap    = inDiag(mkLabel(FONT_CAPTION, COL_ORANGE_CAPTION, 176, 148, 100, LV_TEXT_ALIGN_LEFT, "ADJ ms/10m"));
     lblAdj       = inDiag(mkLabel(FONT_VALUE, COL_VALUE, 176, 160, 100, LV_TEXT_ALIGN_LEFT, "--"));
-    lblHint      = inDiag(mkLabel(FONT_CAPTION, COL_ORANGE_CAPTION, SIDE_MARGIN - 6, 206, 150, LV_TEXT_ALIGN_LEFT, "top: brighter / bottom: dimmer"));
-    lblBright    = inDiag(mkLabel(FONT_SMALL, COL_ORANGE_CAPTION, R - 100, 202, 100, LV_TEXT_ALIGN_RIGHT, "Brightness 255"));
+    lblHint      = inDiag(mkLabel(FONT_CAPTION, COL_ORANGE_CAPTION, SIDE_MARGIN - 6, 206, 150, LV_TEXT_ALIGN_LEFT, "gear (top left): settings menu"));
+    lblBright    = inDiag(mkLabel(FONT_SMALL, COL_ORANGE_CAPTION, R - 100, 202, 100, LV_TEXT_ALIGN_RIGHT, "Brightness 100%"));
     for (int i = 0; i < nDiag; i++) lv_obj_add_flag(diagObjs[i], LV_OBJ_FLAG_HIDDEN);
 
     // ---- storm warning (over the middle of the capsule, hidden most of the time) ----
@@ -1673,14 +1830,15 @@ static uint32_t sfiColor(int sfi, int month)
 }
 
 // Text of the alert to show now (nullptr: none, or the "off" half of the blink). Several alerts take turns,
-// one blink period (on + off) each; "Aurora" replaces "E sporadic !".
+// one blink period (on + off) each; an aurora replaces "E sporadic !".
 static const char *alertTextNow(uint8_t flags, uint32_t ms)
 {
     const char *list[2];
     int n = 0;
     if (flags & ALERT_XR) list[n++] = ALERT_TEXT_XR;
-    if (flags & ALERT_AU)      list[n++] = ALERT_TEXT_AU;
-    else if (flags & ALERT_ES) list[n++] = ALERT_TEXT_ES;
+    if (flags & ALERT_AU)       list[n++] = ALERT_TEXT_AU;
+    else if (flags & ALERT_AUH) list[n++] = ALERT_TEXT_AUH;
+    else if (flags & ALERT_ES)  list[n++] = ALERT_TEXT_ES;
     if (n == 0) return nullptr;
     const char *t = list[(ms / (2UL * ALERT_BLINK_MS)) % n];
     return ((ms / ALERT_BLINK_MS) % 2 == 0) ? t : nullptr;
@@ -1688,13 +1846,13 @@ static const char *alertTextNow(uint8_t flags, uint32_t ms)
 
 // ---- Demo mode ---------------------------------------------------------------------------------
 // Hold the K / SFI / SSN / X-ray row for DEMO_PRESS_MS to start a demonstration of all the warnings:
-//   1. the three alerts blink twice each (6 blinks of 2 s on / 2 s off)
+//   1. the four alerts blink twice each (8 blinks of 2 s on / 2 s off)
 //   2. the RGB LED blinks blue and the storm texts appear: "APR. STORM N!" (white), then "STORM !" (red)
 //   3. the diagnostic mode for DEMO_DIAG_MS
 //   4. the normal view; the demo ends.
 // Nothing is downloaded or changed by the demo; it only drives the display and the LED.
 #define DEMO_PRESS_MS   5000
-#define DEMO_ALERT_MS   (6UL * 2UL * ALERT_BLINK_MS)   // 6 blinks
+#define DEMO_ALERT_MS   (8UL * 2UL * ALERT_BLINK_MS)   // 8 blinks (4 alerts, twice each)
 #define DEMO_STORM_MS   10000UL
 #define DEMO_DIAG_MS    5000UL
 static bool     demoActive  = false;
@@ -1714,9 +1872,9 @@ static int demoPhaseOf(uint32_t t)
 
 static const char *demoAlertText(uint32_t t)
 {
-    static const char *const list[3] = { ALERT_TEXT_ES, ALERT_TEXT_AU, ALERT_TEXT_XR };
+    static const char *const list[4] = { ALERT_TEXT_ES, ALERT_TEXT_AU, ALERT_TEXT_AUH, ALERT_TEXT_XR };
     if (demoPhaseOf(t) != 0) return nullptr;
-    return ((t / ALERT_BLINK_MS) % 2 == 0) ? list[(t / (2UL * ALERT_BLINK_MS)) % 3] : nullptr;
+    return ((t / ALERT_BLINK_MS) % 2 == 0) ? list[(t / (2UL * ALERT_BLINK_MS)) % 4] : nullptr;
 }
 
 static bool demoStormPhase() { return demoActive && demoPhaseOf(demoTime()) == 1; }
@@ -1868,7 +2026,7 @@ static void updateDiag()
     if (lastBright != backlightLevel) {
         lastBright = backlightLevel;
         char br[20];
-        snprintf(br, sizeof(br), "Brightness %d", backlightLevel);
+        snprintf(br, sizeof(br), "Brightness %d%%", (backlightLevel * 100 + 127) / 255);
         lv_label_set_text(lblBright, br);
     }
     if (tempTxt[0] == '\0' || (nowMs - lastTempMs) >= 1000) {
@@ -2028,7 +2186,8 @@ static void stormProcessResult()
             stormMode = true;
             stormNextPollMs = millis() + STORM_POLL_ACTIVE_MIN * 60000UL;
             Serial.println("[STORM] storm mode on");
-            if (diagMode) setDiag(false);       // the diagnostic mode is left when a storm starts
+            if (settingsOpen) settingsForceClose();   // the settings and the diagnostic mode are left when a storm starts
+            if (diagMode) setDiag(false);
         }
     } else if (stormMode) {
         if (++stormZeroPolls >= STORM_CLEAR_POLLS) stormEnd(inDownloadWindow(time(nullptr)));
@@ -2060,6 +2219,7 @@ static void scheduler()
     const bool inWindow = (lt.tm_hour >= DOWNLOAD_HOUR_FROM && lt.tm_hour < DOWNLOAD_HOUR_TO);
 
     if (stormMode && !inWindow) stormEnd(false);          // nothing is downloaded outside the window
+    if (stormMode && !cfg.stormOn) stormEnd(true);        // storm alert switched off in the settings
 
     if (stormMode) {
         // storm mode: fast storm checks only (no ionosonde / K/SFI)
@@ -2077,7 +2237,7 @@ static void scheduler()
             const int minutes = (lt.tm_hour - DOWNLOAD_HOUR_FROM) * 60 + lt.tm_min;
             if (minutes % STORM_POLL_NORMAL_MIN == 0) {
                 const int n = minutes / STORM_POLL_NORMAL_MIN;
-                req |= REQ_STORM;
+                if (cfg.stormOn) req |= REQ_STORM;
                 if (n % STORM_IONO_EVERY == 0)    req |= REQ_IONO;
                 if (n % STORM_INDICES_EVERY == 0) req |= REQ_INDICES;
             }
@@ -2211,11 +2371,528 @@ static void stormTextUpdate()
 }
 
 // ----------------------------------------------------------------------------
+//  Settings (kept in flash) and the settings menu
+// ----------------------------------------------------------------------------
+// Loads the settings from flash (the defaults of cfg stay for everything that was never saved)
+static void settingsLoad()
+{
+    prefs.begin("spaceclock", true);
+    String t = prefs.getString("ssid", cfg.ssid);
+    snprintf(cfg.ssid, sizeof(cfg.ssid), "%s", t.c_str());
+    t = prefs.getString("pass", cfg.pass);
+    snprintf(cfg.pass, sizeof(cfg.pass), "%s", t.c_str());
+    cfg.lat = prefs.getFloat("qthLat", cfg.lat);
+    cfg.lon = prefs.getFloat("qthLon", cfg.lon);
+    cfg.tz  = prefs.getUChar("tz", cfg.tz);
+    t = prefs.getString("st1", cfg.stPrimary);
+    snprintf(cfg.stPrimary, sizeof(cfg.stPrimary), "%s", t.c_str());
+    t = prefs.getString("st2", cfg.stBackup);
+    snprintf(cfg.stBackup, sizeof(cfg.stBackup), "%s", t.c_str());
+    cfg.onHour  = prefs.getUChar("onH", cfg.onHour);
+    cfg.offHour = prefs.getUChar("offH", cfg.offHour);
+    cfg.esNA    = prefs.getUChar("esNA", cfg.esNA);
+    cfg.stormOn = prefs.getUChar("stormOn", cfg.stormOn);
+    prefs.end();
+    // sanity of the stored values
+    if (cfg.tz >= TZ_COUNT) cfg.tz = TZ_DEFAULT_INDEX;
+    if (cfg.onHour > 23)    cfg.onHour  = ON_HOUR_DEFAULT;
+    if (cfg.offHour > 23)   cfg.offHour = OFF_HOUR_DEFAULT;
+    if (!(cfg.lat >= -90.0f && cfg.lat <= 90.0f))    cfg.lat = QTH_LAT_DEFAULT;
+    if (!(cfg.lon >= -180.0f && cfg.lon <= 180.0f))  cfg.lon = QTH_LON_DEFAULT;
+    cfg.esNA    = cfg.esNA ? 1 : 0;
+    cfg.stormOn = cfg.stormOn ? 1 : 0;
+}
+
+static void settingsSave()
+{
+    prefs.begin("spaceclock", false);
+    prefs.putString("ssid", cfg.ssid);
+    prefs.putString("pass", cfg.pass);
+    prefs.putFloat("qthLat", cfg.lat);
+    prefs.putFloat("qthLon", cfg.lon);
+    prefs.putUChar("tz", cfg.tz);
+    prefs.putString("st1", cfg.stPrimary);
+    prefs.putString("st2", cfg.stBackup);
+    prefs.putUChar("onH", cfg.onHour);
+    prefs.putUChar("offH", cfg.offHour);
+    prefs.putUChar("esNA", cfg.esNA);
+    prefs.putUChar("stormOn", cfg.stormOn);
+    prefs.putUChar("backlight", (uint8_t)backlightLevel);
+    prefs.end();
+}
+
+// ---- the settings menu (green) ----
+#define COL_SET_SCREEN  0x001A0A
+#define COL_SET_BG      0x03280F
+#define COL_SET_BORDER  0x3CC864
+#define COL_SET_TEXT    0x96FFAA
+#define COL_SET_ROW     0x0C5A28
+#define SET_LIST_Y      34
+#define SET_LIST_H      150
+
+enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_ST2, SI_ON, SI_OFF, SI_ES, SI_STORM, SI_COUNT };
+static const char *const settingName[SI_COUNT] = {
+    "WiFi SSID", "WiFi password", "Background brightness", "QTH latitude", "QTH longitude", "Local time zone",
+    "Ionosonde", "Backup ionosonde", "Screen / data ON from", "Screen OFF from", "E sporadic alert", "Storm alert"
+};
+// What changed while the menu was open: decides which downloads are repeated when it is closed
+enum { CH_WIFI = 1, CH_STATION = 2, CH_QTH = 4, CH_ES = 8, CH_STORM = 16 };
+static uint8_t   settingsChanged = 0;
+
+static lv_obj_t *setRoot = nullptr;              // the list screen
+static lv_obj_t *setRowVal[SI_COUNT];            // value label of every row
+static lv_obj_t *ovRoot  = nullptr;              // editor on top of the list (keyboard / picker / brightness)
+static lv_obj_t *edTa = nullptr, *edKb = nullptr, *edRoller = nullptr, *edSlider = nullptr, *edValLbl = nullptr, *edErr = nullptr;
+static int       editItem = -1;
+static int       brightBackup = 255;
+
+// City part of an ionosonde name ("Pruhonice, Czech Republic" -> "Pruhonice (PQ052)")
+static void stationShort(const char *code, char *out, size_t n)
+{
+    for (size_t i = 0; i < IONO_COUNT; i++) {
+        if (strcmp(ionoStation[i].code, code) == 0) {
+            char city[24];
+            snprintf(city, sizeof(city), "%s", ionoStation[i].name);
+            char *comma = strchr(city, ',');
+            if (comma) *comma = '\0';
+            snprintf(out, n, "%s (%s)", city, code);
+            return;
+        }
+    }
+    snprintf(out, n, "%s", code);
+}
+
+static void settingValueText(int id, char *out, size_t n)
+{
+    switch (id) {
+    case SI_SSID:   snprintf(out, n, "%s", cfg.ssid[0] ? cfg.ssid : "(none)"); break;
+    case SI_PASS:   snprintf(out, n, "%s", cfg.pass[0] ? "********" : "(none)"); break;
+    case SI_BRIGHT: snprintf(out, n, "%d %%", (backlightLevel * 100 + 127) / 255); break;
+    case SI_LAT:    snprintf(out, n, "%.3f", cfg.lat); break;
+    case SI_LON:    snprintf(out, n, "%.3f", cfg.lon); break;
+    case SI_TZ:     snprintf(out, n, "%s", tzCity[cfg.tz].name); break;
+    case SI_ST1:    stationShort(cfg.stPrimary, out, n); break;
+    case SI_ST2:    stationShort(cfg.stBackup, out, n); break;
+    case SI_ON:     snprintf(out, n, "%02d:00", cfg.onHour); break;
+    case SI_OFF:    snprintf(out, n, "%02d:00", cfg.offHour); break;
+    case SI_ES:     snprintf(out, n, "%s", cfg.esNA ? "North America" : "Europe"); break;
+    case SI_STORM:  snprintf(out, n, "%s", cfg.stormOn ? "ON" : "OFF"); break;
+    default:        out[0] = '\0';
+    }
+}
+
+static void settingsRefreshRows()
+{
+    if (!setRoot) return;
+    for (int i = 0; i < SI_COUNT; i++) {
+        if (!setRowVal[i]) continue;
+        char v[40];
+        settingValueText(i, v, sizeof(v));
+        lv_label_set_text(setRowVal[i], v);
+    }
+}
+
+static lv_obj_t *setLabel(lv_obj_t *parent, const lv_font_t *font, uint32_t color, const char *text)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_set_style_text_font(l, font, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+    lv_label_set_text(l, text);
+    return l;
+}
+
+static lv_obj_t *setButton(lv_obj_t *parent, const char *text, lv_coord_t x, lv_coord_t y, lv_coord_t w, lv_coord_t h,
+                           lv_event_cb_t cb, intptr_t userData)
+{
+    lv_obj_t *b = lv_obj_create(parent);
+    lv_obj_remove_style_all(b);
+    lv_obj_set_size(b, w, h);
+    lv_obj_set_pos(b, x, y);
+    lv_obj_set_style_radius(b, 8, 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(COL_SET_ROW), 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(COL_SET_BORDER), LV_STATE_PRESSED);
+    lv_obj_set_style_border_width(b, 1, 0);
+    lv_obj_set_style_border_color(b, lv_color_hex(COL_SET_BORDER), 0);
+    lv_obj_clear_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *l = setLabel(b, FONT_UNIT, COL_SET_TEXT, text);
+    lv_obj_center(l);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)userData);
+    return b;
+}
+
+static lv_obj_t *setOverlay()
+{
+    lv_obj_t *o = lv_obj_create(lv_scr_act());
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o, UI_W, UI_H);
+    lv_obj_set_pos(o, 0, 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(o, lv_color_hex(COL_SET_SCREEN), 0);
+    lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    return o;
+}
+
+static void settingsCloseEditor()
+{
+    if (ovRoot) lv_obj_del_async(ovRoot);
+    ovRoot = nullptr;
+    edTa = edKb = edRoller = edSlider = edValLbl = edErr = nullptr;
+    editItem = -1;
+}
+
+static void editorCancelCb(lv_event_t *)
+{
+    if (editItem == SI_BRIGHT) {                    // undo the live preview
+        backlightLevel = brightBackup;
+        backlightApplied = -1;
+    }
+    settingsCloseEditor();
+}
+
+// A decimal number typed with the number keyboard: whole text must be a number inside [lo, hi]
+static bool parseNumber(const char *t, double lo, double hi, float *out)
+{
+    char *end = nullptr;
+    const double v = strtod(t, &end);
+    if (end == t || *end != '\0' || !(v >= lo && v <= hi)) return false;
+    *out = (float)(floor(v * 1000.0 + 0.5) / 1000.0);   // 3 decimals
+    return true;
+}
+
+// OK of the keyboard (text and number editors)
+static void editorKeyboardOkCb(lv_event_t *)
+{
+    if (!edTa) return;
+    const char *t = lv_textarea_get_text(edTa);
+    switch (editItem) {
+    case SI_SSID: snprintf(cfg.ssid, sizeof(cfg.ssid), "%s", t); settingsChanged |= CH_WIFI; break;
+    case SI_PASS: snprintf(cfg.pass, sizeof(cfg.pass), "%s", t); settingsChanged |= CH_WIFI; break;
+    case SI_LAT:
+    case SI_LON: {
+        float v;
+        const bool lat = (editItem == SI_LAT);
+        if (!parseNumber(t, lat ? -90.0 : -180.0, lat ? 90.0 : 180.0, &v)) {
+            if (edErr) {
+                lv_label_set_text(edErr, lat ? "Invalid: latitude must be -90 ... 90" : "Invalid: longitude must be -180 ... 180");
+                lv_obj_set_style_text_color(edErr, lv_color_hex(0xFF8A8A), 0);
+            }
+            return;                                 // stay in the editor
+        }
+        if (lat) cfg.lat = v; else cfg.lon = v;
+        settingsChanged |= CH_QTH;
+        break;
+    }
+    default: break;
+    }
+    settingsSave();
+    settingsRefreshRows();
+    settingsCloseEditor();
+}
+
+// OK of the picker (time zone, stations, hours)
+static void editorPickerOkCb(lv_event_t *)
+{
+    if (!edRoller) return;
+    const int sel = (int)lv_roller_get_selected(edRoller);
+    switch (editItem) {
+    case SI_TZ:
+        if (sel >= 0 && sel < (int)TZ_COUNT) {
+            cfg.tz = (uint8_t)sel;
+            setenv("TZ", TZ_LOCAL_STRING, 1);        // takes effect at once (local clock, download window)
+            tzset();
+        }
+        break;
+    case SI_ST1: if (sel >= 0 && sel < (int)IONO_COUNT) { snprintf(cfg.stPrimary, sizeof(cfg.stPrimary), "%s", ionoStation[sel].code); settingsChanged |= CH_STATION; } break;
+    case SI_ST2: if (sel >= 0 && sel < (int)IONO_COUNT) { snprintf(cfg.stBackup,  sizeof(cfg.stBackup),  "%s", ionoStation[sel].code); settingsChanged |= CH_STATION; } break;
+    case SI_ON:  cfg.onHour  = (uint8_t)sel; break;
+    case SI_OFF: cfg.offHour = (uint8_t)sel; break;
+    default: break;
+    }
+    settingsSave();
+    settingsRefreshRows();
+    settingsCloseEditor();
+}
+
+static void editorBrightnessOkCb(lv_event_t *)
+{
+    settingsSave();                                  // the live value is already in backlightLevel
+    settingsRefreshRows();
+    settingsCloseEditor();
+}
+
+static void editorSliderCb(lv_event_t *)
+{
+    if (!edSlider) return;
+    const int pct = lv_slider_get_value(edSlider);
+    backlightLevel = (pct * 255) / 100;
+    if (backlightLevel < BACKLIGHT_MIN) backlightLevel = BACKLIGHT_MIN;
+    backlightApplied = -1;                           // applied by updateBacklight() in the main loop
+    char b[12];
+    snprintf(b, sizeof(b), "%d %%", pct);
+    if (edValLbl) lv_label_set_text(edValLbl, b);
+}
+
+static void styleKeyboard(lv_obj_t *kb)
+{
+    lv_obj_set_style_bg_color(kb, lv_color_hex(COL_SET_SCREEN), 0);
+    lv_obj_set_style_bg_color(kb, lv_color_hex(COL_SET_BG), LV_PART_ITEMS);
+    lv_obj_set_style_text_color(kb, lv_color_hex(0xFFFFFF), LV_PART_ITEMS);
+    lv_obj_set_style_border_color(kb, lv_color_hex(COL_SET_BORDER), LV_PART_ITEMS);
+    lv_obj_set_style_border_width(kb, 1, LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(kb, lv_color_hex(COL_SET_BORDER), LV_PART_ITEMS | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(kb, lv_color_hex(COL_SET_ROW), LV_PART_ITEMS | LV_STATE_CHECKED);
+}
+
+// Text (SSID, password) or number (QTH) editor with the on-screen keyboard
+static void openKeyboardEditor(int id)
+{
+    editItem = id;
+    ovRoot = setOverlay();
+    const bool number = (id == SI_LAT || id == SI_LON);
+
+    edTa = lv_textarea_create(ovRoot);
+    lv_obj_set_pos(edTa, 8, 6);
+    lv_obj_set_size(edTa, 236, 38);
+    lv_textarea_set_one_line(edTa, true);
+    lv_obj_set_style_text_font(edTa, FONT_UNIT, 0);
+    lv_obj_set_style_bg_color(edTa, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_text_color(edTa, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_border_color(edTa, lv_color_hex(COL_SET_BORDER), 0);
+    lv_obj_set_style_border_width(edTa, 1, 0);
+    if (number) lv_textarea_set_accepted_chars(edTa, "0123456789.-");
+    char cur[70] = "";
+    switch (id) {
+    case SI_SSID: snprintf(cur, sizeof(cur), "%s", cfg.ssid); lv_textarea_set_max_length(edTa, 32); break;
+    case SI_PASS: snprintf(cur, sizeof(cur), "%s", cfg.pass); lv_textarea_set_max_length(edTa, 64); break;
+    case SI_LAT:  snprintf(cur, sizeof(cur), "%.3f", cfg.lat); lv_textarea_set_max_length(edTa, 9); break;
+    case SI_LON:  snprintf(cur, sizeof(cur), "%.3f", cfg.lon); lv_textarea_set_max_length(edTa, 9); break;
+    default: break;
+    }
+    lv_textarea_set_text(edTa, cur);
+
+    setButton(ovRoot, "Cancel", 250, 6, 62, 38, editorCancelCb, 0);
+
+    edKb = lv_keyboard_create(ovRoot);
+    lv_obj_set_size(edKb, UI_W, UI_H - 66);
+    lv_obj_set_pos(edKb, 0, 66);
+    lv_keyboard_set_mode(edKb, number ? LV_KEYBOARD_MODE_NUMBER : LV_KEYBOARD_MODE_TEXT_LOWER);
+    lv_keyboard_set_textarea(edKb, edTa);
+    styleKeyboard(edKb);
+    lv_obj_add_event_cb(edKb, editorKeyboardOkCb, LV_EVENT_READY, nullptr);
+
+    // one line under the text box: what is edited (turns red when a number is invalid)
+    const char *hint = (id == SI_SSID) ? "WiFi SSID" : (id == SI_PASS) ? "WiFi password" :
+                       (id == SI_LAT) ? "QTH latitude, decimal, e.g. 50.040" : "QTH longitude, decimal, e.g. 19.950";
+    edErr = setLabel(ovRoot, FONT_SMALL, COL_SET_TEXT, hint);
+    lv_obj_set_pos(edErr, 10, 48);
+}
+
+// Roller picker (time zone, ionosonde stations, hours)
+static void openPicker(int id)
+{
+    editItem = id;
+    ovRoot = setOverlay();
+    lv_obj_set_pos(setLabel(ovRoot, FONT_STAT, COL_SET_TEXT, settingName[id]), 14, 8);
+
+    String opts;
+    int sel = 0;
+    char buf[48];
+    switch (id) {
+    case SI_TZ:
+        for (size_t i = 0; i < TZ_COUNT; i++) { if (i) opts += "\n"; opts += tzCity[i].name; }
+        sel = cfg.tz;
+        break;
+    case SI_ST1:
+    case SI_ST2: {
+        const char *cur = (id == SI_ST1) ? cfg.stPrimary : cfg.stBackup;
+        for (size_t i = 0; i < IONO_COUNT; i++) {
+            snprintf(buf, sizeof(buf), "%s (%s)", ionoStation[i].name, ionoStation[i].code);
+            if (i) opts += "\n";
+            opts += buf;
+            if (strcmp(ionoStation[i].code, cur) == 0) sel = (int)i;
+        }
+        break;
+    }
+    default:                                          // SI_ON / SI_OFF: hours 00:00 ... 23:00
+        for (int h = 0; h < 24; h++) { snprintf(buf, sizeof(buf), "%s%02d:00", h ? "\n" : "", h); opts += buf; }
+        sel = (id == SI_ON) ? cfg.onHour : cfg.offHour;
+        break;
+    }
+
+    edRoller = lv_roller_create(ovRoot);
+    lv_roller_set_options(edRoller, opts.c_str(), LV_ROLLER_MODE_NORMAL);
+    lv_roller_set_visible_row_count(edRoller, 5);
+    lv_obj_set_width(edRoller, UI_W - 24);
+    lv_obj_set_pos(edRoller, 12, 34);
+    lv_obj_set_style_text_font(edRoller, FONT_UNIT, LV_PART_MAIN);
+    lv_obj_set_style_text_font(edRoller, FONT_UNIT, LV_PART_SELECTED);
+    lv_obj_set_style_text_line_space(edRoller, 9, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(edRoller, lv_color_hex(COL_SET_BG), LV_PART_MAIN);
+    lv_obj_set_style_text_color(edRoller, lv_color_hex(COL_SET_TEXT), LV_PART_MAIN);
+    lv_obj_set_style_border_color(edRoller, lv_color_hex(COL_SET_BORDER), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(edRoller, lv_color_hex(COL_SET_ROW), LV_PART_SELECTED);
+    lv_obj_set_style_text_color(edRoller, lv_color_hex(0xFFFFFF), LV_PART_SELECTED);
+    lv_roller_set_selected(edRoller, (uint16_t)sel, LV_ANIM_OFF);
+
+    setButton(ovRoot, "Cancel", 20, 198, 130, 34, editorCancelCb, 0);
+    setButton(ovRoot, "OK",    170, 198, 130, 34, editorPickerOkCb, 0);
+}
+
+// Brightness: slider with a live preview
+static void openBrightness()
+{
+    editItem = SI_BRIGHT;
+    brightBackup = backlightLevel;
+    ovRoot = setOverlay();
+    lv_obj_set_pos(setLabel(ovRoot, FONT_STAT, COL_SET_TEXT, settingName[SI_BRIGHT]), 14, 8);
+
+    const int pct = (backlightLevel * 100 + 127) / 255;
+    char b[12];
+    snprintf(b, sizeof(b), "%d %%", pct);
+    edValLbl = setLabel(ovRoot, FONT_CLOCK, 0xFFFFFF, b);
+    lv_obj_align(edValLbl, LV_ALIGN_TOP_MID, 0, 56);
+
+    edSlider = lv_slider_create(ovRoot);
+    lv_obj_set_size(edSlider, UI_W - 80, 16);
+    lv_obj_set_pos(edSlider, 40, 140);
+    lv_slider_set_range(edSlider, 10, 100);
+    lv_slider_set_value(edSlider, pct < 10 ? 10 : pct, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(edSlider, lv_color_hex(COL_SET_BG), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(edSlider, lv_color_hex(COL_SET_BORDER), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(edSlider, lv_color_hex(0xFFFFFF), LV_PART_KNOB);
+    lv_obj_add_event_cb(edSlider, editorSliderCb, LV_EVENT_VALUE_CHANGED, nullptr);
+
+    setButton(ovRoot, "Cancel", 20, 198, 130, 34, editorCancelCb, 0);
+    setButton(ovRoot, "OK",    170, 198, 130, 34, editorBrightnessOkCb, 0);
+}
+
+static void settingActivate(int id)
+{
+    switch (id) {
+    case SI_SSID: case SI_PASS: case SI_LAT: case SI_LON: openKeyboardEditor(id); break;
+    case SI_BRIGHT: openBrightness(); break;
+    case SI_TZ: case SI_ST1: case SI_ST2: case SI_ON: case SI_OFF: openPicker(id); break;
+    case SI_ES:    cfg.esNA = cfg.esNA ? 0 : 1;       settingsChanged |= CH_ES;    settingsSave(); settingsRefreshRows(); break;
+    case SI_STORM: cfg.stormOn = cfg.stormOn ? 0 : 1; settingsChanged |= CH_STORM; settingsSave(); settingsRefreshRows(); break;
+    default: break;
+    }
+}
+
+static void settingRowCb(lv_event_t *e)
+{
+    if (ovRoot) return;                               // an editor is open
+    settingActivate((int)(intptr_t)lv_event_get_user_data(e));
+}
+
+// Leaves the menu. applyNet: repeat the downloads that depend on what was changed
+static void settingsClose(bool applyNet)
+{
+    if (!settingsOpen) return;
+    settingsCloseEditor();
+    if (setRoot) lv_obj_del_async(setRoot);
+    setRoot = nullptr;
+    for (int i = 0; i < SI_COUNT; i++) setRowVal[i] = nullptr;
+    settingsOpen = false;
+    if (touchIndev) lv_indev_enable(touchIndev, false);
+    touchIgnore = true;                               // the finger that pressed "Back" must not act on the diagnostic screen
+    if (applyNet && settingsChanged) {
+        uint32_t req = 0;
+        if (settingsChanged & CH_WIFI)             req |= REQ_NTP | REQ_IONO | REQ_INDICES;
+        if (settingsChanged & CH_STATION)          req |= REQ_IONO;
+        if (settingsChanged & CH_ES)               req |= REQ_INDICES;
+        if (settingsChanged & (CH_QTH | CH_STORM)) req |= REQ_STORM;
+        if (req) requestNet(req);
+    }
+    settingsChanged = 0;
+    lv_obj_invalidate(lv_scr_act());
+}
+
+static void settingsForceClose() { settingsClose(false); }
+
+static void settingsBackCb(lv_event_t *)
+{
+    if (ovRoot) return;
+    settingsClose(true);
+}
+
+static void settingsOpenMenu()
+{
+    if (settingsOpen) return;
+    settingsOpen = true;
+    settingsChanged = 0;
+    lv_indev_enable(touchIndev, true);
+
+    setRoot = lv_obj_create(lv_scr_act());
+    lv_obj_remove_style_all(setRoot);
+    lv_obj_set_size(setRoot, UI_W, UI_H);
+    lv_obj_set_pos(setRoot, 0, 0);
+    lv_obj_set_style_bg_opa(setRoot, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(setRoot, lv_color_hex(COL_SET_SCREEN), 0);
+    lv_obj_clear_flag(setRoot, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *cap = lv_obj_create(setRoot);                      // green capsule
+    lv_obj_remove_style_all(cap);
+    lv_obj_set_size(cap, UI_W - 2 * CAP_MARGIN, UI_H - 2 * CAP_MARGIN);
+    lv_obj_set_pos(cap, CAP_MARGIN, CAP_MARGIN);
+    lv_obj_set_style_radius(cap, CAP_RADIUS, 0);
+    lv_obj_set_style_bg_opa(cap, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(cap, lv_color_hex(COL_SET_BG), 0);
+    lv_obj_set_style_border_width(cap, 2, 0);
+    lv_obj_set_style_border_color(cap, lv_color_hex(COL_SET_BORDER), 0);
+    lv_obj_clear_flag(cap, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(cap, LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t *title = setLabel(setRoot, FONT_STAT, COL_SET_TEXT, "Settings");
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 10);
+
+    lv_obj_t *list = lv_obj_create(setRoot);                     // scrollable list of the settings
+    lv_obj_remove_style_all(list);
+    lv_obj_set_size(list, UI_W - 40, SET_LIST_H);
+    lv_obj_set_pos(list, 20, SET_LIST_Y);
+    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(list, 2, 0);
+    lv_obj_set_scroll_dir(list, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_set_style_bg_color(list, lv_color_hex(COL_SET_BORDER), LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_opa(list, LV_OPA_COVER, LV_PART_SCROLLBAR);
+    for (int i = 0; i < SI_COUNT; i++) {
+        lv_obj_t *row = lv_obj_create(list);
+        lv_obj_remove_style_all(row);
+        lv_obj_set_size(row, lv_pct(100), 30);
+        lv_obj_set_style_radius(row, 6, 0);
+        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
+        lv_obj_set_style_bg_color(row, lv_color_hex(COL_SET_ROW), LV_STATE_PRESSED);
+        lv_obj_set_style_border_width(row, 1, 0);
+        lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_border_color(row, lv_color_hex(0x145A2A), 0);
+        lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(row, LV_OBJ_FLAG_SCROLL_CHAIN);
+        lv_obj_t *nm = setLabel(row, FONT_UNIT, 0xFFFFFF, settingName[i]);
+        lv_obj_align(nm, LV_ALIGN_LEFT_MID, 6, 0);
+        lv_obj_t *val = setLabel(row, FONT_UNIT, COL_SET_TEXT, "");
+        lv_obj_set_width(val, 150);
+        lv_label_set_long_mode(val, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_align(val, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_align(val, LV_ALIGN_RIGHT_MID, -6, 0);
+        setRowVal[i] = val;
+        lv_obj_add_event_cb(row, settingRowCb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+    }
+    settingsRefreshRows();
+
+    setButton(setRoot, "< Back", 100, 192, 120, 34, settingsBackCb, 0);
+}
+
+// ----------------------------------------------------------------------------
 //  Touch (screen coordinates, see the header of this file for the gestures)
 // ----------------------------------------------------------------------------
 static Zone zoneOf(int x, int y)
 {
     if (y < ZONE_TOP_H) {
+        if (diagMode && x < ZONE_GEAR_X) return Z_GEAR;      // gear: settings menu
         if (x >= ZONE_CORNER_X) return Z_CORNER;
         if (x < ZONE_LUF_X)     return Z_LUF;
         return Z_NONE;
@@ -2230,18 +2907,35 @@ static void handleTouch()
     static bool     wasDown     = false;
     static uint32_t pressMs     = 0;
     static bool     longHandled = false;
-    static int      pressY      = 0;
     static Zone     zone        = Z_NONE;
     static uint32_t lastTouchMs = 0;
 
     int x = 0, y = 0;
     const bool     down  = readTouch(&x, &y);
     const uint32_t nowMs = millis();
+    g_tdown   = down;                               // sample for the LVGL input device (settings menu)
+    if (down) { g_tx = x; g_ty = y; }
+    touchHeld = down;
+
+    if (settingsOpen) {                             // the menu is handled by LVGL; here only the idle timeout
+        if (down) lastTouchMs = nowMs;
+        wasDown = down;
+        if ((uint32_t)(nowMs - lastTouchMs) >= DIAG_TIMEOUT_MS) {
+            settingsForceClose();
+            setDiag(false);
+        }
+        return;
+    }
+    if (touchIgnore) {                              // right after the menu was closed: wait until the finger is lifted
+        if (!down) touchIgnore = false;
+        wasDown = down;
+        lastTouchMs = nowMs;
+        return;
+    }
 
     if (down && !wasDown) {                         // new touch (edge)
         zone        = zoneOf(x, y);
         pressMs     = nowMs;
-        pressY      = y;
         longHandled = false;
     }
 
@@ -2261,16 +2955,7 @@ static void handleTouch()
 
     if (!down && wasDown && !longHandled && !demoActive) {                  // release (edge) = short tap
         if (diagMode) {
-            // diagnostic mode: upper half brightens, lower half dims the backlight
-            if (zone != Z_CORNER) {
-                backlightLevel += (pressY < UI_H / 2) ? BACKLIGHT_STEP : -BACKLIGHT_STEP;
-                if (backlightLevel > 255) backlightLevel = 255;
-                if (backlightLevel < BACKLIGHT_MIN) backlightLevel = BACKLIGHT_MIN;
-                backlightApplied = -1;                           // applied in the main loop
-                prefs.begin("spaceclock", false);                 // keep the setting over power cycles
-                prefs.putUChar("backlight", (uint8_t)backlightLevel);
-                prefs.end();
-            }
+            if (zone == Z_GEAR) settingsOpenMenu();                         // gear: settings menu
         } else if (zone == Z_LUF) {
             lufAltActive  = true;                   // show the foE-less LUF for 3 s (only has an effect if foE exists)
             lufAltUntilMs = nowMs + LUF_ALT_MS;
@@ -2283,7 +2968,6 @@ static void handleTouch()
         }
     }
     wasDown = down;
-    touchHeld = down;
 
     // Diagnostic mode: leave it after DIAG_TIMEOUT_MS without any touch
     if (down || !diagMode) lastTouchMs = nowMs;
@@ -2294,6 +2978,8 @@ static void handleTouch()
 void setup()
 {
     Serial.begin(115200);
+
+    settingsLoad();                             // WiFi, QTH, time zone, stations, hours ... from flash
 
     neopixelWrite(STORM_LED_PIN, 0, 0, 0);      // RGB LED off
 

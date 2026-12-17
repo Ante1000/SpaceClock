@@ -6,6 +6,7 @@
  * Changes against lv_conf_template.h: the file is enabled (#if 1) and the Montserrat fonts
  * 10, 12, 14, 16, 20, 22, 24, 26, 28, 32, 36, 40 and 48 are enabled. LV_COLOR_DEPTH 16, LV_COLOR_16_SWAP 0 and
  * LV_TICK_CUSTOM 0 are the template defaults and are needed as they are.
+ * LV_MEM_SIZE is 80 kB (the template has 48 kB) because the settings menu with its keyboard needs more memory.
  */
 /**
  * @file lv_conf.h
@@ -58,7 +59,7 @@
 #define LV_MEM_CUSTOM 0
 #if LV_MEM_CUSTOM == 0
     /*Size of the memory available for `lv_mem_alloc()` in bytes (>= 2kB)*/
-    #define LV_MEM_SIZE (48U * 1024U)          /*[bytes]*/
+    #define LV_MEM_SIZE (80U * 1024U)          /*[bytes]*/
 
     /*Set an address for the memory pool instead of allocating it as a normal array. Can be in external SRAM too.*/
     #define LV_MEM_ADR 0     /*0: unused*/
