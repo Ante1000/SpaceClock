@@ -3,6 +3,10 @@
 A space-weather and ham-radio clock for the **Freenove ESP32-S3 2.8" display (FNK0104B: ILI9341 + FT6336U touch)**.
 One screen, everything inside one big rounded capsule:
 
+![Main screen, diagnostic mode and the two settings pages](images/screens.png)
+
+*Mockups drawn from the layout in the code (not photos). Example values only.*
+
 * **top row:** LUF (left) and MUF (right), each with its caption centered over the reading; "MHz" sits on the baseline of the readings and
   a blinking alert replaces it
   (`E sporadic !`, `MID LAT Aurora`, `HI LAT Aurora`, `Flare!` for X-ray class M, `Blackout!` for X)
