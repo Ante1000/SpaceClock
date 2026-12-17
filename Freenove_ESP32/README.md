@@ -4,7 +4,7 @@ A space-weather and ham-radio clock for the **Freenove ESP32-S3 2.8" display (FN
 One screen, everything inside one big rounded capsule:
 
 * **top row:** LUF (left) and MUF (right) in MHz, with a blinking alert in the middle
-  (`E sporadic !`, `MID LAT Aurora`, `HI LAT Aurora`, `Flare!`)
+  (`E sporadic !`, `MID LAT Aurora`, `HI LAT Aurora`, `Flare!` for X-ray class M, `Blackout!` for X)
 * **second row:** K index, SFI, sunspot number (SSN) and X-ray class (K / SFI coloured by propagation quality)
 * **middle:** big clock (UTC or local time, normal or SAN digits)
 * **bottom bar:** NCDXF beacon band, the beacon that transmits right now, its band frequency and QTH

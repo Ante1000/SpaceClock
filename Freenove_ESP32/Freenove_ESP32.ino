@@ -227,7 +227,8 @@ static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAU
 //                     North America (settings menu): the "north_america" value is anything but "Band Closed"
 //   "MID LAT Aurora"  <phenomenon name="vhf-aurora" ...> whose value contains "MID LAT AUR" (replaces "E sporadic !")
 //   "HI LAT Aurora"   the same phenomenon, value "HIGH LAT AUR" (only when there is no mid-latitude aurora)
-//   "Flare!"          strong solar flare: <xray> class M.. or X..
+//   "Flare!"          strong solar flare: <xray> class M..
+//   "Blackout!"       extreme solar flare: <xray> class X..
 // One alert blinks ALERT_BLINK_MS on / ALERT_BLINK_MS off; with several alerts they take turns.
 // Demo mode: hold the K / SFI / SSN / X-ray row for DEMO_PRESS_MS - see demoStart().
 // A status older than ALERT_STALE_MS is ignored (these phenomena are short-lived).
@@ -238,10 +239,12 @@ static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAU
 #define ALERT_TEXT_AU     "MID LAT Aurora"
 #define ALERT_TEXT_AUH    "HI LAT Aurora"
 #define ALERT_TEXT_XR     "Flare!"
+#define ALERT_TEXT_XX     "Blackout!"
 #define ALERT_ES   1
 #define ALERT_AU   2
 #define ALERT_XR   4
 #define ALERT_AUH  8
+#define ALERT_XX   16
 
 // KC2G ionosonde stations: the primary one and a fallback (taken from the original program)
 // define your nearest iono testing stations (primary and backup): choose them in the settings menu (list ionoStation[] above)
@@ -864,7 +867,7 @@ static String xmlTag(const String &xml, const char *tag)
 //   ALERT_ES : an E-Skip phenomenon reads "EsEU" (Europe) - or, with the North America setting, the
 //              "north_america" E-Skip phenomenon reads anything but "Band Closed"
 //   ALERT_AU : vhf-aurora reads "MID LAT AUR"; ALERT_AUH: it reads "HIGH LAT AUR" (and there is no mid-latitude aurora)
-//   ALERT_XR : the X-ray class (<xray>) is M or X
+//   ALERT_XR : the X-ray class (<xray>) is M; ALERT_XX: it is X
 static uint8_t parseAlerts(const String &xml)
 {
     uint8_t flags = 0;
@@ -899,7 +902,10 @@ static uint8_t parseAlerts(const String &xml)
         }
     }
     String x = xmlTag(xml, "xray");
-    if (x.length() > 0 && (x[0] == 'M' || x[0] == 'm' || x[0] == 'X' || x[0] == 'x')) flags |= ALERT_XR;
+    if (x.length() > 0) {
+        if (x[0] == 'M' || x[0] == 'm')      flags |= ALERT_XR;      // M class: "Flare!"
+        else if (x[0] == 'X' || x[0] == 'x') flags |= ALERT_XX;      // X class: "Blackout!"
+    }
     return flags;
 }
 
@@ -1132,8 +1138,8 @@ static bool readIndices()
     String sXr  = xmlTag(xml, "xray");
     const int ssn = (sSsn.length() > 0) ? sSsn.toInt() : -1;
     Serial.printf("[IDX] SSN %d X-ray %s\n", ssn, sXr.c_str());
-    Serial.printf("[IDX] alerts: Es %d Au-mid %d Au-hi %d Flare %d\n", (alerts & ALERT_ES) != 0, (alerts & ALERT_AU) != 0,
-                  (alerts & ALERT_AUH) != 0, (alerts & ALERT_XR) != 0);
+    Serial.printf("[IDX] alerts: Es %d Au-mid %d Au-hi %d Flare %d Blackout %d\n", (alerts & ALERT_ES) != 0, (alerts & ALERT_AU) != 0,
+                  (alerts & ALERT_AUH) != 0, (alerts & ALERT_XR) != 0, (alerts & ALERT_XX) != 0);
 
     portENTER_CRITICAL(&g_mux);
     g_data.alerts = alerts;
@@ -1835,7 +1841,8 @@ static const char *alertTextNow(uint8_t flags, uint32_t ms)
 {
     const char *list[2];
     int n = 0;
-    if (flags & ALERT_XR) list[n++] = ALERT_TEXT_XR;
+    if (flags & ALERT_XX)       list[n++] = ALERT_TEXT_XX;
+    else if (flags & ALERT_XR)  list[n++] = ALERT_TEXT_XR;
     if (flags & ALERT_AU)       list[n++] = ALERT_TEXT_AU;
     else if (flags & ALERT_AUH) list[n++] = ALERT_TEXT_AUH;
     else if (flags & ALERT_ES)  list[n++] = ALERT_TEXT_ES;
@@ -1846,13 +1853,13 @@ static const char *alertTextNow(uint8_t flags, uint32_t ms)
 
 // ---- Demo mode ---------------------------------------------------------------------------------
 // Hold the K / SFI / SSN / X-ray row for DEMO_PRESS_MS to start a demonstration of all the warnings:
-//   1. the four alerts blink twice each (8 blinks of 2 s on / 2 s off)
+//   1. the five alerts blink twice each (10 blinks of 2 s on / 2 s off)
 //   2. the RGB LED blinks blue and the storm texts appear: "APR. STORM N!" (white), then "STORM !" (red)
 //   3. the diagnostic mode for DEMO_DIAG_MS
 //   4. the normal view; the demo ends.
 // Nothing is downloaded or changed by the demo; it only drives the display and the LED.
 #define DEMO_PRESS_MS   5000
-#define DEMO_ALERT_MS   (8UL * 2UL * ALERT_BLINK_MS)   // 8 blinks (4 alerts, twice each)
+#define DEMO_ALERT_MS   (10UL * 2UL * ALERT_BLINK_MS)  // 10 blinks (5 alerts, twice each)
 #define DEMO_STORM_MS   10000UL
 #define DEMO_DIAG_MS    5000UL
 static bool     demoActive  = false;
@@ -1872,9 +1879,9 @@ static int demoPhaseOf(uint32_t t)
 
 static const char *demoAlertText(uint32_t t)
 {
-    static const char *const list[4] = { ALERT_TEXT_ES, ALERT_TEXT_AU, ALERT_TEXT_AUH, ALERT_TEXT_XR };
+    static const char *const list[5] = { ALERT_TEXT_ES, ALERT_TEXT_AU, ALERT_TEXT_AUH, ALERT_TEXT_XR, ALERT_TEXT_XX };
     if (demoPhaseOf(t) != 0) return nullptr;
-    return ((t / ALERT_BLINK_MS) % 2 == 0) ? list[(t / (2UL * ALERT_BLINK_MS)) % 4] : nullptr;
+    return ((t / ALERT_BLINK_MS) % 2 == 0) ? list[(t / (2UL * ALERT_BLINK_MS)) % 5] : nullptr;
 }
 
 static bool demoStormPhase() { return demoActive && demoPhaseOf(demoTime()) == 1; }
