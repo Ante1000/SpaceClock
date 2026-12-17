@@ -221,9 +221,9 @@ static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAU
 #define STORM_CARD_W           276
 #define STORM_CARD_H            56
 #define STORM_LETTER_SPACE   -1                 // slightly tighter letters, so a larger font fits
-#define STORM_COL_APPROACH    0xFFFFFF          // "APR. STORM" (level 1): white
-#define STORM_COL_STORM       0xFFD400          // level 2: yellow
-#define STORM_COL_SEVERE      0xFF8A8A          // level 3: light red (easier to read than pure red)
+#define STORM_COL_APPROACH    0xFFD400          // "APR. STORM" (level 1): yellow
+#define STORM_COL_STORM       0xFFD400          // level 2: yellow (same as level 1)
+#define STORM_COL_SEVERE      0xFFFFFF          // level 3: white text on a dark red band (COL_STORM_BAND)
 
 // ---- Propagation alerts blinking in place of "MHz" ----
 // From hamqsl.com (the same file as K and SFI):
@@ -1892,7 +1892,7 @@ static const char *alertTextNow(uint8_t flags, uint32_t ms)
 // ---- Demo mode ---------------------------------------------------------------------------------
 // Hold the K / SFI / SN / B / X-ray row for DEMO_PRESS_MS to start a demonstration of all the warnings:
 //   1. the five alerts blink twice each (10 blinks of 2 s on / 2 s off)
-//   2. the RGB LED blinks blue and the storm texts appear in the bottom field for 4 s each: "APR. STORM N!" (white), then "STORM !" (red)
+//   2. the RGB LED blinks blue and the storm texts appear in the bottom field for 4 s each: "APR. STORM N!" (yellow), then "STORM !" (white on dark red)
 //   3. the diagnostic mode for DEMO_DIAG_MS
 //   4. the normal view; the demo ends.
 // Nothing is downloaded or changed by the demo; it only drives the display and the LED.
@@ -2317,8 +2317,8 @@ static void stormLedUpdate()
 
 // Warning text in the bottom (NCDXF) field, instead of the beacon info: for STORM_TEXT_SHOW_MS (4 s) every STORM_TEXT_PERIOD_MS
 // while the last answer has a level > 0; in between the beacon info is back.
-//  - all levels <= 1 : white "APR. STORM X!" (X = directions with level 1; N, E, S, W, C; up to 2 of them)
-//  - any level >= 2  : yellow (max 2) / light red on a dark red band (max 3) "STORM X!" (X = directions with level >= 2,
+//  - all levels <= 1 : yellow "APR. STORM X!" (X = directions with level 1; N, E, S, W, C; up to 2 of them)
+//  - any level >= 2  : yellow (max 2) / white on a dark red band (max 3) "STORM X!" (X = directions with level >= 2,
 //                      1-2 letters, none of them C); more than 2 directions or C: "STORM !"
 // No warnings in the diagnostic mode (it is left when a storm starts).
 // A cover card in the colour of the capsule hides the NCDXF field while the text is shown; the clock and the indices stay visible.
