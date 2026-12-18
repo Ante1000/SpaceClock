@@ -13,8 +13,7 @@ Each folder has its own README with the wiring, build steps and touch controls.
 
 ## Features
 
-- **LUF and MUF** from the nearest ionosonde (KC2G network) with a backup station; `*LUF` marks a value estimated
-  without foE, `*MHz` data from the backup station.
+- **LUF and MUF** from the nearest ionosonde (KC2G network) with a backup station: MUF (maximum usable frequency) is directly reported, LUF (lowest usable frequency) is calculated from foE. When foE is not available (night) LUF is calculated according to the ITUR algorithm. `*LUF` marks a value estimated without foE, `*MHz` data from the backup station.
 - **Space weather indices:** K index, SFI, sunspot number, X-ray class (and Bz on the Freenove version) from hamqsl.com.
   Values are highlighted when they are *high*: the SFI / sunspot limits follow the 11-year solar cycle.
 - **Blinking alerts:** sporadic E (Europe), mid- and high-latitude aurora, solar flare (M class) and blackout (X class).
