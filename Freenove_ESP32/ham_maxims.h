@@ -1,6 +1,6 @@
 // Ham radio maxims shown in the bottom field of the main screen (long press on the bottom bar).
-// 180 entries: 80 ethics + 60 humour + 20 Murphy's laws + 20 YL/XYL. All strings are ASCII, at most 67 characters, so each
-// one fits into two rows of the italic 12 px font.
+// 221 entries: 80 ethics + 60 humour + 20 Murphy's laws + 20 YL/XYL + 41 sayings of radio pioneers. All strings are ASCII,
+// at most 85 characters, so each one fits into two rows of the italic 12 px font.
 #pragma once
 
 static const char *const hamRadioMaxims[] = {
@@ -191,6 +191,49 @@ static const char *const hamRadioMaxims[] = {
   "Your radio room is shared spectrum; negotiate bandwidth at home.",
   "The only net you must never miss is the family dinner net.",
   "An understanding XYL is rarer than a rare DXCC entity.",
+
+  // V. QUOTES AND SAYINGS OF RADIO PIONEERS (as supplied; several are paraphrases or modern lines)
+  "I found 10,000 ways that won't work (Edison)",
+  "Genius is one percent inspiration, ninety-nine percent perspiration (Edison)",
+  "When one door closes, another opens; look to the open one (Bell)",
+  "Leave the beaten track occasionally and dive into the woods (Bell)",
+  "I do not think the wireless waves I discovered have any use (Hertz)",
+  "The secret of FM is simple: beat the static, keep the music (Armstrong)",
+  "The biggest problem I can see is the elimination of static (Armstrong)",
+  "What hath God wrought (S. Morse)",
+  "Inventions are easy to make when you think differently (Hedy Lamarr)",
+  "It is dangerous to put limits on wireless (Marconi)",
+  "Everything should be as simple as possible, but not simpler (Einstein)",
+  "One must be sane to think clearly, but one can think deeply and be insane (Tesla)",
+  "The important thing is not to stop questioning (Einstein)",
+  "The most beautiful thing we can experience is the mysterious (Einstein)",
+  "Light and radio are waves of the same invisible sea (Maxwell)",
+  "Nothing is too wonderful to be true in nature's laws (Faraday)",
+  "I discovered an Invisible Empire of the Air (Lee de Forest)",
+  "Shall I refuse dinner because I don't understand digestion? (Heaviside)",
+  "An ounce of prevention protects a shack from lightning (B.Franklin)",
+  "Let the future tell the truth (Tesla)",
+  "The true logic of this world is the calculus of probabilities (Maxwell)",
+  "May your signal never grow less (Lee de Forest)",
+  "An invisible wave can carry a very visible result (Hertz)",
+  "A receiver matters only when someone is listening (Popov)",
+  "A voice on the air can make strangers feel close (Fessenden)",
+  "Fight static with better engineering, not greater volume (Armstrong)",
+  "Synchronise both ends; let the frequency hop (Hedy Lamarr)",
+  "Noise tests every message; design decides what survives (Shannon)",
+  "An invisible field can shape the visible world (Maxwell)",
+  "Experiment first; let nature answer (Faraday)",
+  "Distance is an engineering problem, not a final barrier (Marconi)",
+  "The sky is a medium; the message is yours to send (Marconi)",
+  "The future belongs to those who build what others cannot yet see (Tesla)",
+  "Imagination draws the circuit before the soldering iron (Einstein)",
+  "A voice should travel farther than its speaker (Bell)",
+  "Dots and dashes can make a continent feel small (Morse)",
+  "Give the air a voice, and it becomes a medium (Lee de Forest)",
+  "Listen closely; the ether is never truly silent (Oliver Lodge)",
+  "Respect bandwidth; every channel has its limits (Nyquist)",
+  "A signal is only useful when someone can receive it (Fessenden)",
+  "The best invention connects minds that never meet.",
 };
 
 static const unsigned int hamRadioMaximsCount = sizeof(hamRadioMaxims) / sizeof(hamRadioMaxims[0]);
