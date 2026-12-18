@@ -4,6 +4,8 @@ A pocket-sized **space weather and ham radio clock** for the LilyGO T-Touch Bar
 (ESP32-S3, two 40x160 touch-bar displays). One glance tells you whether the bands are open,
 what time it is in UTC, which NCDXF beacon is on the air - and whether a thunderstorm is coming.
 
+![SpaceClock on the LilyGO T-Touch Bar](SpaceClock_touchbar.jpg)
+
 ## What it shows
 
 **Page 1 (navy)** - propagation at a glance
