@@ -39,6 +39,7 @@
 #define VC_MODE        19                               // emission code of the service: 19 = CW (38 = SSB, 13 = FT8)
 #define VC_TOA         3.0f                             // minimum take-off angle [deg]
 
+#define BACKLIGHT_LEVEL     180                         // screen brightness 0 ... 255
 #define HTTP_USER_AGENT     "ESP32-SpaceClock"
 #define REFRESH_MS          (60UL * 60UL * 1000UL)      // new download every hour
 #define RETRY_MS            (2UL * 60UL * 1000UL)       // ... or after 2 min when nothing could be downloaded
@@ -421,6 +422,7 @@ extern "C" void hello_screen(void)                      // called from lcd_bsp.c
   lblStatus = mkLabel(FONT_S, 0x4ADE80, 12, EXAMPLE_LCD_V_RES - 30, 256, LV_TEXT_ALIGN_LEFT, "starting ...");
 
   lv_obj_add_event_cb(scr, screenClickCb, LV_EVENT_CLICKED, NULL);
+  set_amoled_backlight(BACKLIGHT_LEVEL);               // same call and context as the touch brightness of the Hello World demo
   showRegion();
   lv_timer_create(uiTick, 500, NULL);
 }
