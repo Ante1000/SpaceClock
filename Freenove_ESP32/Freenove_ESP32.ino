@@ -2220,7 +2220,7 @@ static void buildUi()
     // small icons just above the separator line, flush with its ends (the line runs from x = 22 to UI_W - 22):
     // gear (settings) at the left end, "?" (About) at the right end
     inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, 22, 150, 20, LV_TEXT_ALIGN_LEFT, LV_SYMBOL_SETTINGS));
-    lblNetStat = inNormal(mkLabel(FONT_TINY, COL_UNIT, 40, 155, 230, LV_TEXT_ALIGN_LEFT, ""));     // LOADING... / OK / errors, orange like "MHz"
+    lblNetStat = inNormal(mkLabel(FONT_TINY, COL_UNIT, 40, 157, 230, LV_TEXT_ALIGN_LEFT, ""));     // LOADING... / OK / errors, orange like "MHz"
     lv_label_set_long_mode(lblNetStat, LV_LABEL_LONG_CLIP);
     inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, UI_W - 22 - 20, 150, 20, LV_TEXT_ALIGN_RIGHT, "?"));
     lblMaxim  = mkLabel(FONT_MAXIM, COL_MAXIM, 24, MAXIM_Y, 272, LV_TEXT_ALIGN_CENTER, "");   // not in the normal list: shown on demand
