@@ -74,6 +74,7 @@
 #include <Wire.h>
 #include <TFT_eSPI.h>      // ILI9341 driver (Freenove setup selected in User_Setup_Select.h)
 #include <lvgl.h>
+#include "logo.h"          // SpaceClock logo (About screen)
 #include "ham_maxims.h"   // 180 ham radio maxims (long press on the bottom bar)
 
 extern "C" { extern const lv_font_t font_italic_12; }   // Montserrat Medium Italic 12 px (font_italic_12.c)
@@ -512,7 +513,7 @@ static bool      touchHeld = false;             // a finger is on the glass
 static bool      g_tdown = false;               // last touch sample (shared with the LVGL input device)
 static int       g_tx = 0, g_ty = 0;
 static bool      aboutShown   = false;          // the About screen is on the screen
-static lv_obj_t *aboutObjs[12];
+static lv_obj_t *aboutObjs[14];
 static int       nAbout       = 0;
 static void aboutOpen();
 static void aboutClose();
@@ -3693,21 +3694,44 @@ static void aboutOpen()
     lv_obj_clear_flag(cap, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(cap, LV_OBJ_FLAG_CLICKABLE);
 
-    struct Line { const lv_font_t *f; uint32_t col; int y; const char *t; };
+    // logo on a cream rounded badge (the dark clock ticks would vanish on the navy background)
+    lv_obj_t *badge = lv_obj_create(lv_scr_act());
+    lv_obj_remove_style_all(badge);
+    lv_obj_set_size(badge, 76, 76);
+    lv_obj_set_pos(badge, 26, 18);
+    lv_obj_set_style_radius(badge, 12, 0);
+    lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(badge, lv_color_hex(0xFDF1E3), 0);
+    lv_obj_clear_flag(badge, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(badge, LV_OBJ_FLAG_CLICKABLE);
+    aboutObjs[nAbout++] = badge;
+    static lv_img_dsc_t logoDsc;
+    logoDsc.header.cf = LV_IMG_CF_TRUE_COLOR;
+    logoDsc.header.always_zero = 0;
+    logoDsc.header.w = SC_LOGO_W;
+    logoDsc.header.h = SC_LOGO_H;
+    logoDsc.data_size = sizeof(sc_logo_map);
+    logoDsc.data = sc_logo_map;
+    lv_obj_t *img = lv_img_create(lv_scr_act());
+    lv_img_set_src(img, &logoDsc);
+    lv_obj_set_pos(img, 30, 22);
+    aboutObjs[nAbout++] = img;
+
+    struct Line { const lv_font_t *f; uint32_t col; int x; int y; int w; lv_text_align_t al; const char *t; };
     const Line L[] = {
-        { FONT_VALUE,   COL_VALUE,        14,  "Space Clock " SC_VERSION },
-        { FONT_UNIT,    COL_VALUE,        52,  "Author: Alex Matczewski F4VTS" },
-        { FONT_SMALL,   COL_BLUE_CAPTION, 78,  "More projects on my site:" },
-        { FONT_UNIT,    COL_OK,           94,  "ante1000.github.io" },
-        { FONT_SMALL,   COL_BLUE_CAPTION, 118, "e-mail:" },
-        { FONT_UNIT,    COL_VALUE,        132, "alex.f4vts@gmail.com" },
-        { FONT_SMALL,   COL_BLUE_CAPTION, 160, "Acknowledgements:" },
-        { FONT_SMALL,   COL_VALUE,        176, "author of the VOACAP service script" },
-        { FONT_SMALL,   COL_VALUE,        192, "(openhamclock/voacap-service)" },
+        { FONT_VALUE, COL_VALUE,        118, 22,  186, LV_TEXT_ALIGN_LEFT,   "SpaceClock" },
+        { FONT_UNIT,  COL_BLUE_CAPTION, 120, 56,  180, LV_TEXT_ALIGN_LEFT,   SC_VERSION },
+        { FONT_SMALL, COL_BLUE_CAPTION, 120, 76,  180, LV_TEXT_ALIGN_LEFT,   "space weather + NCDXF" },
+        { FONT_UNIT,  COL_VALUE,        16,  108, UI_W - 32, LV_TEXT_ALIGN_CENTER, "Author: Alex Matczewski F4VTS" },
+        { FONT_UNIT,  COL_OK,           16,  128, UI_W - 32, LV_TEXT_ALIGN_CENTER, "ante1000.github.io" },
+        { FONT_UNIT,  COL_VALUE,        16,  146, UI_W - 32, LV_TEXT_ALIGN_CENTER, "alex.f4vts@gmail.com" },
+        { FONT_SMALL, COL_BLUE_CAPTION, 16,  170, UI_W - 32, LV_TEXT_ALIGN_CENTER, "Acknowledgements:" },
+        { FONT_SMALL, COL_VALUE,        16,  185, UI_W - 32, LV_TEXT_ALIGN_CENTER, "author of the VOACAP service script" },
+        { FONT_SMALL, COL_VALUE,        16,  200, UI_W - 32, LV_TEXT_ALIGN_CENTER, "(openhamclock/voacap-service)" },
     };
     for (const Line &l : L) {
-        if (nAbout >= 12) break;
-        aboutObjs[nAbout++] = mkLabel(l.f, l.col, 16, l.y, UI_W - 32, LV_TEXT_ALIGN_CENTER, l.t);
+        if (nAbout >= 14) break;
+        aboutObjs[nAbout++] = mkLabel(l.f, l.col, l.x, l.y, l.w, l.al, l.t);
     }
 }
 
