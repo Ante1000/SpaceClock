@@ -2012,14 +2012,11 @@ static lv_obj_t *mkRowLabel(lv_obj_t *row, const lv_font_t *font, uint32_t color
 
 static void buildTopMid()
 {
-    // 0. logo only (cream rounded badge, the dark clock ticks would vanish on the navy background)
+    // 0. logo only: no frame, the image itself is drawn on the capsule colour (light ticks and hands), centred in the middle field
     logoBadge = lv_obj_create(lv_scr_act());
     lv_obj_remove_style_all(logoBadge);
-    lv_obj_set_size(logoBadge, SC_LOGO_S_W + 6, SC_LOGO_S_H + 6);
-    lv_obj_set_pos(logoBadge, 160 - (SC_LOGO_S_W + 6) / 2, 10);
-    lv_obj_set_style_radius(logoBadge, 9, 0);
-    lv_obj_set_style_bg_opa(logoBadge, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(logoBadge, lv_color_hex(0xFCF0E1), 0);
+    lv_obj_set_size(logoBadge, SC_LOGO_S_W, SC_LOGO_S_H);
+    lv_obj_set_pos(logoBadge, 160 - SC_LOGO_S_W / 2, 8);
     lv_obj_clear_flag(logoBadge, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(logoBadge, LV_OBJ_FLAG_CLICKABLE);
     static lv_img_dsc_t logoSmallDsc;
@@ -2223,7 +2220,7 @@ static void buildUi()
     // small icons just above the separator line, flush with its ends (the line runs from x = 22 to UI_W - 22):
     // gear (settings) at the left end, "?" (About) at the right end
     inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, 22, 150, 20, LV_TEXT_ALIGN_LEFT, LV_SYMBOL_SETTINGS));
-    lblNetStat = inNormal(mkLabel(FONT_TINY, COL_UNIT, 40, 152, 230, LV_TEXT_ALIGN_LEFT, ""));     // LOADING... / OK / errors, orange like "MHz"
+    lblNetStat = inNormal(mkLabel(FONT_TINY, COL_UNIT, 40, 155, 230, LV_TEXT_ALIGN_LEFT, ""));     // LOADING... / OK / errors, orange like "MHz"
     lv_label_set_long_mode(lblNetStat, LV_LABEL_LONG_CLIP);
     inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, UI_W - 22 - 20, 150, 20, LV_TEXT_ALIGN_RIGHT, "?"));
     lblMaxim  = mkLabel(FONT_MAXIM, COL_MAXIM, 24, MAXIM_Y, 272, LV_TEXT_ALIGN_CENTER, "");   // not in the normal list: shown on demand
