@@ -344,7 +344,7 @@ static const lv_coord_t UI_H = 240;
 #define TOUCH_INVERT_Y 1
 #define TOUCH_DEBUG    0                        // 1 = print the touch position on Serial
 
-#define BACKLIGHT_LEVEL 255                     // 0..255 (start value)
+#define BACKLIGHT_LEVEL 200                     // 0..255 (start value)
 #define BACKLIGHT_MIN    16                     // never fully dark
 #define BACKLIGHT_PWM_HZ 5000
 
