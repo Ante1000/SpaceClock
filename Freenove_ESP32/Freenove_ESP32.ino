@@ -1996,8 +1996,8 @@ static void buildTopMid()
     lv_obj_set_style_bg_color(lblChartReg, lv_color_hex(COL_CAP_BG), 0);
     lv_obj_set_style_bg_opa(lblChartReg, LV_OPA_60, 0);
     lv_obj_set_style_radius(lblChartReg, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_pad_hor(lblChartReg, 5, 0);
-    lv_obj_set_style_pad_ver(lblChartReg, 1, 0);
+    lv_obj_set_style_pad_hor(lblChartReg, 3, 0);
+    lv_obj_set_style_pad_ver(lblChartReg, 0, 0);
     lblChartNone = mkLabel(FONT_SMALL, COL_BLUE_CAPTION, MID_X, 20, MID_W, LV_TEXT_ALIGN_CENTER, "");
     lv_label_set_long_mode(lblChartNone, LV_LABEL_LONG_WRAP);
 }
