@@ -3701,7 +3701,7 @@ static void aboutOpen()
     lv_obj_set_pos(badge, 26, 18);
     lv_obj_set_style_radius(badge, 12, 0);
     lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(badge, lv_color_hex(0xFDF1E3), 0);
+    lv_obj_set_style_bg_color(badge, lv_color_hex(0xFCF0E1), 0);
     lv_obj_clear_flag(badge, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(badge, LV_OBJ_FLAG_CLICKABLE);
     aboutObjs[nAbout++] = badge;
