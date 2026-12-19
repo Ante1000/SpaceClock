@@ -3,7 +3,11 @@
  *
  * Landscape 320 x 240, ONE screen: everything sits in a single rounded "capsule" along the screen edges.
  *
- *   top      : LUF  -  MUF  MHz        (an alert blinks in place of "MHz": E sporadic ! / MID LAT Aurora / HI LAT Aurora / Flare!)
+ *   top      : LUF [MHz]   <middle field>   MUF [MHz]   ("MHz" is a small amber label right behind the caption)
+ *              middle field, a tap switches it in a loop: 1. date + weather (temperature, pressure with a 3 h trend arrow,
+ *              sky)  2. the bands 160 ... 10 m (green: inside LUF..MUF, grey: outside)  3. VOACAP reliability chart (home QTH ->
+ *              one of 6 regions, a new region every 15 s).  An alert blinks over it (2 s on / 2 s off): E sporadic ! / MID LAT
+ *              Aurora / HI LAT Aurora / Flare! / Blackout!
  *   2nd row  : K   SFI   SN   B   X-ray   (bright orange when high; the "X" caption is dropped for an X-class flare)
  *   middle   : RTC clock (UTC or local; normal digits or SAN digits)
  *   bottom   : NCDXF band, the beacon transmitting now, its frequency and its QTH
@@ -11,6 +15,8 @@
  *
  * Touch (landscape coordinates, x 0..319, y 0..239):
  *   - tap on LUF (top left)                     : show the "*LUF" (estimated without foE) for 3 s
+ *   - tap on the middle of the top field        : date + weather -> bands -> VOACAP chart -> date + weather ...
+ *   - long press on the middle of the top field (0.8 s) : the VOACAP settings menu
  *   - tap on the clock                          : UTC <-> local time
  *   - long press on the clock (0.6 s)           : normal digits <-> SAN digits
  *   - tap on the left / right half of the bottom bar : NCDXF band down / up (20 -> 17 -> 15 -> 12 -> 10 m)
@@ -32,8 +38,11 @@
  *   - K index, SFI, sunspot number, X-ray class and the E-sporadic / aurora alerts from hamqsl.com
  *   - LUF is estimated from foE / MUF / foF2 (see estimate_luf()); when foE is missing the label
  *     becomes "*LUF": a night model (P.372 noise table: month, UT hour; K, SFI) or the solar zenith angle + SFI by day (lufWithoutFoe())
+ *   - VOACAP band reliability (UTC hour x band) for 6 regions from a HamClock-compatible "fetchBandConditions" service
+ *     (server URL in the VOACAP settings; every 4th storm check = ~72 min; see the credits in README.md)
  *   - NCDXF beacon schedule is computed from the RTC (UTC)
- *   - Storm warning (Open-Meteo, 5 points: QTH and ~18.5 km N/E/S/W): see "Storm detection" below
+ *   - Storm warning (Open-Meteo, 5 points: QTH and ~18.5 km N/E/S/W): see "Storm detection" below; the same request also
+ *     brings the temperature, the sea-level pressure and the weather code of the QTH (shown in the middle of the top field)
  *
  * Required libraries (Arduino Library Manager, or the zip files in the Freenove repository
  * https://github.com/Freenove/Freenove_ESP32_S3_Display, folder Libraries/FNK0104AB):
@@ -103,6 +112,12 @@ static const char *NTP_SERVER_2 = "pl.pool.ntp.org";
 // The values written here are only the defaults used until the menu saves something.
 #define QTH_LAT_DEFAULT   50.040f               // your QTH (Krakow), used for the storm check (Open-Meteo)
 #define QTH_LON_DEFAULT   19.950f
+// VOACAP band-conditions service (HamClock "fetchBandConditions" protocol), e.g. your own instance of
+// https://github.com/openhamclock/voacap-service (AGPLv3):  "http://your-server:8080/ham/HamClock/fetchBandConditions.pl"
+// Empty = the VOACAP chart is off. You can also type the URL in the VOACAP settings (long press on the middle of the top field).
+#define VOACAP_URL_DEFAULT ""
+#define VC_REGIONS          6
+#define VC_BANDS            9                   // reliability columns of the service: 80 60 40 30 20 17 15 12 10 m
 #define ON_HOUR_DEFAULT    7                    // data downloads and the screen are ON from this local hour ...
 #define OFF_HOUR_DEFAULT   1                    // ... the screen is OFF from this local hour up to the ON hour (01:00-06:59)
 
@@ -168,6 +183,7 @@ static const IonoStation ionoStation[] = {
 };
 #define IONO_COUNT (sizeof(ionoStation) / sizeof(ionoStation[0]))
 
+struct VcRegion { char abbr[5]; char name[16]; float lat, lon; };   // a VOACAP target: shown abbreviation, name, position [deg]
 struct Settings {
     char     ssid[33];
     char     pass[65];
@@ -178,9 +194,24 @@ struct Settings {
     uint8_t  onHour, offHour;     // local hours: see ON_HOUR_DEFAULT / OFF_HOUR_DEFAULT
     uint8_t  esNA;                // E sporadic alert: 0 = Europe, 1 = North America
     uint8_t  stormOn;             // storm alert: 1 = ON
+    char     vcUrl[100];          // VOACAP service URL ("" = off)
+    uint16_t vcPower;             // transmitter power [W]
+    uint8_t  vcMode;              // index in vcMode[]
+    float    vcToa;               // minimum take-off angle [deg]
+    VcRegion vcReg[VC_REGIONS];   // the 6 targets of the chart
 };
 static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAULT, TZ_DEFAULT_INDEX,
-                        "PQ052", "SO148", ON_HOUR_DEFAULT, OFF_HOUR_DEFAULT, 0, 1 };
+                        "PQ052", "SO148", ON_HOUR_DEFAULT, OFF_HOUR_DEFAULT, 0, 1,
+                        VOACAP_URL_DEFAULT, 100, 0, 3.0f,
+                        { { "NAE", "New York",    40.71f,  -74.01f },     // North America, east coast
+                          { "NAW", "Los Angeles", 34.05f, -118.24f },     // North America, west coast
+                          { "JA",  "Tokyo",       35.69f,  139.69f },     // Japan / East Asia
+                          { "SA",  "Sao Paulo",  -23.55f,  -46.63f },     // South America
+                          { "OC",  "Sydney",     -33.87f,  151.21f },     // Australia / Oceania
+                          { "ZA",  "Cape Town",  -33.93f,   18.42f } } }; // southern Africa
+struct VcMode { const char *name; int code; };                            // emission and the MODE code of the service
+static const VcMode vcMode[] = { {"CW", 19}, {"SSB", 38}, {"AM", 49}, {"RTTY", 22}, {"FT8", 13}, {"FT4", 17}, {"WSPR", 3} };
+#define VC_MODE_COUNT (sizeof(vcMode) / sizeof(vcMode[0]))
 
 // Display off (backlight 0) from this local hour up to DOWNLOAD_HOUR_FROM
 #define DISPLAY_OFF_HOUR_FROM  (cfg.offHour)
@@ -215,6 +246,11 @@ static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAU
 #define STORM_CLEAR_POLLS      2
 #define STORM_IONO_EVERY       2                // ionosonde every 2nd check  (~36 min)
 #define STORM_INDICES_EVERY    3                // K/SFI every 3rd check      (~54 min)
+#define STORM_VOACAP_EVERY     4                // VOACAP predictions every 4th check (~72 min), never in storm mode
+#define VC_CHART_PERIOD_MS     15000UL          // a new region in the chart every 15 s
+#define VC_STALE_MS            (24UL * 3600UL * 1000UL)
+#define VC_PRESS_MS            800              // long press on the middle of the top field: VOACAP settings
+#define WX_STALE_MS            (3UL * 3600UL * 1000UL)   // weather older than this is shown as "--"
 #define STORM_LED_PIN          42               // on-board WS2812 RGB LED (blue pulse in storm mode)
 #define STORM_LED_LEVEL        80               // blue brightness 0..255
 #define STORM_LED_ON_MS        50
@@ -318,8 +354,8 @@ static const lv_coord_t UI_H = 240;
 #define STATS_X0        24                      // the indices row runs from here ...
 #define STATS_X1       296                      // ... to here (equal gaps between the groups)
 #define ZONE_BAR_Y      166                     // bottom bar (NCDXF): from here down
-#define ZONE_CORNER_X   220                     // top right corner (diagnostic mode): x >= 220, y < ZONE_TOP_H
-#define ZONE_LUF_X      130                     // LUF (tap): x < 130, y < ZONE_TOP_H
+#define ZONE_CORNER_X   224                     // top right corner (diagnostic mode): x >= 224, y < ZONE_TOP_H
+#define ZONE_LUF_X       96                     // LUF (tap): x < 96, y < ZONE_TOP_H; 96 ... 223 = the middle of the top field
 #define ZONE_GEAR_X      70                     // gear (diagnostic mode, settings menu): x < 70, y < ZONE_TOP_H
 #define SEP_B_Y         168                     // separator above the bottom bar
 
@@ -348,6 +384,7 @@ static const lv_coord_t UI_H = 240;
 #define COL_HIGH       0xFF8C00                 // bright orange: a "high" value in the indices row
 #define COL_STORM_BAND 0x6E0000                 // background of a level 3 storm warning
 
+#define FONT_TINY     (&lv_font_montserrat_8)   // "MHz" behind the LUF / MUF captions
 #define FONT_CAPTION  (&lv_font_montserrat_10)  // LUF / MUF / K / SFI captions
 #define FONT_SMALL    (&lv_font_montserrat_12)  // clock caption, band frequency, QTH
 #define FONT_UNIT     (&lv_font_montserrat_14)  // "MHz", alerts
@@ -379,8 +416,13 @@ struct StormData {
     int  c, n, e, s, w;
     bool valid;                                  // false: the HTTP request / parsing failed
     float capeC, liC;                            // CAPE [J/kg] and lifted index of the centre point (NAN: unknown)
+    float tempC, pressHpa;                       // temperature and sea-level pressure of the centre point (NAN: unknown)
+    int   wmo;                                   // WMO weather code of the centre point (-1: unknown)
 };
-static StormData      g_storm = { 0, 0, 0, 0, 0, false, NAN, NAN };
+static StormData      g_storm = { 0, 0, 0, 0, 0, false, NAN, NAN, NAN, NAN, -1 };
+// VOACAP reliability of one region: [UTC hour 0..23][band 80 60 40 30 20 17 15 12 10 m] in percent
+struct VcData { bool valid; uint32_t ms; uint8_t rel[24][VC_BANDS]; };
+static VcData         g_vc[VC_REGIONS];          // written by the network task (under g_mux), read by the UI
 static volatile bool  g_stormNew = false;        // a new answer is waiting to be processed
 static SpaceData      g_data = { NAN, NAN, NAN, -1, -1, false, false, 0, 0, false, NAN, NAN, 0, -1, NAN, "" };
 static volatile bool  g_dirty = false;                 // new data waiting to be displayed
@@ -435,7 +477,7 @@ static bool    useLocal = false;                // false = clock shows UTC, true
 
 // Touch zones. NOTE: must stay above the first function - the Arduino IDE inserts
 // auto-generated function prototypes there and they need this type.
-enum Zone { Z_NONE, Z_LUF, Z_CORNER, Z_STATS, Z_CLOCK, Z_BAR_LEFT, Z_BAR_RIGHT, Z_GEAR };
+enum Zone { Z_NONE, Z_LUF, Z_MID, Z_CORNER, Z_STATS, Z_CLOCK, Z_BAR_LEFT, Z_BAR_RIGHT, Z_GEAR };
 
 // ----------------------------------------------------------------------------
 TFT_eSPI tft = TFT_eSPI();
@@ -445,7 +487,7 @@ static lv_disp_drv_t      disp_drv;
 static lv_color_t        *frame_buf = nullptr;
 
 static lv_obj_t *capsule, *sepA, *sepB;
-static lv_obj_t *lblLufCap, *lblLuf, *lblMufCap, *lblMuf, *lblUnit, *lblAlert;
+static lv_obj_t *lblLufCap, *lblLuf, *lblMufCap, *lblMuf, *lblUnit, *lblUnit2, *lblAlert;
 static lv_obj_t *statsRow, *lblKCap, *lblK, *lblSfiCap, *lblSfi, *lblSnCap, *lblSn, *lblBCap, *lblB, *lblXrCap, *lblXr;
 static lv_obj_t *timeRow, *lblHH, *lblC1, *lblMM, *lblC2, *lblSS;   // clock with wider spaces around the colons
 static lv_obj_t *lblTime, *sanBox, *lblTimeCap, *lblTimeCap2;
@@ -1220,7 +1262,7 @@ static bool readStorm()
     url += String(qthLat, 4) + "," + String(latN, 4) + "," + String(qthLat, 4) + "," + String(latS, 4) + "," + String(qthLat, 4);
     url += "&longitude=";
     url += String(qthLong, 4) + "," + String(qthLong, 4) + "," + String(lonE, 4) + "," + String(qthLong, 4) + "," + String(lonW, 4);
-    url += "&current=weather_code,cape,lifted_index";
+    url += "&current=weather_code,cape,lifted_index,temperature_2m,pressure_msl";
 
     WiFiClientSecure sslClient;
     sslClient.setInsecure();
@@ -1244,6 +1286,8 @@ static bool readStorm()
     // The answer is an array of 5 objects, each with a "current":{...} part. Find them one by one.
     int level[5];
     float capeC = NAN, liC = NAN;                 // CAPE / lifted index of the centre point (shown in the diagnostic mode)
+    float tempC = NAN, pressC = NAN;              // temperature / sea-level pressure of the centre point (weather in the top field)
+    int   wmoC = -1;
     int found = 0, pos = 0;
     while (found < 5) {
         int k = body.indexOf("\"current\"", pos);
@@ -1254,12 +1298,18 @@ static bool readStorm()
         const String cur = body.substring(open, close + 1);
         pos = close + 1;
         float wmo = jsonNumber(cur, "\"weather_code\"");
+        const float wmoRaw = wmo;
         float cape = jsonNumber(cur, "\"cape\"");
         float li = jsonNumber(cur, "\"lifted_index\"");
         if (isnan(wmo))  wmo = 0.0f;             // missing / null values count as "nothing"
         if (isnan(cape)) cape = 0.0f;
         if (isnan(li))   li = 0.0f;
-        if (found == 0) { capeC = cape; liC = li; }
+        if (found == 0) {
+            capeC = cape; liC = li;
+            tempC  = jsonNumber(cur, "\"temperature_2m\"");
+            pressC = jsonNumber(cur, "\"pressure_msl\"");
+            wmoC   = isnan(wmoRaw) ? -1 : (int)(wmoRaw + 0.5f);
+        }
         level[found++] = stormLevel((int)(wmo + 0.5f), cape, li);
     }
     if (found != 5) {
@@ -1269,10 +1319,122 @@ static bool readStorm()
     Serial.printf("[STORM] C%d N%d E%d S%d W%d\n", level[0], level[1], level[2], level[3], level[4]);
 
     portENTER_CRITICAL(&g_mux);
-    g_storm = { level[0], level[1], level[2], level[3], level[4], true, capeC, liC };
+    g_storm = { level[0], level[1], level[2], level[3], level[4], true, capeC, liC, tempC, pressC, wmoC };
     g_stormNew = true;
     portEXIT_CRITICAL(&g_mux);
     return true;
+}
+
+// ----------------------------------------------------------------------------
+//  VOACAP band reliability (HamClock "fetchBandConditions" protocol of the OHB voacap-service, AGPLv3, protocol only)
+//  Answer: line 0 = 9 values for UTC hour 0, line 1 = echo of the parameters, then "<hour> v,v,...,v" for hours 1..23
+//  and a repeat of hour 0. The 9 values are the reliability (0..1) of 80, 60, 40, 30, 20, 17, 15, 12 and 10 m.
+// ----------------------------------------------------------------------------
+static int vcParseValues(const char *q, float *v)       // up to 9 comma separated numbers; returns how many
+{
+    int n = 0;
+    while (n < VC_BANDS) {
+        char *e = nullptr;
+        const double d = strtod(q, &e);
+        if (e == q) break;
+        v[n++] = (float)d;
+        q = e;
+        if (*q == ',') q++; else break;
+    }
+    return n;
+}
+
+// Parses the whole answer; false unless all 24 hours were found
+static bool vcParseBody(const String &body, VcData *out)
+{
+    bool have[24];
+    for (int h = 0; h < 24; h++) have[h] = false;
+    int pos = 0, lineNo = 0;
+    while (pos < (int)body.length()) {
+        int nl = body.indexOf('\n', pos);
+        if (nl < 0) nl = body.length();
+        String line = body.substring(pos, nl);
+        pos = nl + 1;
+        line.trim();
+        if (line.length() == 0) continue;
+        int hour = -1;
+        const char *q = line.c_str();
+        if (lineNo == 0) {
+            hour = 0;                                     // first line: the values of hour 0 without a prefix
+        } else {
+            char *e = nullptr;
+            const long h = strtol(q, &e, 10);
+            if (e != q && *e == ' ' && h >= 0 && h <= 23) { hour = (int)h; q = e + 1; }   // the echo line "100W,CW,..." is skipped here
+        }
+        lineNo++;
+        if (hour < 0) continue;
+        float v[VC_BANDS];
+        if (vcParseValues(q, v) != VC_BANDS) continue;
+        for (int b = 0; b < VC_BANDS; b++) {
+            int pct = (int)(v[b] * 100.0f + 0.5f);
+            if (pct < 0) pct = 0;
+            if (pct > 100) pct = 100;
+            out->rel[hour][b] = (uint8_t)pct;
+        }
+        have[hour] = true;
+    }
+    for (int h = 0; h < 24; h++) if (!have[h]) return false;
+    return true;
+}
+
+static bool readVoacapRegion(int r, int ssn, int year, int month)
+{
+    if (WiFi.status() != WL_CONNECTED) return false;
+    const VcRegion &g = cfg.vcReg[r];
+    String url = cfg.vcUrl;
+    url += (url.indexOf('?') >= 0) ? "&" : "?";
+    url += "YEAR=" + String(year) + "&MONTH=" + String(month);
+    url += "&RXLAT=" + String(g.lat, 2) + "&RXLNG=" + String(g.lon, 2);          // receiver: the region
+    url += "&TXLAT=" + String(qthLat, 3) + "&TXLNG=" + String(qthLong, 3);       // transmitter: home QTH
+    url += "&PATH=0&POW=" + String((int)cfg.vcPower) + "&MODE=" + String(vcMode[cfg.vcMode].code) + "&TOA=" + String(cfg.vcToa, 1);
+    if (ssn >= 0) url += "&ohb-ssn=" + String(ssn);
+
+    WiFiClientSecure sslClient;
+    WiFiClient       plainClient;
+    HTTPClient       http;
+    http.setTimeout(15000);
+    bool began;
+    if (url.startsWith("https")) {
+        sslClient.setInsecure();
+        sslClient.setTimeout(15);
+        began = http.begin(sslClient, url);
+    } else {
+        began = http.begin(plainClient, url);
+    }
+    if (!began) { Serial.println("[VOACAP] http.begin() failed"); return false; }
+    http.addHeader("User-Agent", HTTP_USER_AGENT);
+    const int code = http.GET();
+    Serial.printf("[VOACAP] %s HTTP %d\n", g.abbr, code);
+    if (code != HTTP_CODE_OK) { http.end(); return false; }
+    String body = http.getString();
+    http.end();
+
+    static VcData tmp;                                    // static: too big for the task stack
+    if (!vcParseBody(body, &tmp)) { Serial.println("[VOACAP] incomplete answer"); return false; }
+    tmp.valid = true;
+    tmp.ms = millis();
+    portENTER_CRITICAL(&g_mux);
+    g_vc[r] = tmp;
+    portEXIT_CRITICAL(&g_mux);
+    return true;
+}
+
+static void readVoacapAll()
+{
+    const time_t now = time(nullptr);
+    if (!timeIsValid(now) || cfg.vcUrl[0] == '\0') return;
+    struct tm u;
+    gmtime_r(&now, &u);
+    const int ssn = g_data.ssn;                           // sunspot number from hamqsl (-1: let the service estimate it)
+    int failures = 0;
+    for (int r = 0; r < VC_REGIONS && failures < 2; r++) {
+        if (readVoacapRegion(r, ssn, u.tm_year + 1900, u.tm_mon + 1)) failures = 0; else failures++;
+    }
 }
 
 // ----------------------------------------------------------------------------
@@ -1283,7 +1445,8 @@ enum : uint32_t {
     REQ_DAILY   = 2,     // together with REQ_NTP: this is the daily sync (update the drift estimate)
     REQ_IONO    = 4,     // MUF / foF2 / foE
     REQ_INDICES = 8,     // K / SFI
-    REQ_STORM   = 16     // storm check (Open-Meteo)
+    REQ_STORM   = 16,    // storm check + weather (Open-Meteo)
+    REQ_VOACAP  = 32     // VOACAP band reliability of the 6 regions
 };
 static TaskHandle_t  netTaskHandle = nullptr;
 static volatile bool netBusy = false;
@@ -1327,7 +1490,7 @@ static void runNetSession(uint32_t req)
             syncTime((req & REQ_DAILY) != 0);
             Serial.println("[NTP] sync done");
         }
-        if ((req & REQ_STORM) && cfg.stormOn) {
+        if (req & REQ_STORM) {                       // also with the storm alert off: the weather comes from this request
             bool ok = false;
             for (int i = 0; i < 2 && !ok; i++) {
                 ok = readStorm();
@@ -1354,6 +1517,7 @@ static void runNetSession(uint32_t req)
                 if (!ok && i < 2) vTaskDelay(pdMS_TO_TICKS(1000));
             }
         }
+        if (req & REQ_VOACAP) readVoacapAll();
         WiFi.disconnect(true);
         WiFi.mode(WIFI_OFF);
     }
@@ -1526,14 +1690,23 @@ static void setHidden(lv_obj_t *o, bool hidden)
 static lv_obj_t *inNormal(lv_obj_t *o) { if (nNormal < 24) normalObjs[nNormal++] = o; return o; }
 static lv_obj_t *inDiag(lv_obj_t *o)   { if (nDiag < 12)   diagObjs[nDiag++]     = o; return o; }
 
-// Puts a caption (a 70 px wide, centered label) in the middle of the reading under it. The reading is left aligned at
-// SIDE_MARGIN (LUF) or right aligned at UI_W - SIDE_MARGIN (MUF); its width follows the text.
-static void centerCaption(lv_obj_t *cap, lv_obj_t *val, bool rightAligned)
+// Puts the caption and the small "MHz" behind it (a half character apart, on one baseline) in the middle of the reading
+// under them. The reading is left aligned at SIDE_MARGIN (LUF) or right aligned at UI_W - SIDE_MARGIN (MUF); its width follows the text.
+static void placeCaption(lv_obj_t *cap, lv_obj_t *unit, lv_obj_t *val, bool rightAligned)
 {
-    lv_point_t sz;
-    lv_txt_get_size(&sz, lv_label_get_text(val), FONT_VALUE, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    const lv_coord_t cx = rightAligned ? (UI_W - SIDE_MARGIN - sz.x / 2) : (SIDE_MARGIN + sz.x / 2);
-    lv_obj_set_x(cap, cx - lv_obj_get_width(cap) / 2);
+    lv_point_t v, c, u;
+    lv_txt_get_size(&v, lv_label_get_text(val),  FONT_VALUE,   0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&c, lv_label_get_text(cap),  FONT_CAPTION, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&u, lv_label_get_text(unit), FONT_TINY,    0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    const lv_coord_t gap = 4;
+    const lv_coord_t cx  = rightAligned ? (UI_W - SIDE_MARGIN - v.x / 2) : (SIDE_MARGIN + v.x / 2);
+    const lv_coord_t x0  = cx - (c.x + gap + u.x) / 2;
+    lv_obj_set_width(cap, c.x + 2);
+    lv_obj_set_x(cap, x0);
+    lv_obj_set_width(unit, u.x + 2);
+    lv_obj_set_x(unit, x0 + c.x + gap);
+    const lv_coord_t capBase = lv_obj_get_y(cap) + FONT_CAPTION->line_height - FONT_CAPTION->base_line;
+    lv_obj_set_y(unit, capBase - (FONT_TINY->line_height - FONT_TINY->base_line));      // same baseline as the caption
 }
 
 // One item of the K / SFI / SN / B / X-ray row: a blue caption and its value side by side (a half-space apart)
@@ -1660,12 +1833,166 @@ static void maximTick()
 }
 
 // Normal view <-> diagnostic mode: colours, visibility and the vertical position of the clock
+// ---- the middle of the top field: date + weather / bands / VOACAP chart ----
+enum { TM_DATE = 0, TM_BANDS = 1, TM_CHART = 2 };
+#define MID_X        96                          // the middle field: x 96 ... 223
+#define MID_W        128
+#define VC_CH_X0     118                         // chart: 24 hours x 8 bands, 4 x 5 px cells
+#define VC_CH_Y0      16
+#define VC_CELL_W      4
+#define VC_CELL_H      5
+#define VC_CH_ROWS     8
+#define VC_CH_W      (24 * VC_CELL_W)
+#define VC_CH_H      (VC_CH_ROWS * VC_CELL_H)
+static const int vcRowBand[VC_CH_ROWS] = { 8, 7, 6, 5, 4, 3, 2, 0 };   // rows top -> bottom: 10 12 15 17 20 30 40 80 m (60 m is left out)
+#define COL_BAND_GREY 0x545C66
+static int      topMode   = TM_DATE;
+static bool     midCovered = false;              // an alert is blinking over the middle field
+static int      vcShown   = 0;                   // region now in the chart
+static uint32_t vcSwitchMs = 0;
+static float    topLuf = NAN, topMuf = NAN;      // the LUF / MUF now on the screen (for the band colours)
+static lv_obj_t *lblDate, *wxRow, *lblWxT, *lblWxP, *lblWxTr, *lblWxSky;
+static lv_obj_t *bandRow[2], *lblBandOpen[10], *chartBox, *lblChartReg, *lblChartRow[4], *lblChartNone;
+
+static bool vcValid(int r)
+{
+    return r >= 0 && r < VC_REGIONS && g_vc[r].valid && (uint32_t)(millis() - g_vc[r].ms) < VC_STALE_MS;
+}
+
+static void vcNextRegion()                       // next region that has data
+{
+    for (int k = 1; k <= VC_REGIONS; k++) {
+        const int r = (vcShown + k) % VC_REGIONS;
+        if (vcValid(r)) { vcShown = r; return; }
+    }
+}
+
+static void applyTopMid()
+{
+    const bool show = !diagMode && !midCovered;
+    const bool data = vcValid(vcShown);
+    const bool ch   = show && topMode == TM_CHART;
+    setHidden(lblDate,    !(show && topMode == TM_DATE));
+    setHidden(wxRow,      !(show && topMode == TM_DATE));
+    setHidden(bandRow[0], !(show && topMode == TM_BANDS));
+    setHidden(bandRow[1], !(show && topMode == TM_BANDS));
+    setHidden(chartBox,    !(ch && data));
+    setHidden(lblChartReg, !(ch && data));
+    for (int k = 0; k < 4; k++) setHidden(lblChartRow[k], !(ch && data));
+    setHidden(lblChartNone, !(ch && !data));
+    if (ch && data) {
+        lv_label_set_text(lblChartReg, cfg.vcReg[vcShown].abbr);
+        lv_obj_invalidate(chartBox);
+    } else if (ch) {
+        lv_label_set_text(lblChartNone, cfg.vcUrl[0] ? "no VOACAP data yet" : "VOACAP: set server\n(long press here)");
+    }
+}
+
+// Bands that lie inside LUF ... MUF are green, the others dark grey
+static const float bandMHz[10] = { 14.1f, 18.1f, 21.2f, 24.9f, 28.1f, 1.85f, 3.6f, 5.35f, 7.1f, 10.12f };   // 20 17 15 12 10 | 160 80 60 40 30
+static void bandColorsUpdate()
+{
+    for (int i = 0; i < 10; i++) {
+        const bool inside = !isnan(topMuf) && bandMHz[i] <= topMuf && (isnan(topLuf) || bandMHz[i] >= topLuf);
+        lv_obj_set_style_text_color(lblBandOpen[i], lv_color_hex(inside ? COL_OK : COL_BAND_GREY), 0);
+    }
+}
+
+// The chart: reliability of the region now shown, 24 UTC hours x 8 bands; a white tick marks the current UTC hour
+static void chartDrawCb(lv_event_t *e)
+{
+    if (!vcValid(vcShown)) return;
+    lv_obj_t      *obj = lv_event_get_target(e);
+    lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+    VcData d;
+    portENTER_CRITICAL(&g_mux);
+    d = g_vc[vcShown];
+    portEXIT_CRITICAL(&g_mux);
+    lv_area_t box;
+    lv_obj_get_coords(obj, &box);
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.bg_opa = LV_OPA_COVER;
+    dsc.radius = 0;
+    const int x0 = box.x1, y0 = box.y1 + 4;                       // the 4 px above the cells hold the "now" tick
+    for (int r = 0; r < VC_CH_ROWS; r++) {
+        for (int h = 0; h < 24; h++) {
+            const int pct = d.rel[h][vcRowBand[r]];
+            const uint32_t c = (pct >= 65) ? 0x3CC85A : (pct >= 35) ? 0xF0C828 : (pct >= 10) ? 0xDC3C3C : 0x142234;
+            dsc.bg_color = lv_color_hex(c);
+            fillRect(ctx, &dsc, x0 + h * VC_CELL_W, y0 + r * VC_CELL_H, VC_CELL_W - 1, VC_CELL_H - 1);
+        }
+    }
+    const time_t now = time(nullptr);
+    if (timeIsValid(now)) {
+        dsc.bg_color = lv_color_hex(0xFFFFFF);
+        fillRect(ctx, &dsc, x0 + (int)((now / 3600) % 24) * VC_CELL_W, box.y1 + 1, VC_CELL_W - 1, 2);
+    }
+}
+
+static lv_obj_t *mkRow(lv_coord_t x, lv_coord_t y, lv_coord_t w, lv_coord_t h, lv_coord_t gap)
+{
+    lv_obj_t *r = lv_obj_create(lv_scr_act());
+    lv_obj_remove_style_all(r);
+    lv_obj_set_size(r, w, h);
+    lv_obj_set_pos(r, x, y);
+    lv_obj_clear_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(r, gap, 0);
+    return r;
+}
+
+static lv_obj_t *mkRowLabel(lv_obj_t *row, const lv_font_t *font, uint32_t color, const char *text)
+{
+    lv_obj_t *l = lv_label_create(row);
+    lv_obj_set_style_text_font(l, font, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+    lv_label_set_text(l, text);
+    return l;
+}
+
+static void buildTopMid()
+{
+    // 1. date + weather
+    lblDate = mkLabel(FONT_UNIT, COL_VALUE, MID_X, 16, MID_W, LV_TEXT_ALIGN_CENTER, "");
+    wxRow   = mkRow(MID_X, 36, MID_W, 16, 5);
+    lblWxT   = mkRowLabel(wxRow, FONT_SMALL, COL_VALUE, "--");
+    lblWxP   = mkRowLabel(wxRow, FONT_SMALL, COL_VALUE, "----");
+    lblWxTr  = mkRowLabel(wxRow, FONT_SMALL, COL_OK, "");
+    lblWxSky = mkRowLabel(wxRow, FONT_SMALL, 0xB4E1FF, "");
+    // 2. the bands (each label has its own colour)
+    static const char *const topBands[5] = { "20", "17", "15", "12", "10" };
+    static const char *const botBands[5] = { "160", "80", "60", "40", "30" };
+    bandRow[0] = mkRow(MID_X, 17, MID_W, 16, 9);
+    bandRow[1] = mkRow(MID_X, 34, MID_W, 16, 9);
+    for (int i = 0; i < 5; i++) lblBandOpen[i]     = mkRowLabel(bandRow[0], FONT_SMALL, COL_BAND_GREY, topBands[i]);
+    for (int i = 0; i < 5; i++) lblBandOpen[5 + i] = mkRowLabel(bandRow[1], FONT_SMALL, COL_BAND_GREY, botBands[i]);
+    // 3. VOACAP chart: cells, band labels on the left, the region abbreviation (orange) in the top right corner
+    chartBox = lv_obj_create(lv_scr_act());
+    lv_obj_remove_style_all(chartBox);
+    lv_obj_set_size(chartBox, VC_CH_W, VC_CH_H + 4);
+    lv_obj_set_pos(chartBox, VC_CH_X0, VC_CH_Y0 - 4);
+    lv_obj_clear_flag(chartBox, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(chartBox, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(chartBox, chartDrawCb, LV_EVENT_DRAW_MAIN, NULL);
+    static const char *const rowTxt[4] = { "10", "15", "20", "40" };      // every second row (0, 2, 4, 6)
+    for (int k = 0; k < 4; k++)
+        lblChartRow[k] = mkLabel(FONT_CAPTION, COL_VALUE, VC_CH_X0 - 3 - 20, VC_CH_Y0 + 2 * k * VC_CELL_H - 3, 20, LV_TEXT_ALIGN_RIGHT, rowTxt[k]);
+    lblChartReg  = mkLabel(FONT_CAPTION, COL_UNIT, VC_CH_X0 + VC_CH_W - 44, VC_CH_Y0 - 1, 44, LV_TEXT_ALIGN_RIGHT, "");
+    lblChartNone = mkLabel(FONT_SMALL, COL_BLUE_CAPTION, MID_X, 20, MID_W, LV_TEXT_ALIGN_CENTER, "");
+    lv_label_set_long_mode(lblChartNone, LV_LABEL_LONG_WRAP);
+}
+
 static void applyView()
 {
     for (int i = 0; i < nNormal; i++) setHidden(normalObjs[i], diagMode);
     for (int i = 0; i < nDiag;   i++) setHidden(diagObjs[i],   !diagMode);
     if (diagMode) setHidden(lblAlert, true);
     alertShown = (const char *)1;                    // forces updateAlert() to redraw
+    midCovered = false;
+    applyTopMid();
 
     lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(diagMode ? COL_ORANGE_SCREEN : COL_SCREEN_BG), 0);
     lv_obj_set_style_bg_color(capsule, lv_color_hex(diagMode ? COL_ORANGE_BG : COL_CAP_BG), 0);
@@ -1724,15 +2051,17 @@ static void buildUi()
 
     // ---- top row: LUF - MUF  MHz ----
     const lv_coord_t R = UI_W - SIDE_MARGIN;                       // right edge of the content
-    lblLufCap = inNormal(mkLabel(FONT_CAPTION, COL_BLUE_CAPTION, SIDE_MARGIN, 12, 70, LV_TEXT_ALIGN_CENTER, "LUF"));
+    lblLufCap = inNormal(mkLabel(FONT_CAPTION, COL_BLUE_CAPTION, SIDE_MARGIN, 12, 40, LV_TEXT_ALIGN_LEFT, "LUF"));
     lblLuf    = inNormal(mkLabel(FONT_VALUE,   COL_VALUE,        SIDE_MARGIN, 22, 80, LV_TEXT_ALIGN_LEFT, "--"));
-    lblMufCap = inNormal(mkLabel(FONT_CAPTION, COL_BLUE_CAPTION, R - 70, 12, 70, LV_TEXT_ALIGN_CENTER, "MUF"));
+    lblMufCap = inNormal(mkLabel(FONT_CAPTION, COL_BLUE_CAPTION, R - 40, 12, 40, LV_TEXT_ALIGN_LEFT, "MUF"));
     lblMuf    = inNormal(mkLabel(FONT_VALUE,   COL_VALUE,        R - 80, 22, 80, LV_TEXT_ALIGN_RIGHT, "--"));
-    centerCaption(lblLufCap, lblLuf, false);
-    centerCaption(lblMufCap, lblMuf, true);
-    // "MHz" (and the alert that replaces it) sit on the baseline of the LUF / MUF readings, 2 px higher
+    lblUnit   = inNormal(mkLabel(FONT_TINY, COL_UNIT, SIDE_MARGIN, 14, 30, LV_TEXT_ALIGN_LEFT, "MHz"));   // small amber "MHz" right behind the caption
+    lblUnit2  = inNormal(mkLabel(FONT_TINY, COL_UNIT, R - 40, 14, 30, LV_TEXT_ALIGN_LEFT, "MHz"));
+    placeCaption(lblLufCap, lblUnit,  lblLuf, false);
+    placeCaption(lblMufCap, lblUnit2, lblMuf, true);
+    buildTopMid();
+    // an alert blinks over the middle field, on the baseline of the LUF / MUF readings
     const lv_coord_t unitY = 22 + (FONT_VALUE->line_height - FONT_VALUE->base_line) - 2 - (FONT_UNIT->line_height - FONT_UNIT->base_line);
-    lblUnit   = inNormal(mkLabel(FONT_UNIT,    COL_UNIT,         UI_W / 2 - 40, unitY, 80, LV_TEXT_ALIGN_CENTER, "MHz"));
     lblAlert  = mkLabel(FONT_UNIT, ALERT_COLOR, UI_W / 2 - 62, unitY, 124, LV_TEXT_ALIGN_CENTER, "");
     lv_obj_add_flag(lblAlert, LV_OBJ_FLAG_HIDDEN);
 
@@ -2027,7 +2356,8 @@ static void updateAlert()
     alertShown = want;
     if (want != nullptr) lv_label_set_text(lblAlert, want);
     setHidden(lblAlert, want == nullptr);
-    setHidden(lblUnit, diagMode || want != nullptr);     // "MHz" is hidden while an alert is shown
+    midCovered = (want != nullptr);                      // the alert covers the middle field while it is on
+    applyTopMid();
 }
 
 // Sets the text and the colour (white / bright orange) of one value in the indices row
@@ -2045,12 +2375,16 @@ static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, int s
     fmtFreq(buf, sizeof(buf), lufMHz, 1);
     lv_label_set_text(lblLuf, buf);
     lv_label_set_text(lblLufCap, lufStar ? "*LUF" : "LUF");        // "*" = estimated without foE
-    centerCaption(lblLufCap, lblLuf, false);
 
     fmtFreq(buf, sizeof(buf), mufMHz, 1);
     lv_label_set_text(lblMuf, buf);
-    centerCaption(lblMufCap, lblMuf, true);
-    lv_label_set_text(lblUnit, backupStation ? "*MHz" : "MHz");    // "*" = data from the backup station
+    lv_label_set_text(lblUnit,  backupStation ? "*MHz" : "MHz");   // "*" = data from the backup station
+    lv_label_set_text(lblUnit2, backupStation ? "*MHz" : "MHz");
+    placeCaption(lblLufCap, lblUnit,  lblLuf, false);
+    placeCaption(lblMufCap, lblUnit2, lblMuf, true);
+    topLuf = lufMHz;
+    topMuf = mufMHz;
+    bandColorsUpdate();
 
     char vb[12];
     if (k >= 0) snprintf(vb, sizeof(vb), "%d", k); else snprintf(vb, sizeof(vb), "--");
@@ -2277,6 +2611,60 @@ static void stormEnd(bool refreshData)
     if (refreshData) requestNet(REQ_IONO | REQ_INDICES);   // the data may have gone stale meanwhile
 }
 
+// ---- weather (from the storm check) and the 3 h pressure trend ----
+static float    wxTemp = NAN;                   // [deg C]
+static int      wxPress = 0;                    // sea-level pressure [hPa], integer
+static int      wxWmo = -1;                     // WMO weather code
+static uint32_t wxMs = 0;                       // millis() of the last answer
+static bool     wxHave = false;
+#define PRESS_HIST_N 20
+static time_t   pressT[PRESS_HIST_N];           // pressure history: time and integer hPa
+static int      pressV[PRESS_HIST_N];
+static int      pressN = 0;
+
+static void pressureAdd(time_t t, int hpa)
+{
+    int j = 0;                                   // forget what is older than ~3 h
+    for (int i = 0; i < pressN; i++) if (t - pressT[i] <= 190 * 60) { pressT[j] = pressT[i]; pressV[j] = pressV[i]; j++; }
+    pressN = j;
+    if (pressN > 0 && t - pressT[pressN - 1] < 10 * 60) { pressV[pressN - 1] = hpa; return; }   // fast checks: one sample per 10 min
+    if (pressN == PRESS_HIST_N) {
+        for (int i = 1; i < PRESS_HIST_N; i++) { pressT[i - 1] = pressT[i]; pressV[i - 1] = pressV[i]; }
+        pressN--;
+    }
+    pressT[pressN] = t;
+    pressV[pressN] = hpa;
+    pressN++;
+}
+
+// Trend over ~3 h: the mean of the 3 newest integer readings against the mean of the 3 oldest ones (integers, so that
+// "no change" can happen). 1 = rising, 0 = steady, -1 = falling, 2 = not enough data yet.
+static int pressureTrend()
+{
+    if (pressN < 4 || pressT[pressN - 1] - pressT[0] < 90 * 60) return 2;
+    const int oldAvg = (pressV[0] + pressV[1] + pressV[2] + 1) / 3;
+    const int newAvg = (pressV[pressN - 1] + pressV[pressN - 2] + pressV[pressN - 3] + 1) / 3;
+    const int d = newAvg - oldAvg;
+    return (d >= 1) ? 1 : (d <= -1) ? -1 : 0;
+}
+
+static void weatherUpdate(const StormData &d)
+{
+    if (!isnan(d.tempC) || !isnan(d.pressHpa) || d.wmo >= 0) {
+        wxTemp  = d.tempC;
+        wxWmo   = d.wmo;
+        wxMs    = millis();
+        wxHave  = true;
+        if (!isnan(d.pressHpa)) {
+            wxPress = (int)lroundf(d.pressHpa);
+            const time_t now = time(nullptr);
+            if (timeIsValid(now)) pressureAdd(now, wxPress);
+        } else {
+            wxPress = 0;
+        }
+    }
+}
+
 // Takes a new storm answer from the network task and updates the storm mode
 static void stormProcessResult()
 {
@@ -2287,6 +2675,8 @@ static void stormProcessResult()
     g_stormNew = false;
     portEXIT_CRITICAL(&g_mux);
     if (!d.valid) return;                       // failed check: nothing changes
+    weatherUpdate(d);                           // weather of the top field (temperature, pressure + trend, sky)
+    if (!cfg.stormOn) return;                   // storm alert off: the weather was the only purpose of this check
 
     stormSig[0] = d.c; stormSig[1] = d.n; stormSig[2] = d.e; stormSig[3] = d.s; stormSig[4] = d.w;
     stormMax = 0;
@@ -2304,6 +2694,66 @@ static void stormProcessResult()
     } else if (stormMode) {
         if (++stormZeroPolls >= STORM_CLEAR_POLLS) stormEnd(inDownloadWindow(time(nullptr)));
     }
+}
+
+static const char *wmoText(int c)                // WMO weather code -> a short word
+{
+    if (c < 0)  return "";
+    if (c == 0) return "Clear";
+    if (c == 1) return "Fair";
+    if (c == 2) return "P. cloudy";
+    if (c == 3) return "Cloudy";
+    if (c == 45 || c == 48) return "Fog";
+    if (c >= 51 && c <= 57) return "Drizzle";
+    if (c >= 61 && c <= 67) return "Rain";
+    if ((c >= 71 && c <= 77) || c == 85 || c == 86) return "Snowy";
+    if (c >= 80 && c <= 82) return "Showers";
+    if (c >= 95) return "Storm";
+    return "";
+}
+
+// Middle of the top field: texts once a second, chart region every 15 s, visibility when something changed
+static void topMidTick()
+{
+    const uint32_t nowMs = millis();
+    if (topMode == TM_CHART) {
+        if (!vcValid(vcShown)) vcNextRegion();
+        if ((uint32_t)(nowMs - vcSwitchMs) >= VC_CHART_PERIOD_MS) { vcSwitchMs = nowMs; vcNextRegion(); }
+    }
+    static int lastSig = -1;
+    const int sig = topMode + 4 * vcShown + 32 * (diagMode ? 1 : 0) + 64 * (midCovered ? 1 : 0) + 128 * (vcValid(vcShown) ? 1 : 0);
+    if (sig != lastSig) { lastSig = sig; applyTopMid(); }
+
+    static time_t lastSec = (time_t)-1;
+    const time_t now = time(nullptr);
+    if (now == lastSec) return;
+    lastSec = now;
+    if (diagMode) return;
+
+    static char dateTxt[20] = "x", tTxt[12] = "x", pTxt[8] = "x", skyTxt[14] = "x";
+    static int  lastTr = 99;
+    char buf[20] = "--";
+    if (timeIsValid(now)) {
+        struct tm t;
+        if (useLocal) localtime_r(&now, &t); else gmtime_r(&now, &t);   // the same time base as the clock
+        strftime(buf, sizeof(buf), "%a %d.%m.%Y", &t);
+    }
+    if (strcmp(buf, dateTxt)) { strcpy(dateTxt, buf); lv_label_set_text(lblDate, buf); }
+
+    const bool fresh = wxHave && (uint32_t)(nowMs - wxMs) < WX_STALE_MS;
+    if (fresh && !isnan(wxTemp)) snprintf(buf, sizeof(buf), "%d\xC2\xB0" "C", (int)lroundf(wxTemp)); else snprintf(buf, sizeof(buf), "--");
+    if (strcmp(buf, tTxt)) { strcpy(tTxt, buf); lv_label_set_text(lblWxT, buf); }
+    if (fresh && wxPress > 0) snprintf(buf, sizeof(buf), "%d", wxPress); else snprintf(buf, sizeof(buf), "----");
+    if (strcmp(buf, pTxt)) { strcpy(pTxt, buf); lv_label_set_text(lblWxP, buf); }
+    snprintf(buf, sizeof(buf), "%s", fresh ? wmoText(wxWmo) : "");
+    if (strcmp(buf, skyTxt)) { strcpy(skyTxt, buf); lv_label_set_text(lblWxSky, buf); }
+    const int tr = (fresh && wxPress > 0) ? pressureTrend() : 2;
+    if (tr != lastTr) {
+        lastTr = tr;
+        lv_label_set_text(lblWxTr, tr == 1 ? LV_SYMBOL_UP : tr == -1 ? LV_SYMBOL_DOWN : tr == 0 ? "-" : "");
+        lv_obj_set_style_text_color(lblWxTr, lv_color_hex(tr == 1 ? COL_OK : tr == -1 ? COL_WARN : COL_VALUE), 0);
+    }
+    if (topMode == TM_CHART && vcValid(vcShown) && !midCovered) lv_obj_invalidate(chartBox);   // moves the "now" tick
 }
 
 static void scheduler()
@@ -2349,9 +2799,10 @@ static void scheduler()
             const int minutes = (lt.tm_hour - DOWNLOAD_HOUR_FROM) * 60 + lt.tm_min;
             if (minutes % STORM_POLL_NORMAL_MIN == 0) {
                 const int n = minutes / STORM_POLL_NORMAL_MIN;
-                if (cfg.stormOn) req |= REQ_STORM;
+                req |= REQ_STORM;                                        // weather + storm (the storm alert itself can be off)
                 if (n % STORM_IONO_EVERY == 0)    req |= REQ_IONO;
                 if (n % STORM_INDICES_EVERY == 0) req |= REQ_INDICES;
+                if (n % STORM_VOACAP_EVERY == 0 && cfg.vcUrl[0]) req |= REQ_VOACAP;
             }
         }
         if (t.tm_hour == NTP_DAILY_HOUR_UTC && t.tm_min == 15) req |= REQ_NTP | REQ_DAILY;
@@ -2507,8 +2958,29 @@ static void settingsLoad()
     cfg.offHour = prefs.getUChar("offH", cfg.offHour);
     cfg.esNA    = prefs.getUChar("esNA", cfg.esNA);
     cfg.stormOn = prefs.getUChar("stormOn", cfg.stormOn);
+    t = prefs.getString("vcUrl", cfg.vcUrl);
+    snprintf(cfg.vcUrl, sizeof(cfg.vcUrl), "%s", t.c_str());
+    cfg.vcPower = prefs.getUShort("vcPow", cfg.vcPower);
+    cfg.vcMode  = prefs.getUChar("vcMode", cfg.vcMode);
+    cfg.vcToa   = prefs.getFloat("vcToa", cfg.vcToa);
+    for (int i = 0; i < VC_REGIONS; i++) {
+        char k[12];
+        snprintf(k, sizeof(k), "vr%da", i);  t = prefs.getString(k, cfg.vcReg[i].abbr);
+        snprintf(cfg.vcReg[i].abbr, sizeof(cfg.vcReg[i].abbr), "%s", t.c_str());
+        snprintf(k, sizeof(k), "vr%dn", i);  t = prefs.getString(k, cfg.vcReg[i].name);
+        snprintf(cfg.vcReg[i].name, sizeof(cfg.vcReg[i].name), "%s", t.c_str());
+        snprintf(k, sizeof(k), "vr%dla", i); cfg.vcReg[i].lat = prefs.getFloat(k, cfg.vcReg[i].lat);
+        snprintf(k, sizeof(k), "vr%dlo", i); cfg.vcReg[i].lon = prefs.getFloat(k, cfg.vcReg[i].lon);
+    }
     prefs.end();
     // sanity of the stored values
+    if (cfg.vcPower < 1 || cfg.vcPower > 1500) cfg.vcPower = 100;
+    if (cfg.vcMode >= VC_MODE_COUNT)           cfg.vcMode = 0;
+    if (!(cfg.vcToa >= 0.0f && cfg.vcToa <= 60.0f)) cfg.vcToa = 3.0f;
+    for (int i = 0; i < VC_REGIONS; i++) {
+        if (!(cfg.vcReg[i].lat >= -90.0f && cfg.vcReg[i].lat <= 90.0f))    cfg.vcReg[i].lat = 0.0f;
+        if (!(cfg.vcReg[i].lon >= -180.0f && cfg.vcReg[i].lon <= 180.0f))  cfg.vcReg[i].lon = 0.0f;
+    }
     if (cfg.tz >= TZ_COUNT) cfg.tz = TZ_DEFAULT_INDEX;
     if (cfg.onHour > 23)    cfg.onHour  = ON_HOUR_DEFAULT;
     if (cfg.offHour > 23)   cfg.offHour = OFF_HOUR_DEFAULT;
@@ -2532,6 +3004,17 @@ static void settingsSave()
     prefs.putUChar("offH", cfg.offHour);
     prefs.putUChar("esNA", cfg.esNA);
     prefs.putUChar("stormOn", cfg.stormOn);
+    prefs.putString("vcUrl", cfg.vcUrl);
+    prefs.putUShort("vcPow", cfg.vcPower);
+    prefs.putUChar("vcMode", cfg.vcMode);
+    prefs.putFloat("vcToa", cfg.vcToa);
+    for (int i = 0; i < VC_REGIONS; i++) {
+        char k[12];
+        snprintf(k, sizeof(k), "vr%da", i);  prefs.putString(k, cfg.vcReg[i].abbr);
+        snprintf(k, sizeof(k), "vr%dn", i);  prefs.putString(k, cfg.vcReg[i].name);
+        snprintf(k, sizeof(k), "vr%dla", i); prefs.putFloat(k, cfg.vcReg[i].lat);
+        snprintf(k, sizeof(k), "vr%dlo", i); prefs.putFloat(k, cfg.vcReg[i].lon);
+    }
     prefs.putUChar("backlight", (uint8_t)backlightLevel);
     prefs.end();
 }
@@ -2548,19 +3031,25 @@ static void settingsSave()
 #define SET_PER_PAGE      6                      // rows per page
 #define SET_PAGES         2
 
-enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_ST2, SI_ON, SI_OFF, SI_ES, SI_STORM, SI_COUNT };
+// Main menu: SI_SSID ... SI_STORM (2 pages). VOACAP menu: SI_VC_URL ... SI_VC_TOA (page 1) and the 6 regions (page 2).
+enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_ST2, SI_ON, SI_OFF, SI_ES, SI_STORM,
+                 SI_VC_URL, SI_VC_POW, SI_VC_MODE, SI_VC_TOA, SI_VC_R0, SI_VC_R1, SI_VC_R2, SI_VC_R3, SI_VC_R4, SI_VC_R5, SI_COUNT };
 static const char *const settingName[SI_COUNT] = {
     "WiFi SSID", "WiFi password", "Background brightness", "QTH latitude", "QTH longitude", "Local time zone",
-    "Ionosonde", "Backup ionosonde", "Screen / data ON from", "Screen OFF from", "E sporadic alert", "Storm alert"
+    "Ionosonde", "Backup ionosonde", "Screen / data ON from", "Screen OFF from", "E sporadic alert", "Storm alert",
+    "Server URL", "Power", "Emission", "Min. take-off angle", "", "", "", "", "", ""
 };
 // What changed while the menu was open: decides which downloads are repeated when it is closed
-enum { CH_WIFI = 1, CH_STATION = 2, CH_QTH = 4, CH_ES = 8, CH_STORM = 16 };
+enum { CH_WIFI = 1, CH_STATION = 2, CH_QTH = 4, CH_ES = 8, CH_STORM = 16, CH_VOACAP = 32 };
 static uint8_t   settingsChanged = 0;
 
 static lv_obj_t *setRoot = nullptr;              // the settings screen (capsule + the current page)
 static lv_obj_t *setPageBox = nullptr;           // title, rows and buttons of the current page
 static int       setPage = 0;                    // 0 .. SET_PAGES - 1
 static lv_obj_t *setRowVal[SI_COUNT];            // value label of every row
+static lv_obj_t *setRowName[SI_COUNT];           // name label of every row (the region rows show "abbreviation  name")
+static int       setMenu = 0;                    // 0 = main menu, 1 = VOACAP menu
+static int       edStep = 0;                     // region editor: 0 abbreviation, 1 name, 2 latitude, 3 longitude
 static lv_obj_t *ovRoot  = nullptr;              // editor on top of the list (keyboard / picker / brightness)
 static lv_obj_t *edTa = nullptr, *edKb = nullptr, *edRoller = nullptr, *edSlider = nullptr, *edValLbl = nullptr, *edErr = nullptr;
 static int       editItem = -1;
@@ -2597,6 +3086,19 @@ static void settingValueText(int id, char *out, size_t n)
     case SI_OFF:    snprintf(out, n, "%02d:00", cfg.offHour); break;
     case SI_ES:     snprintf(out, n, "%s", cfg.esNA ? "North America" : "Europe"); break;
     case SI_STORM:  snprintf(out, n, "%s", cfg.stormOn ? "ON" : "OFF"); break;
+    case SI_VC_URL: {
+        const char *u = cfg.vcUrl;
+        if (!u[0]) { snprintf(out, n, "(not set)"); break; }
+        if (strncmp(u, "https://", 8) == 0) u += 8; else if (strncmp(u, "http://", 7) == 0) u += 7;
+        snprintf(out, n, "%s", u);
+        break;
+    }
+    case SI_VC_POW:  snprintf(out, n, "%d W", (int)cfg.vcPower); break;
+    case SI_VC_MODE: snprintf(out, n, "%s", vcMode[cfg.vcMode].name); break;
+    case SI_VC_TOA:  snprintf(out, n, "%.1f\xC2\xB0", cfg.vcToa); break;
+    case SI_VC_R0: case SI_VC_R1: case SI_VC_R2: case SI_VC_R3: case SI_VC_R4: case SI_VC_R5:
+        snprintf(out, n, "%.2f %.2f", cfg.vcReg[id - SI_VC_R0].lat, cfg.vcReg[id - SI_VC_R0].lon);
+        break;
     default:        out[0] = '\0';
     }
 }
@@ -2606,9 +3108,14 @@ static void settingsRefreshRows()
     if (!setRoot) return;
     for (int i = 0; i < SI_COUNT; i++) {
         if (!setRowVal[i]) continue;
-        char v[40];
+        char v[100];
         settingValueText(i, v, sizeof(v));
         lv_label_set_text(setRowVal[i], v);
+        if (i >= SI_VC_R0 && setRowName[i]) {                       // region rows: "NAE  New York"
+            char nm[28];
+            snprintf(nm, sizeof(nm), "%s  %s", cfg.vcReg[i - SI_VC_R0].abbr, cfg.vcReg[i - SI_VC_R0].name);
+            lv_label_set_text(setRowName[i], nm);
+        }
     }
 }
 
@@ -2681,12 +3188,76 @@ static bool parseNumber(const char *t, double lo, double hi, float *out)
     return true;
 }
 
+static void editorError(const char *msg)
+{
+    if (!edErr) return;
+    lv_label_set_text(edErr, msg);
+    lv_obj_set_style_text_color(edErr, lv_color_hex(0xFF8A8A), 0);
+}
+
+static void openKeyboardEditor(int id);
+
+// OK of the keyboard in the region editor (4 steps: abbreviation, name, latitude, longitude)
+static void regionEditorOk(const char *t)
+{
+    const int id = editItem;
+    VcRegion &g = cfg.vcReg[id - SI_VC_R0];
+    if (edStep <= 1) {
+        char buf[16];
+        snprintf(buf, sizeof(buf), "%s", t);
+        size_t len = strlen(buf);
+        while (len > 0 && buf[len - 1] == ' ') buf[--len] = '\0';
+        if (len == 0) { editorError("Invalid: the text must not be empty"); return; }
+        if (edStep == 0) snprintf(g.abbr, sizeof(g.abbr), "%s", buf);
+        else             snprintf(g.name, sizeof(g.name), "%s", buf);
+    } else {
+        float v;
+        const bool lat = (edStep == 2);
+        if (!parseNumber(t, lat ? -90.0 : -180.0, lat ? 90.0 : 180.0, &v)) {
+            editorError(lat ? "Invalid: latitude must be -90 ... 90" : "Invalid: longitude must be -180 ... 180");
+            return;
+        }
+        v = floorf(v * 100.0f + 0.5f) / 100.0f;                  // 2 decimals are enough here
+        if (lat) g.lat = v; else g.lon = v;
+    }
+    settingsChanged |= CH_VOACAP;
+    settingsSave();
+    settingsRefreshRows();
+    const int next = (edStep < 3) ? edStep + 1 : -1;
+    settingsCloseEditor();
+    if (next >= 0) { edStep = next; openKeyboardEditor(id); }   // the next field of the same region
+}
+
 // OK of the keyboard (text and number editors)
 static void editorKeyboardOkCb(lv_event_t *)
 {
     if (!edTa) return;
     const char *t = lv_textarea_get_text(edTa);
+    if (editItem >= SI_VC_R0) { regionEditorOk(t); return; }
     switch (editItem) {
+    case SI_VC_URL: {
+        char buf[sizeof(cfg.vcUrl)];
+        snprintf(buf, sizeof(buf), "%s", t);
+        size_t len = strlen(buf);
+        while (len > 0 && buf[len - 1] == ' ') buf[--len] = '\0';
+        snprintf(cfg.vcUrl, sizeof(cfg.vcUrl), "%s", buf);
+        settingsChanged |= CH_VOACAP;
+        break;
+    }
+    case SI_VC_POW: {
+        float v;
+        if (!parseNumber(t, 1.0, 1500.0, &v)) { editorError("Invalid: power must be 1 ... 1500 W"); return; }
+        cfg.vcPower = (uint16_t)(v + 0.5f);
+        settingsChanged |= CH_VOACAP;
+        break;
+    }
+    case SI_VC_TOA: {
+        float v;
+        if (!parseNumber(t, 0.0, 60.0, &v)) { editorError("Invalid: angle must be 0 ... 60 degrees"); return; }
+        cfg.vcToa = floorf(v * 10.0f + 0.5f) / 10.0f;
+        settingsChanged |= CH_VOACAP;
+        break;
+    }
     case SI_SSID: snprintf(cfg.ssid, sizeof(cfg.ssid), "%s", t); settingsChanged |= CH_WIFI; break;
     case SI_PASS: snprintf(cfg.pass, sizeof(cfg.pass), "%s", t); settingsChanged |= CH_WIFI; break;
     case SI_LAT:
@@ -2728,6 +3299,7 @@ static void editorPickerOkCb(lv_event_t *)
     case SI_ST2: if (sel >= 0 && sel < (int)IONO_COUNT) { snprintf(cfg.stBackup,  sizeof(cfg.stBackup),  "%s", ionoStation[sel].code); settingsChanged |= CH_STATION; } break;
     case SI_ON:  cfg.onHour  = (uint8_t)sel; break;
     case SI_OFF: cfg.offHour = (uint8_t)sel; break;
+    case SI_VC_MODE: if (sel >= 0 && sel < (int)VC_MODE_COUNT) { cfg.vcMode = (uint8_t)sel; settingsChanged |= CH_VOACAP; } break;
     default: break;
     }
     settingsSave();
@@ -2770,7 +3342,8 @@ static void openKeyboardEditor(int id)
 {
     editItem = id;
     ovRoot = setOverlay();
-    const bool number = (id == SI_LAT || id == SI_LON);
+    const bool region = (id >= SI_VC_R0);
+    const bool number = region ? (edStep >= 2) : (id == SI_LAT || id == SI_LON || id == SI_VC_POW || id == SI_VC_TOA);
 
     edTa = lv_textarea_create(ovRoot);
     lv_obj_set_pos(edTa, 8, 6);
@@ -2788,7 +3361,20 @@ static void openKeyboardEditor(int id)
     case SI_PASS: snprintf(cur, sizeof(cur), "%s", cfg.pass); lv_textarea_set_max_length(edTa, 64); break;
     case SI_LAT:  snprintf(cur, sizeof(cur), "%.3f", cfg.lat); lv_textarea_set_max_length(edTa, 9); break;
     case SI_LON:  snprintf(cur, sizeof(cur), "%.3f", cfg.lon); lv_textarea_set_max_length(edTa, 9); break;
-    default: break;
+    case SI_VC_URL: snprintf(cur, sizeof(cur), "%.69s", cfg.vcUrl); lv_textarea_set_max_length(edTa, sizeof(cfg.vcUrl) - 1); break;
+    case SI_VC_POW: snprintf(cur, sizeof(cur), "%d", (int)cfg.vcPower); lv_textarea_set_max_length(edTa, 4); break;
+    case SI_VC_TOA: snprintf(cur, sizeof(cur), "%.1f", cfg.vcToa); lv_textarea_set_max_length(edTa, 4); break;
+    default:
+        if (region) {
+            const VcRegion &g = cfg.vcReg[id - SI_VC_R0];
+            switch (edStep) {
+            case 0: snprintf(cur, sizeof(cur), "%s", g.abbr); lv_textarea_set_max_length(edTa, sizeof(g.abbr) - 1); break;
+            case 1: snprintf(cur, sizeof(cur), "%s", g.name); lv_textarea_set_max_length(edTa, sizeof(g.name) - 1); break;
+            case 2: snprintf(cur, sizeof(cur), "%.2f", g.lat); lv_textarea_set_max_length(edTa, 7); break;
+            default: snprintf(cur, sizeof(cur), "%.2f", g.lon); lv_textarea_set_max_length(edTa, 7); break;
+            }
+        }
+        break;
     }
     lv_textarea_set_text(edTa, cur);
 
@@ -2797,14 +3383,25 @@ static void openKeyboardEditor(int id)
     edKb = lv_keyboard_create(ovRoot);
     lv_obj_set_size(edKb, UI_W, UI_H - 66);
     lv_obj_set_pos(edKb, 0, 66);
-    lv_keyboard_set_mode(edKb, number ? LV_KEYBOARD_MODE_NUMBER : LV_KEYBOARD_MODE_TEXT_LOWER);
+    lv_keyboard_set_mode(edKb, number ? LV_KEYBOARD_MODE_NUMBER : ((region && edStep == 0) ? LV_KEYBOARD_MODE_TEXT_UPPER : LV_KEYBOARD_MODE_TEXT_LOWER));
     lv_keyboard_set_textarea(edKb, edTa);
     styleKeyboard(edKb);
     lv_obj_add_event_cb(edKb, editorKeyboardOkCb, LV_EVENT_READY, nullptr);
 
     // one line under the text box: what is edited (turns red when a number is invalid)
-    const char *hint = (id == SI_SSID) ? "WiFi SSID" : (id == SI_PASS) ? "WiFi password" :
-                       (id == SI_LAT) ? "QTH latitude, decimal, e.g. 50.040" : "QTH longitude, decimal, e.g. 19.950";
+    char hintBuf[64];
+    const char *hint;
+    if (region) {
+        static const char *const stepHint[4] = { "%s: abbreviation (max 4 letters)", "%s: name (max 15 characters)",
+                                                 "%s: latitude, decimal, e.g. 40.71", "%s: longitude, decimal, e.g. -74.01" };
+        snprintf(hintBuf, sizeof(hintBuf), stepHint[edStep], cfg.vcReg[id - SI_VC_R0].abbr);
+        hint = hintBuf;
+    } else {
+        hint = (id == SI_SSID) ? "WiFi SSID" : (id == SI_PASS) ? "WiFi password" :
+               (id == SI_LAT) ? "QTH latitude, decimal, e.g. 50.040" : (id == SI_LON) ? "QTH longitude, decimal, e.g. 19.950" :
+               (id == SI_VC_URL) ? "VOACAP server URL (http:// or https://)" : (id == SI_VC_POW) ? "Transmitter power [W], 1 ... 1500" :
+               "Minimum take-off angle [deg], 0 ... 60";
+    }
     edErr = setLabel(ovRoot, FONT_SMALL, COL_SET_TEXT, hint);
     lv_obj_set_pos(edErr, 10, 48);
 }
@@ -2835,6 +3432,10 @@ static void openPicker(int id)
         }
         break;
     }
+    case SI_VC_MODE:
+        for (size_t i = 0; i < VC_MODE_COUNT; i++) { if (i) opts += "\n"; opts += vcMode[i].name; }
+        sel = cfg.vcMode;
+        break;
     default:                                          // SI_ON / SI_OFF: hours 00:00 ... 23:00
         for (int h = 0; h < 24; h++) { snprintf(buf, sizeof(buf), "%s%02d:00", h ? "\n" : "", h); opts += buf; }
         sel = (id == SI_ON) ? cfg.onHour : cfg.offHour;
@@ -2891,9 +3492,12 @@ static void openBrightness()
 static void settingActivate(int id)
 {
     switch (id) {
-    case SI_SSID: case SI_PASS: case SI_LAT: case SI_LON: openKeyboardEditor(id); break;
+    case SI_SSID: case SI_PASS: case SI_LAT: case SI_LON: case SI_VC_URL: case SI_VC_POW: case SI_VC_TOA:
+        edStep = 0; openKeyboardEditor(id); break;
+    case SI_VC_R0: case SI_VC_R1: case SI_VC_R2: case SI_VC_R3: case SI_VC_R4: case SI_VC_R5:
+        edStep = 0; openKeyboardEditor(id); break;                      // abbreviation -> name -> latitude -> longitude
     case SI_BRIGHT: openBrightness(); break;
-    case SI_TZ: case SI_ST1: case SI_ST2: case SI_ON: case SI_OFF: openPicker(id); break;
+    case SI_TZ: case SI_ST1: case SI_ST2: case SI_ON: case SI_OFF: case SI_VC_MODE: openPicker(id); break;
     case SI_ES:    cfg.esNA = cfg.esNA ? 0 : 1;       settingsChanged |= CH_ES;    settingsSave(); settingsRefreshRows(); break;
     case SI_STORM: cfg.stormOn = cfg.stormOn ? 0 : 1; settingsChanged |= CH_STORM; settingsSave(); settingsRefreshRows(); break;
     default: break;
@@ -2914,7 +3518,7 @@ static void settingsClose(bool applyNet)
     if (setRoot) lv_obj_del_async(setRoot);
     setRoot = nullptr;
     setPageBox = nullptr;                        // deleted together with setRoot
-    for (int i = 0; i < SI_COUNT; i++) setRowVal[i] = nullptr;
+    for (int i = 0; i < SI_COUNT; i++) { setRowVal[i] = nullptr; setRowName[i] = nullptr; }
     settingsOpen = false;
     if (touchIndev) lv_indev_enable(touchIndev, false);
     touchIgnore = true;                               // the finger that pressed "Back" must not act on the diagnostic screen
@@ -2924,6 +3528,7 @@ static void settingsClose(bool applyNet)
         if (settingsChanged & CH_STATION)          req |= REQ_IONO;
         if (settingsChanged & CH_ES)               req |= REQ_INDICES;
         if (settingsChanged & (CH_QTH | CH_STORM)) req |= REQ_STORM;
+        if ((settingsChanged & (CH_VOACAP | CH_QTH)) && cfg.vcUrl[0]) req |= REQ_VOACAP;   // new target / link / home position
         if (req) requestNet(req);
     }
     settingsChanged = 0;
@@ -2951,7 +3556,7 @@ static void settingsPageCb(lv_event_t *)
 static void settingsBuildPage()
 {
     if (!setRoot) return;
-    for (int i = 0; i < SI_COUNT; i++) setRowVal[i] = nullptr;
+    for (int i = 0; i < SI_COUNT; i++) { setRowVal[i] = nullptr; setRowName[i] = nullptr; }
     if (setPageBox) lv_obj_del_async(setPageBox);    // the old page goes away after this event is handled
     setPageBox = lv_obj_create(setRoot);
     lv_obj_remove_style_all(setPageBox);
@@ -2960,8 +3565,8 @@ static void settingsBuildPage()
     lv_obj_clear_flag(setPageBox, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(setPageBox, LV_OBJ_FLAG_CLICKABLE);
 
-    char t[24];
-    snprintf(t, sizeof(t), "Settings (%d/%d)", setPage + 1, SET_PAGES);
+    char t[32];
+    snprintf(t, sizeof(t), setMenu ? "Settings VOACAP (%d/%d)" : "Settings (%d/%d)", setPage + 1, SET_PAGES);
     lv_obj_t *title = setLabel(setPageBox, FONT_STAT, COL_SET_TEXT, t);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 10);
 
@@ -2973,7 +3578,11 @@ static void settingsBuildPage()
     lv_obj_clear_flag(list, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(list, 0, 0);
-    for (int i = setPage * SET_PER_PAGE; i < SI_COUNT && i < (setPage + 1) * SET_PER_PAGE; i++) {
+    int rowFrom, rowTo;                                           // the rows of this page of the current menu
+    if (setMenu == 0) { rowFrom = setPage * SET_PER_PAGE; rowTo = rowFrom + SET_PER_PAGE; if (rowTo > SI_VC_URL) rowTo = SI_VC_URL; }
+    else if (setPage == 0) { rowFrom = SI_VC_URL; rowTo = SI_VC_TOA + 1; }
+    else                   { rowFrom = SI_VC_R0;  rowTo = SI_VC_R5 + 1; }
+    for (int i = rowFrom; i < rowTo; i++) {
         lv_obj_t *row = lv_obj_create(list);
         lv_obj_remove_style_all(row);
         lv_obj_set_size(row, lv_pct(100), SET_ROW_H);
@@ -2988,6 +3597,7 @@ static void settingsBuildPage()
         lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_t *nm = setLabel(row, FONT_UNIT, 0xFFFFFF, settingName[i]);
         lv_obj_align(nm, LV_ALIGN_LEFT_MID, 6, 0);
+        setRowName[i] = nm;
         lv_obj_t *val = setLabel(row, FONT_UNIT, COL_SET_TEXT, "");
         lv_obj_set_width(val, 150);
         lv_label_set_long_mode(val, LV_LABEL_LONG_DOT);
@@ -3002,9 +3612,10 @@ static void settingsBuildPage()
     setButton(setPageBox, (setPage + 1 < SET_PAGES) ? "next page  >" : "< page 1", 170, 194, 110, 32, settingsPageCb, 0);
 }
 
-static void settingsOpenMenu()
+static void settingsOpenMenu(int menu)                      // 0 = main menu, 1 = VOACAP menu
 {
     if (settingsOpen) return;
+    setMenu = menu;
     settingsOpen = true;
     settingsChanged = 0;
     lv_indev_enable(touchIndev, true);
@@ -3042,7 +3653,7 @@ static Zone zoneOf(int x, int y)
         if (diagMode && x < ZONE_GEAR_X) return Z_GEAR;      // gear: settings menu
         if (x >= ZONE_CORNER_X) return Z_CORNER;
         if (x < ZONE_LUF_X)     return Z_LUF;
-        return Z_NONE;
+        return diagMode ? Z_NONE : Z_MID;
     }
     if (y < ZONE_STATS_Y1) return Z_STATS;
     if (y < ZONE_BAR_Y)    return Z_CLOCK;
@@ -3094,6 +3705,9 @@ static void handleTouch()
         } else if (zone == Z_STATS && !diagMode && !stormMode && held >= DEMO_PRESS_MS) {   // demo
             longHandled = true;
             demoStart();
+        } else if (zone == Z_MID && !diagMode && held >= VC_PRESS_MS) {     // VOACAP settings
+            longHandled = true;
+            settingsOpenMenu(1);
         } else if (zone == Z_CLOCK && !diagMode && held >= LONG_PRESS_MS) { // SAN digits <-> normal digits
             longHandled = true;
             useSan = !useSan;
@@ -3105,10 +3719,15 @@ static void handleTouch()
 
     if (!down && wasDown && !longHandled && !demoActive) {                  // release (edge) = short tap
         if (diagMode) {
-            if (zone == Z_GEAR) settingsOpenMenu();                         // gear: settings menu
+            if (zone == Z_GEAR) settingsOpenMenu(0);                         // gear: settings menu
         } else if (zone == Z_LUF) {
             lufAltActive  = true;                   // show the foE-less LUF for 3 s (only has an effect if foE exists)
             lufAltUntilMs = nowMs + LUF_ALT_MS;
+        } else if (zone == Z_MID) {                 // date + weather -> bands -> VOACAP chart -> ...
+            topMode = (topMode + 1) % 3;
+            vcSwitchMs = nowMs;
+            if (topMode == TM_CHART && !vcValid(vcShown)) vcNextRegion();
+            applyTopMid();
         } else if (zone == Z_CLOCK) {
             useLocal = !useLocal;                   // UTC <-> local time
         } else if (zone == Z_BAR_LEFT) {
@@ -3166,7 +3785,7 @@ void setup()
 
     // Background network task; first session: set the RTC and download all the data
     xTaskCreatePinnedToCore(netTask, "net", 16384, NULL, 1, &netTaskHandle, 0);
-    requestNet(REQ_NTP | REQ_IONO | REQ_INDICES | REQ_STORM);   // the first check also fills CAPE / LI in the diagnostic mode
+    requestNet(REQ_NTP | REQ_IONO | REQ_INDICES | REQ_STORM | (cfg.vcUrl[0] ? (uint32_t)REQ_VOACAP : 0u));   // the first check also fills CAPE / LI and the weather
 
     updateClock();
     updateBeacon(true);
@@ -3236,6 +3855,7 @@ void loop()
     maximTick();
     updateDiag();
     stormProcessResult();
+    topMidTick();
     scheduler();
     stormLedUpdate();
     stormTextUpdate();

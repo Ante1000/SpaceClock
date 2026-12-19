@@ -7,9 +7,14 @@ One screen, everything inside one big rounded capsule:
 
 *Mockups drawn from the layout in the code (not photos). Example values only.*
 
-* **top row:** LUF (left) and MUF (right), each with its caption centered over the reading; "MHz" sits on the baseline of the readings and
-  a blinking alert replaces it
-  (`E sporadic !`, `MID LAT Aurora`, `HI LAT Aurora`, `Flare!` for X-ray class M, `Blackout!` for X)
+* **top row:** LUF (left) and MUF (right), each with its caption centered over the reading and a small amber "MHz" behind the caption.
+  The **middle of the top row** changes with a tap, in a loop:
+  1. date and weather of the QTH (temperature, sea-level pressure with a 3 h trend arrow, sky),
+  2. the bands 160 ... 10 m: **green** when the band lies between LUF and MUF, dark grey otherwise,
+  3. a **VOACAP reliability chart** (home QTH to one of 6 regions, a new region every 15 s, see below).
+
+  A blinking alert (2 s on / 2 s off) covers the middle field:
+  `E sporadic !`, `MID LAT Aurora`, `HI LAT Aurora`, `Flare!` for X-ray class M, `Blackout!` for X
 * **second row:** K index, SFI, sunspot number (SN), Bz and X-ray class. Values are white; a *high* value is bright orange:
   K >= 5, SFI / SN above a limit that follows the 11-year solar cycle (x0.8 in Nov-Feb), Bz <= -5 nT, X-ray class M or X.
   For an X-class flare only the reading is shown, without the `X` caption
@@ -17,6 +22,21 @@ One screen, everything inside one big rounded capsule:
 * **bottom bar:** NCDXF beacon band, the beacon that transmits right now, its band frequency and QTH
 * **storm warning:** `APR. STORM X!` / `STORM X!` shown for 4 s every 10 s in the bottom field instead of the beacon info (the clock and the indices stay visible) when thunderstorms are detected (Open-Meteo), blue pulse on the RGB LED
 * **diagnostic mode** (dark orange): CAPE / lifted index, chip temperature, RTC drift and correction, brightness
+
+## VOACAP chart
+
+![The bands, the VOACAP chart and its settings](images/voacap.png)
+
+The chart shows the predicted reliability (green >= 65 %, yellow >= 35 %, red >= 10 %) for 24 UTC hours (left to right) and the bands
+10, 12, 15, 17, 20, 30, 40 and 80 m (top to bottom; 60 m is left out), from your QTH to the region named in the corner (orange);
+a white tick marks the current UTC hour. The six default regions are North America east / west coast (NAE, NAW), Japan (JA),
+South America (SA), Oceania (OC) and southern Africa (ZA); their names and coordinates are editable.
+
+The predictions come from a **HamClock-compatible band-conditions service** (the `fetchBandConditions` protocol): you have to give
+the URL of one in the VOACAP settings (or in `VOACAP_URL_DEFAULT`), for example your own instance of
+[openhamclock/voacap-service](https://github.com/openhamclock/voacap-service), which runs the real VOACAP engine. The clock itself does not
+run VOACAP. The six regions are requested one after another in the same WiFi session as the weather every 72 min
+(power, emission and take-off angle from the VOACAP settings, the sunspot number from hamqsl). Without a URL the chart is off.
 
 LUF/noise estimates use the ITU-R P.372 noise model (tabulated for central Europe); the beacon schedule, RTC sync and
 data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar version.
@@ -28,6 +48,8 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 | Long press, top right corner (1 s) | diagnostic mode on / off (also ends after 60 s without touch) |
 | Tap left / right half of the bottom bar | beacon band down / up |
 | Tap on LUF | show the `*LUF` estimate (without foE) for 3 s |
+| Tap on the middle of the top row | date + weather -> bands -> VOACAP chart -> ... |
+| Long press on the middle of the top row (0.8 s) | VOACAP settings |
 | Tap on the clock | UTC <-> local time |
 | Long press on the clock (0.6 s) | normal <-> SAN digits |
 | Long press on the bottom bar (1.2 s) | random ham radio maxims (yellow italics, new one every 15 min) instead of the beacon frequency and QTH; long press again to go back |
@@ -62,9 +84,20 @@ everything is stored in flash and survives a restart. Leaving the menu repeats t
 | Ionosonde, backup ionosonde | list of KC2G stations (default Pruhonice PQ052 / Sopron SO148); the backup is used when it is more than 20 min newer or the main one has no fresh data (`*MHz`) |
 | Screen / data ON from, Screen OFF from | local hours (default 07:00 and 01:00): data are downloaded from the ON hour to midnight, the screen is dark from the OFF hour to the ON hour |
 | E sporadic alert | Europe (`EsEU`) or North America |
-| Storm alert | ON / OFF (OFF also stops the Open-Meteo checks) |
+| Storm alert | ON / OFF (OFF switches off the storm mode and warnings; the weather is still downloaded from the same request) |
+
+### VOACAP settings
+
+Long press on the middle of the top row. Page 1: **Server URL**, **Power** (W), **Emission** (CW, SSB, AM, RTTY, FT8, FT4, WSPR) and the
+**Min. take-off angle**. Page 2: the six regions; tap one to edit, in four steps, its **abbreviation**, **name**, **latitude** and
+**longitude** (decimal degrees, 2 decimals; the receiver of the prediction). The home QTH is the transmitter. The antenna is the isotropic
+one of the service, so the chart is about the path and the band, not about your antenna.
 
 ## Credits
+
+* The VOACAP chart uses the HTTP protocol of **voacap-service** by the Open HamClock Backend (OHB) contributors (AGPLv3,
+  https://github.com/openhamclock/voacap-service), which in turn emulates the `fetchBandConditions` endpoint of Clear Sky Institute's HamClock.
+  No code of that project is included here; the service runs on your own server, and the prediction itself is made by the VOACAP engine.
 
 The italic font `font_italic_12.c` is generated from Montserrat Medium Italic (Copyright 2011 The Montserrat Project Authors,
 SIL Open Font License 1.1, https://openfontlicense.org). The maxims are in `ham_maxims.h`.

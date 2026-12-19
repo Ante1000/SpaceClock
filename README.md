@@ -22,6 +22,8 @@ Each folder has its own README with the wiring, build steps and touch controls.
 - **NCDXF beacons:** the band, the callsign transmitting right now (from the beacon schedule) and, on the Freenove version, its QTH.
 - **Thunderstorm warning** for your QTH (centre + N / E / S / W cells, Open-Meteo): `APR. STORM` / `STORM` with the
   direction and a blue LED pulse.
+- **Weather and VOACAP (Freenove version):** date, temperature, pressure with a 3 h trend and the sky of your QTH, the bands that lie
+  between LUF and MUF, and a VOACAP reliability chart from your QTH to six regions (needs a HamClock-compatible VOACAP service).
 - **Diagnostic mode:** RTC drift and correction, chip temperature, CAPE / lifted index of the storm check.
 - **Demo mode** that shows all the alerts without waiting for real events.
 - **Power friendly:** WiFi is on only for short download sessions inside a daily time window; the display is off at night.
@@ -32,7 +34,9 @@ Each folder has its own README with the wiring, build steps and touch controls.
 ## Data sources
 
 [prop.kc2g.com](https://prop.kc2g.com) (MUF, foF2, foE), [hamqsl.com](https://www.hamqsl.com) (K, SFI, sunspots, X-ray, Bz, alerts),
-[Open-Meteo](https://open-meteo.com) (storms), NTP (time).
+[Open-Meteo](https://open-meteo.com) (storms, temperature, pressure), NTP (time). The VOACAP chart of the Freenove version uses the
+protocol of [openhamclock/voacap-service](https://github.com/openhamclock/voacap-service) (AGPLv3, a separate server you run yourself;
+no code of it is included in this repository).
 
 ## Other folder
 
