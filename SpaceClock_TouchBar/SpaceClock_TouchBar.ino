@@ -416,7 +416,7 @@ static double estimate_luf(const IonoReading *r, int doy, float sfi)
 static Preferences prefs;
 static int64_t drift   = 0;                     // last measured offset [ms]
 static float   driftAv = 0;                     // accumulated drift correction [ms/day]
-static int64_t lastSyncMonoUs = 0;
+static time_t  lastSyncEpoch  = 0;                 // UTC time of the last NTP sync (kept in flash): reference for the drift per day
 
 // SNTP callback: remembers the server time and our monotonic clock at that moment
 static volatile bool    ntpSyncReceived   = false;
@@ -588,7 +588,8 @@ static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, int k, float fof
 }
 
 // Several NTP measurements, drift = average offset. Only the daily sync (~24 h after the
-// previous one) is folded into driftAv, because driftAv is expressed in ms per day.
+// previous one) is folded into driftAv (ms per day): the measured offset is scaled to 24 h using the
+// time since the previous sync, which is kept in flash (survives reboots and does not depend on esp_timer).
 // Returns true if the RTC was set by NTP at least once.
 static bool syncTime(bool daily)
 {
@@ -600,7 +601,7 @@ static bool syncTime(bool daily)
     bool anySync = false;
     const int targetMeasurements = 4;
     const uint32_t timeoutMs = 5000;
-    const int64_t prevSyncMonoUs = lastSyncMonoUs;
+    const time_t prevSyncEpoch = lastSyncEpoch;
 
     for (int i = 0; i < targetMeasurements; i++) {
         ntpSyncReceived = false;
@@ -635,8 +636,14 @@ static bool syncTime(bool daily)
             vTaskDelay(pdMS_TO_TICKS(50));      // do not overload the server
         }
     }
-    if (anySync) {
-        lastSyncMonoUs = esp_timer_get_time();
+    time_t nowEpoch = 0;
+    if (anySync) {                              // the clock has just been set by the server: remember when (flash)
+        nowEpoch = time(nullptr);
+        if (nowEpoch > MIN_VALID_EPOCH) {
+            lastSyncEpoch = nowEpoch;
+            Preferences pf;                     // own handle: the shared one may be open in another task
+            if (pf.begin("spaceclock", false)) { pf.putULong("lastSync", (uint32_t)lastSyncEpoch); pf.end(); }
+        }
     }
     if (successfulMeasurements == 0) {
         return anySync;
@@ -648,18 +655,26 @@ static bool syncTime(bool daily)
         drift = 0;
         Serial.println("[NTP] drift too large (over a minute), using 0");
     }
-    // Fold the measurement into the daily drift estimate (only when ~24 h passed since the last sync)
-    const int64_t elapsedUs = lastSyncMonoUs - prevSyncMonoUs;
-    const bool intervalOk = (prevSyncMonoUs > 0) &&
-                            (elapsedUs > 20LL * 3600LL * 1000000LL) &&
-                            (elapsedUs < 28LL * 3600LL * 1000000LL);
-    if (daily && intervalOk) {
-        driftAv = driftAv + drift / 2;
-        prefs.begin("spaceclock", false);
-        prefs.putFloat("driftAv", driftAv);
-        prefs.end();
-        Serial.print("[NTP] driftAv = ");
+    // Fold the measurement into the daily drift estimate: the offset has built up since the previous sync,
+    // so it is scaled to 24 h (accepted: 6 ... 60 h since the previous sync, known from flash)
+    const int64_t elapsedS = (prevSyncEpoch > MIN_VALID_EPOCH && nowEpoch > prevSyncEpoch) ? (int64_t)(nowEpoch - prevSyncEpoch) : 0;
+    if (daily && elapsedS >= 6LL * 3600 && elapsedS <= 60LL * 3600) {
+        const float perDay = (float)drift * 86400.0f / (float)elapsedS;
+        driftAv = driftAv + perDay / 2.0f;
+        Preferences pf;
+        if (pf.begin("spaceclock", false)) { pf.putFloat("driftAv", driftAv); pf.end(); }
+        Serial.print("[NTP] offset ");
+        Serial.print((long)drift);
+        Serial.print(" ms after ");
+        Serial.print((long)(elapsedS / 60));
+        Serial.print(" min -> driftAv = ");
         Serial.println(driftAv);
+    } else {
+        Serial.print("[NTP] drift not folded (daily=");
+        Serial.print(daily ? 1 : 0);
+        Serial.print(", minutes since the previous sync: ");
+        Serial.print((long)(elapsedS / 60));
+        Serial.println(")");
     }
     return true;
 }
@@ -2342,6 +2357,7 @@ void setup()
     // Stored daily drift estimate (flash)
     prefs.begin("spaceclock", true);
     driftAv = prefs.getFloat("driftAv", 0.0f);
+    lastSyncEpoch = (time_t)prefs.getULong("lastSync", 0);
     prefs.end();
     Serial.print("[RTC] driftAv from flash = ");
     Serial.println(driftAv);
