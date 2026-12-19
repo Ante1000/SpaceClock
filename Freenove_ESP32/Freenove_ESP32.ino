@@ -1891,6 +1891,8 @@ static void applyTopMid()
     setHidden(lblChartNone, !(ch && !data));
     if (ch && data) {
         lv_label_set_text(lblChartReg, cfg.vcReg[vcShown].abbr);
+        lv_obj_update_layout(lblChartReg);                               // keep the capsule's right edge at the chart's right edge
+        lv_obj_set_x(lblChartReg, VC_CH_X0 + VC_CH_W - 2 - lv_obj_get_width(lblChartReg));
         lv_obj_invalidate(chartBox);
     } else if (ch) {
         lv_label_set_text(lblChartNone, cfg.vcUrl[0] ? "no VOACAP data yet" : "VOACAP: set server\n(long press here)");
@@ -1989,7 +1991,13 @@ static void buildTopMid()
     static const char *const rowTxt[4] = { "10", "15", "20", "40" };      // every second row (0, 2, 4, 6)
     for (int k = 0; k < 4; k++)
         lblChartRow[k] = mkLabel(FONT_CAPTION, COL_VALUE, VC_CH_X0 - 3 - 20, VC_CH_Y0 + 2 * k * VC_CELL_H - 3, 20, LV_TEXT_ALIGN_RIGHT, rowTxt[k]);
-    lblChartReg  = mkLabel(FONT_CAPTION, COL_UNIT, VC_CH_X0 + VC_CH_W - 44, VC_CH_Y0 - 1, 44, LV_TEXT_ALIGN_RIGHT, "");
+    lblChartReg  = mkLabel(FONT_CAPTION, COL_UNIT, VC_CH_X0 + VC_CH_W - 30, VC_CH_Y0 + 1, 30, LV_TEXT_ALIGN_CENTER, "");
+    lv_obj_set_width(lblChartReg, LV_SIZE_CONTENT);                      // semi-transparent rounded capsule behind the abbreviation
+    lv_obj_set_style_bg_color(lblChartReg, lv_color_hex(COL_CAP_BG), 0);
+    lv_obj_set_style_bg_opa(lblChartReg, LV_OPA_60, 0);
+    lv_obj_set_style_radius(lblChartReg, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_pad_hor(lblChartReg, 5, 0);
+    lv_obj_set_style_pad_ver(lblChartReg, 1, 0);
     lblChartNone = mkLabel(FONT_SMALL, COL_BLUE_CAPTION, MID_X, 20, MID_W, LV_TEXT_ALIGN_CENTER, "");
     lv_label_set_long_mode(lblChartNone, LV_LABEL_LONG_WRAP);
 }
