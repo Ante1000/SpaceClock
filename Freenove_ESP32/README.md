@@ -8,10 +8,14 @@ One screen, everything inside one big rounded capsule:
 *Mockups drawn from the layout in the code (not photos). Example values only.*
 
 * **top row:** LUF (left) and MUF (right), each with its caption centered over the reading and a small amber "MHz" behind the caption.
-  The **middle of the top row** changes with a tap, in a loop:
-  1. date and weather of the QTH (temperature, sea-level pressure with a 3 h trend arrow, sky),
+  The **middle of the top row** is a loop of four pages (tap the left / right quarter of the top row to go back / forward):
+  0. the logo alone,
+  1. date and weather of the QTH (temperature, sea-level pressure with a 3 h trend arrow, sky); a tap in the middle toggles it to the date alone (bigger font),
   2. the bands 160 ... 10 m: **green** when the band lies between LUF and MUF, dark grey otherwise,
-  3. a **VOACAP reliability chart** (home QTH to one of 6 regions, a new region every 15 s, see below).
+  3. a **VOACAP reliability chart** (home QTH to one of 6 regions, a new region every 15 s; a tap in the middle shows the next region, see below).
+
+* **status text:** while the clock is online, small orange letters right of the gear show `LOADING...`, then `OK`, or what failed:
+  `WIFI ERROR`, `NTP ERROR`, `METEO ERROR`, `MUF ERROR`, `SOLAR DATA ERROR`, `VOACAP ERROR`. The text disappears 1 s after the session ends.
 
   A blinking alert (2 s on / 2 s off) covers the middle field:
   `E sporadic !`, `MID LAT Aurora`, `HI LAT Aurora`, `Flare!` for X-ray class M, `Blackout!` for X
@@ -35,8 +39,9 @@ South America (SA), Oceania (OC) and southern Africa (ZA); their names and coord
 The predictions come from a **HamClock-compatible band-conditions service** (the `fetchBandConditions` protocol): you have to give
 the URL of one in the VOACAP settings (or in `VOACAP_URL_DEFAULT`), for example your own instance of
 [openhamclock/voacap-service](https://github.com/openhamclock/voacap-service), which runs the real VOACAP engine. The clock itself does not
-run VOACAP. The six regions are requested one after another in the same WiFi session as the weather every 72 min
-(power, emission and take-off angle from the VOACAP settings, the sunspot number from hamqsl). Without a URL the chart is off.
+run VOACAP. The six regions are requested one after another (power, emission and take-off angle from the VOACAP settings, the sunspot number from
+hamqsl), but **only while the chart page is on the screen**: when you open it and the data are older than 90 min (or missing), a WiFi
+session is started. On the other pages nothing is downloaded for VOACAP. Without a URL the chart is off.
 
 LUF/noise estimates use the ITU-R P.372 noise model (tabulated for central Europe); the beacon schedule, RTC sync and
 data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar version.
@@ -45,11 +50,12 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 
 | Gesture | Action |
 |---|---|
-| Long press, top right corner (1 s) | diagnostic mode on / off (also ends after 60 s without touch) |
+| Tap the left / right quarter of the top row | previous / next page of the middle field (logo, date + weather, bands, VOACAP chart) |
+| Tap the two middle quarters of the top row | VOACAP chart: next region; date page: date + weather <-> date alone; other pages: nothing |
+| Long press the two middle quarters (0.8 s) | VOACAP settings |
+| Long press the left quarter, on LUF (0.6 s) | show the `*LUF` estimate (without foE) for 3 s |
+| Long press the right quarter of the top row (1 s) | diagnostic mode on / off (also ends after 60 s without touch) |
 | Tap left / right half of the bottom bar | beacon band down / up |
-| Tap on LUF | show the `*LUF` estimate (without foE) for 3 s |
-| Tap on the middle of the top row | date + weather -> bands -> VOACAP chart -> ... |
-| Long press on the middle of the top row (0.8 s) | VOACAP settings |
 | Tap on the clock | UTC <-> local time |
 | Long press on the clock (0.6 s) | normal <-> SAN digits |
 | Long press on the bottom bar (1.2 s) | random ham radio maxims (yellow italics, new one every 15 min) instead of the beacon frequency and QTH; long press again to go back |
@@ -89,7 +95,7 @@ everything is stored in flash and survives a restart. Leaving the menu repeats t
 
 ### VOACAP settings
 
-Long press on the middle of the top row. Page 1: **Server URL**, **Power** (W), **Emission** (CW, SSB, AM, RTTY, FT8, FT4, WSPR) and the
+Long press on the middle of the top row (the two middle quarters). Page 1: **Server URL**, **Power** (W), **Emission** (CW, SSB, AM, RTTY, FT8, FT4, WSPR) and the
 **Min. take-off angle**. Page 2: the six regions; tap one to edit, in four steps, its **abbreviation**, **name**, **latitude** and
 **longitude** (decimal degrees, 2 decimals; the receiver of the prediction). The home QTH is the transmitter. The antenna is the isotropic
 one of the service, so the chart is about the path and the band, not about your antenna.

@@ -14,15 +14,20 @@
  *   diag mode (dark orange): CAPE / LI, chip temperature, clock, RTC drift + correction, brightness
  *
  * Touch (landscape coordinates, x 0..319, y 0..239):
- *   - tap on LUF (top left)                     : show the "*LUF" (estimated without foE) for 3 s
- *   - tap on the middle of the top field        : date + weather -> bands -> VOACAP chart -> date + weather ...
- *   - long press on the middle of the top field (0.8 s) : the VOACAP settings menu
+ *   - top line = 4 quarters of 80 px; its middle field loops: logo only -> date + weather -> bands -> VOACAP chart -> ...
+ *       tap on the left quarter                   : previous page of the loop
+ *       tap on the right quarter                  : next page of the loop
+ *       tap on the two middle quarters            : VOACAP chart: next region (NAE, NAW, JA, ...);
+ *                                                    date page: date + weather <-> date alone (bigger, centred);
+ *                                                    logo / bands page: nothing
+ *       long press on the two middle quarters (0.8 s) : the VOACAP settings menu
+ *   - long press on LUF, the left quarter (0.6 s): show the "*LUF" (estimated without foE) for 3 s
  *   - tap on the clock                          : UTC <-> local time
  *   - long press on the clock (0.6 s)           : normal digits <-> SAN digits
  *   - tap on the left / right half of the bottom bar : NCDXF band down / up (20 -> 17 -> 15 -> 12 -> 10 m)
  *   - long press on the bottom bar (1.2 s)      : random ham radio maxims (italic, new one every 15 min) instead of the
  *                                                  beacon frequency / QTH; long press again to go back
- *   - long press in the top right corner (1 s)  : diagnostic mode on / off (it also ends after 60 s without a touch);
+ *   - long press in the right quarter of the top line (1 s) : diagnostic mode on / off (it also ends after 60 s without a touch);
  *                                                  (also ends when a storm starts)
  *   - tap on the small gear (bottom left, above the line over the NCDXF field) : settings menu
  *   - tap on the "?" (bottom right, same height)    : About screen (any tap or 60 s closes it)
@@ -41,7 +46,8 @@
  *   - LUF is estimated from foE / MUF / foF2 (see estimate_luf()); when foE is missing the label
  *     becomes "*LUF": a night model (P.372 noise table: month, UT hour; K, SFI) or the solar zenith angle + SFI by day (lufWithoutFoe())
  *   - VOACAP band reliability (UTC hour x band) for 6 regions from a HamClock-compatible "fetchBandConditions" service
- *     (server URL in the VOACAP settings; every 4th storm check = ~72 min; see the credits in README.md)
+ *     (server URL in the VOACAP settings; downloaded only while the chart page is on the screen,
+ *     when the data are older than 90 min; see the credits in README.md)
  *   - NCDXF beacon schedule is computed from the RTC (UTC)
  *   - Storm warning (Open-Meteo, 5 points: QTH and ~18.5 km N/E/S/W): see "Storm detection" below; the same request also
  *     brings the temperature, the sea-level pressure and the weather code of the QTH (shown in the middle of the top field)
@@ -249,7 +255,8 @@ static const VcMode vcMode[] = { {"CW", 19}, {"SSB", 38}, {"AM", 49}, {"RTTY", 2
 #define STORM_CLEAR_POLLS      2
 #define STORM_IONO_EVERY       2                // ionosonde every 2nd check  (~36 min)
 #define STORM_INDICES_EVERY    3                // K/SFI every 3rd check      (~54 min)
-#define STORM_VOACAP_EVERY     4                // VOACAP predictions every 4th check (~72 min), never in storm mode
+#define VC_REFRESH_MS          (90UL * 60UL * 1000UL)   // VOACAP data older than this are downloaded again, but only while the chart page is shown
+#define VC_RETRY_MS            (2UL * 60UL * 1000UL)    // minimum gap between two VOACAP downloads (failed ones too)
 #define VC_CHART_PERIOD_MS     15000UL          // a new region in the chart every 15 s
 #define VC_STALE_MS            (24UL * 3600UL * 1000UL)
 #define VC_PRESS_MS            800              // long press on the middle of the top field: VOACAP settings
@@ -357,8 +364,8 @@ static const lv_coord_t UI_H = 240;
 #define STATS_X0        24                      // the indices row runs from here ...
 #define STATS_X1       296                      // ... to here (equal gaps between the groups)
 #define ZONE_BAR_Y      166                     // bottom bar (NCDXF): from here down
-#define ZONE_CORNER_X   224                     // top right corner (diagnostic mode): x >= 224, y < ZONE_TOP_H
-#define ZONE_LUF_X       96                     // LUF (tap): x < 96, y < ZONE_TOP_H; 96 ... 223 = the middle of the top field
+#define ZONE_NEXT_X     240                     // top line, right quarter: x >= 240: next page (long press: diagnostic mode)
+#define ZONE_PREV_X      80                     // top line, left quarter: x < 80: previous page (long press: *LUF); 80 ... 239 = the middle
 #define ZONE_ICON_Y0    142                     // gear (settings) / "?" (About): y 142 ... ZONE_BAR_Y, x < 46 / x >= 274
 #define ZONE_ICON_W      46
 #define SC_VERSION      "v1.1"
@@ -482,7 +489,7 @@ static bool    useLocal = false;                // false = clock shows UTC, true
 
 // Touch zones. NOTE: must stay above the first function - the Arduino IDE inserts
 // auto-generated function prototypes there and they need this type.
-enum Zone { Z_NONE, Z_LUF, Z_MID, Z_CORNER, Z_STATS, Z_CLOCK, Z_BAR_LEFT, Z_BAR_RIGHT, Z_GEAR, Z_ABOUT };
+enum Zone { Z_NONE, Z_PREV, Z_MID, Z_NEXT, Z_STATS, Z_CLOCK, Z_BAR_LEFT, Z_BAR_RIGHT, Z_GEAR, Z_ABOUT };
 
 // ----------------------------------------------------------------------------
 TFT_eSPI tft = TFT_eSPI();
@@ -1449,17 +1456,18 @@ static bool readVoacapRegion(int r, int ssn, int year, int month)
     return true;
 }
 
-static void readVoacapAll()
+static bool readVoacapAll()                             // true when all the regions were read
 {
     const time_t now = time(nullptr);
-    if (!timeIsValid(now) || cfg.vcUrl[0] == '\0') return;
+    if (!timeIsValid(now) || cfg.vcUrl[0] == '\0') return true;   // nothing to do is no error
     struct tm u;
     gmtime_r(&now, &u);
     const int ssn = g_data.ssn;                           // sunspot number from hamqsl (-1: let the service estimate it)
-    int failures = 0;
+    int failures = 0, okCount = 0;
     for (int r = 0; r < VC_REGIONS && failures < 2; r++) {
-        if (readVoacapRegion(r, ssn, u.tm_year + 1900, u.tm_mon + 1)) failures = 0; else failures++;
+        if (readVoacapRegion(r, ssn, u.tm_year + 1900, u.tm_mon + 1)) { failures = 0; okCount++; } else failures++;
     }
+    return okCount == VC_REGIONS;
 }
 
 // ----------------------------------------------------------------------------
@@ -1475,6 +1483,14 @@ enum : uint32_t {
 };
 static TaskHandle_t  netTaskHandle = nullptr;
 static volatile bool netBusy = false;
+
+// Status of the last WiFi session, shown in small orange letters right of the gear: LOADING... / LOADING... OK / <x> ERROR
+enum : uint32_t { NE_WIFI = 1, NE_NTP = 2, NE_METEO = 4, NE_MUF = 8, NE_SOLAR = 16, NE_VOACAP = 32 };
+enum { NS_IDLE = 0, NS_LOADING = 1, NS_DONE = 2 };
+#define NET_STATUS_HOLD_MS  1000UL                // the text disappears this long after the session has ended
+static volatile uint8_t  netState   = NS_IDLE;
+static volatile uint32_t netErrors  = 0;
+static volatile uint32_t netDoneMs  = 0;
 
 static void requestNet(uint32_t req)
 {
@@ -1510,9 +1526,10 @@ static bool connectToWiFi()
 static void runNetSession(uint32_t req)
 {
     Serial.println("========== WIFI SESSION START ==========");
-    if (connectToWiFi()) {
+    if (!connectToWiFi()) netErrors |= NE_WIFI;
+    else {
         if (req & REQ_NTP) {
-            syncTime((req & REQ_DAILY) != 0);
+            if (!syncTime((req & REQ_DAILY) != 0)) netErrors |= NE_NTP;
             Serial.println("[NTP] sync done");
         }
         if (req & REQ_STORM) {                       // also with the storm alert off: the weather comes from this request
@@ -1522,6 +1539,7 @@ static void runNetSession(uint32_t req)
                 if (!ok && i < 1) vTaskDelay(pdMS_TO_TICKS(1000));
             }
             if (!ok) {                           // tell the UI that the check failed (the mode stays as it is)
+                netErrors |= NE_METEO;
                 portENTER_CRITICAL(&g_mux);
                 g_storm.valid = false;
                 g_stormNew = true;
@@ -1534,6 +1552,7 @@ static void runNetSession(uint32_t req)
                 ok = readIono();
                 if (!ok && i < 2) vTaskDelay(pdMS_TO_TICKS(1000));
             }
+            if (!ok) netErrors |= NE_MUF;
         }
         if (req & REQ_INDICES) {
             bool ok = false;
@@ -1541,8 +1560,9 @@ static void runNetSession(uint32_t req)
                 ok = readIndices();
                 if (!ok && i < 2) vTaskDelay(pdMS_TO_TICKS(1000));
             }
+            if (!ok) netErrors |= NE_SOLAR;
         }
-        if (req & REQ_VOACAP) readVoacapAll();
+        if ((req & REQ_VOACAP) && !readVoacapAll()) netErrors |= NE_VOACAP;
         WiFi.disconnect(true);
         WiFi.mode(WIFI_OFF);
     }
@@ -1555,7 +1575,11 @@ static void netTask(void *)
         uint32_t req = 0;
         xTaskNotifyWait(0, 0xFFFFFFFFUL, &req, portMAX_DELAY);
         netBusy = true;
+        netErrors = 0;
+        netState  = NS_LOADING;
         runNetSession(req);
+        netDoneMs = millis();
+        netState  = NS_DONE;
         netBusy = false;
     }
 }
@@ -1859,7 +1883,7 @@ static void maximTick()
 
 // Normal view <-> diagnostic mode: colours, visibility and the vertical position of the clock
 // ---- the middle of the top field: date + weather / bands / VOACAP chart ----
-enum { TM_DATE = 0, TM_BANDS = 1, TM_CHART = 2 };
+enum { TM_LOGO = 0, TM_DATE = 1, TM_BANDS = 2, TM_CHART = 3, TM_COUNT = 4 };
 #define MID_X        96                          // the middle field: x 96 ... 223
 #define MID_W        128
 #define VC_CH_X0     118                         // chart: 24 hours x 8 bands, 4 x 5 px cells
@@ -1872,11 +1896,14 @@ enum { TM_DATE = 0, TM_BANDS = 1, TM_CHART = 2 };
 static const int vcRowBand[VC_CH_ROWS] = { 8, 7, 6, 5, 4, 3, 2, 0 };   // rows top -> bottom: 10 12 15 17 20 30 40 80 m (60 m is left out)
 #define COL_BAND_GREY 0x545C66
 static int      topMode   = TM_DATE;
+static bool     dateOnly  = false;               // date page: only the date, one font size bigger, centred vertically
 static bool     midCovered = false;              // an alert is blinking over the middle field
 static int      vcShown   = 0;                   // region now in the chart
 static uint32_t vcSwitchMs = 0;
 static float    topLuf = NAN, topMuf = NAN;      // the LUF / MUF now on the screen (for the band colours)
 static lv_obj_t *lblDate, *wxRow, *lblWxT, *lblWxP, *lblWxTr, *lblWxSky;
+static lv_obj_t *logoBadge;
+static lv_obj_t *lblNetStat;
 static lv_obj_t *bandRow[2], *lblBandOpen[10], *chartBox, *lblChartReg, *lblChartRow[4], *lblChartNone;
 
 static bool vcValid(int r)
@@ -1897,8 +1924,11 @@ static void applyTopMid()
     const bool show = !diagMode && !midCovered;
     const bool data = vcValid(vcShown);
     const bool ch   = show && topMode == TM_CHART;
+    setHidden(logoBadge,  !(show && topMode == TM_LOGO));
     setHidden(lblDate,    !(show && topMode == TM_DATE));
-    setHidden(wxRow,      !(show && topMode == TM_DATE));
+    setHidden(wxRow,      !(show && topMode == TM_DATE && !dateOnly));
+    lv_obj_set_style_text_font(lblDate, dateOnly ? FONT_STAT : FONT_UNIT, 0);
+    lv_obj_set_y(lblDate, dateOnly ? 25 : 16);
     setHidden(bandRow[0], !(show && topMode == TM_BANDS));
     setHidden(bandRow[1], !(show && topMode == TM_BANDS));
     setHidden(chartBox,    !(ch && data));
@@ -1982,8 +2012,29 @@ static lv_obj_t *mkRowLabel(lv_obj_t *row, const lv_font_t *font, uint32_t color
 
 static void buildTopMid()
 {
-    // 1. date + weather
-    lblDate = mkLabel(FONT_UNIT, COL_VALUE, MID_X, 16, MID_W, LV_TEXT_ALIGN_CENTER, "");
+    // 0. logo only (cream rounded badge, the dark clock ticks would vanish on the navy background)
+    logoBadge = lv_obj_create(lv_scr_act());
+    lv_obj_remove_style_all(logoBadge);
+    lv_obj_set_size(logoBadge, SC_LOGO_S_W + 6, SC_LOGO_S_H + 6);
+    lv_obj_set_pos(logoBadge, 160 - (SC_LOGO_S_W + 6) / 2, 10);
+    lv_obj_set_style_radius(logoBadge, 9, 0);
+    lv_obj_set_style_bg_opa(logoBadge, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(logoBadge, lv_color_hex(0xFCF0E1), 0);
+    lv_obj_clear_flag(logoBadge, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(logoBadge, LV_OBJ_FLAG_CLICKABLE);
+    static lv_img_dsc_t logoSmallDsc;
+    logoSmallDsc.header.cf = LV_IMG_CF_TRUE_COLOR;
+    logoSmallDsc.header.always_zero = 0;
+    logoSmallDsc.header.w = SC_LOGO_S_W;
+    logoSmallDsc.header.h = SC_LOGO_S_H;
+    logoSmallDsc.data_size = sizeof(sc_logo_small_map);
+    logoSmallDsc.data = sc_logo_small_map;
+    lv_obj_t *logoImg = lv_img_create(logoBadge);
+    lv_img_set_src(logoImg, &logoSmallDsc);
+    lv_obj_align(logoImg, LV_ALIGN_CENTER, 0, 0);
+    // 1. date + weather (the date label is wider than the weather row: the bigger font of the "date alone" view needs it)
+    lblDate = mkLabel(FONT_UNIT, COL_VALUE, 80, 16, 160, LV_TEXT_ALIGN_CENTER, "");
+    lv_label_set_long_mode(lblDate, LV_LABEL_LONG_CLIP);
     wxRow   = mkRow(MID_X, 36, MID_W, 16, 5);
     lblWxT   = mkRowLabel(wxRow, FONT_SMALL, COL_VALUE, "--");
     lblWxP   = mkRowLabel(wxRow, FONT_SMALL, COL_VALUE, "----");
@@ -2172,6 +2223,8 @@ static void buildUi()
     // small icons just above the separator line, flush with its ends (the line runs from x = 22 to UI_W - 22):
     // gear (settings) at the left end, "?" (About) at the right end
     inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, 22, 150, 20, LV_TEXT_ALIGN_LEFT, LV_SYMBOL_SETTINGS));
+    lblNetStat = inNormal(mkLabel(FONT_TINY, COL_UNIT, 40, 152, 230, LV_TEXT_ALIGN_LEFT, ""));     // LOADING... / OK / errors, orange like "MHz"
+    lv_label_set_long_mode(lblNetStat, LV_LABEL_LONG_CLIP);
     inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, UI_W - 22 - 20, 150, 20, LV_TEXT_ALIGN_RIGHT, "?"));
     lblMaxim  = mkLabel(FONT_MAXIM, COL_MAXIM, 24, MAXIM_Y, 272, LV_TEXT_ALIGN_CENTER, "");   // not in the normal list: shown on demand
     lv_label_set_long_mode(lblMaxim, LV_LABEL_LONG_WRAP);
@@ -2750,15 +2803,50 @@ static const char *wmoText(int c)                // WMO weather code -> a short 
 }
 
 // Middle of the top field: texts once a second, chart region every 15 s, visibility when something changed
+// VOACAP is downloaded only while the chart page is shown: when a region has no data or the data are older than VC_REFRESH_MS
+static bool vcNeedsRefresh()
+{
+    const uint32_t nowMs = millis();
+    for (int r = 0; r < VC_REGIONS; r++)
+        if (!g_vc[r].valid || (uint32_t)(nowMs - g_vc[r].ms) >= VC_REFRESH_MS) return true;
+    return false;
+}
+
+static void vcFetchIfShown()
+{
+    static uint32_t lastReqMs = 0;
+    const uint32_t nowMs = millis();
+    if (topMode != TM_CHART || diagMode || stormMode || !cfg.vcUrl[0] || netBusy) return;
+    if (lastReqMs != 0 && (uint32_t)(nowMs - lastReqMs) < VC_RETRY_MS) return;
+    const time_t now = time(nullptr);
+    if (!timeIsValid(now)) return;
+    struct tm lt;
+    localtime_r(&now, &lt);
+    if (lt.tm_hour < DOWNLOAD_HOUR_FROM || lt.tm_hour >= DOWNLOAD_HOUR_TO) return;   // outside the download window
+    if (!vcNeedsRefresh()) return;
+    lastReqMs = nowMs ? nowMs : 1;
+    requestNet(REQ_VOACAP);
+}
+
+// Moves the middle of the top field by `step` pages (+1 next, -1 previous)
+static void topPageStep(int step)
+{
+    topMode = (topMode + TM_COUNT + step) % TM_COUNT;
+    vcSwitchMs = millis();
+    if (topMode == TM_CHART && !vcValid(vcShown)) vcNextRegion();
+    applyTopMid();
+}
+
 static void topMidTick()
 {
     const uint32_t nowMs = millis();
+    vcFetchIfShown();
     if (topMode == TM_CHART) {
         if (!vcValid(vcShown)) vcNextRegion();
         if ((uint32_t)(nowMs - vcSwitchMs) >= VC_CHART_PERIOD_MS) { vcSwitchMs = nowMs; vcNextRegion(); }
     }
     static int lastSig = -1;
-    const int sig = topMode + 4 * vcShown + 32 * (diagMode ? 1 : 0) + 64 * (midCovered ? 1 : 0) + 128 * (vcValid(vcShown) ? 1 : 0);
+    const int sig = topMode + 4 * vcShown + 32 * (diagMode ? 1 : 0) + 64 * (midCovered ? 1 : 0) + 128 * (vcValid(vcShown) ? 1 : 0) + 256 * (dateOnly ? 1 : 0);
     if (sig != lastSig) { lastSig = sig; applyTopMid(); }
 
     static time_t lastSec = (time_t)-1;
@@ -2791,6 +2879,34 @@ static void topMidTick()
         lv_obj_set_style_text_color(lblWxTr, lv_color_hex(tr == 1 ? COL_OK : tr == -1 ? COL_WARN : COL_VALUE), 0);
     }
     if (topMode == TM_CHART && vcValid(vcShown) && !midCovered) lv_obj_invalidate(chartBox);   // moves the "now" tick
+}
+
+// Text of the last / running WiFi session next to the gear; it vanishes NET_STATUS_HOLD_MS after the session has ended
+static void netStatusTick()
+{
+    static char shown[64] = "x";
+    char buf[64] = "";
+    const uint8_t state = netState;
+    if (state == NS_LOADING) {
+        snprintf(buf, sizeof(buf), "LOADING...");
+    } else if (state == NS_DONE && (uint32_t)(millis() - netDoneMs) < NET_STATUS_HOLD_MS) {
+        const uint32_t e = netErrors;
+        if (e == 0) {
+            snprintf(buf, sizeof(buf), "LOADING... OK");
+        } else if (e & NE_WIFI) {
+            snprintf(buf, sizeof(buf), "WIFI ERROR");
+        } else {
+            static const struct { uint32_t bit; const char *txt; } names[] = {
+                { NE_NTP, "NTP ERROR" }, { NE_METEO, "METEO ERROR" }, { NE_MUF, "MUF ERROR" },
+                { NE_SOLAR, "SOLAR DATA ERROR" }, { NE_VOACAP, "VOACAP ERROR" } };
+            for (const auto &n : names) {
+                if (!(e & n.bit)) continue;
+                const size_t len = strlen(buf);
+                snprintf(buf + len, sizeof(buf) - len, "%s%s", len ? "  " : "", n.txt);
+            }
+        }
+    }
+    if (strcmp(buf, shown)) { strcpy(shown, buf); lv_label_set_text(lblNetStat, buf); }
 }
 
 static void scheduler()
@@ -2839,7 +2955,6 @@ static void scheduler()
                 req |= REQ_STORM;                                        // weather + storm (the storm alert itself can be off)
                 if (n % STORM_IONO_EVERY == 0)    req |= REQ_IONO;
                 if (n % STORM_INDICES_EVERY == 0) req |= REQ_INDICES;
-                if (n % STORM_VOACAP_EVERY == 0 && cfg.vcUrl[0]) req |= REQ_VOACAP;
             }
         }
         if (t.tm_hour == NTP_DAILY_HOUR_UTC && t.tm_min == 15) req |= REQ_NTP | REQ_DAILY;
@@ -3565,7 +3680,11 @@ static void settingsClose(bool applyNet)
         if (settingsChanged & CH_STATION)          req |= REQ_IONO;
         if (settingsChanged & CH_ES)               req |= REQ_INDICES;
         if (settingsChanged & (CH_QTH | CH_STORM)) req |= REQ_STORM;
-        if ((settingsChanged & (CH_VOACAP | CH_QTH)) && cfg.vcUrl[0]) req |= REQ_VOACAP;   // new target / link / home position
+        if (settingsChanged & (CH_VOACAP | CH_QTH)) {             // new target / link / home position: the old chart data are void,
+            portENTER_CRITICAL(&g_mux);                            // they are downloaded again as soon as the chart page is shown
+            for (int r = 0; r < VC_REGIONS; r++) g_vc[r].valid = false;
+            portEXIT_CRITICAL(&g_mux);
+        }
         if (req) requestNet(req);
     }
     settingsChanged = 0;
@@ -3645,7 +3764,7 @@ static void settingsBuildPage()
     }
     settingsRefreshRows();
 
-    setButton(setPageBox, "< Back", 40, 194, 110, 32, settingsBackCb, 0);
+    setButton(setPageBox, "OK", 40, 194, 110, 32, settingsBackCb, 0);
     setButton(setPageBox, (setPage + 1 < SET_PAGES) ? "next page  >" : "< page 1", 170, 194, 110, 32, settingsPageCb, 0);
 }
 
@@ -3769,8 +3888,8 @@ static Zone zoneOf(int x, int y)
         if (x >= UI_W - ZONE_ICON_W)   return Z_ABOUT;       // "?": About screen
     }
     if (y < ZONE_TOP_H) {
-        if (x >= ZONE_CORNER_X) return Z_CORNER;
-        if (x < ZONE_LUF_X)     return Z_LUF;
+        if (x >= ZONE_NEXT_X) return Z_NEXT;
+        if (x < ZONE_PREV_X)  return diagMode ? Z_NONE : Z_PREV;
         return diagMode ? Z_NONE : Z_MID;
     }
     if (y < ZONE_STATS_Y1) return Z_STATS;
@@ -3823,9 +3942,13 @@ static void handleTouch()
 
     if (down && !longHandled && !demoActive) {
         const uint32_t held = nowMs - pressMs;
-        if (zone == Z_CORNER && held >= DIAG_PRESS_MS) {                    // diagnostic mode on / off
+        if (zone == Z_NEXT && held >= DIAG_PRESS_MS) {                      // diagnostic mode on / off
             longHandled = true;
             setDiag(!diagMode);
+        } else if (zone == Z_PREV && !diagMode && held >= LONG_PRESS_MS) {  // *LUF (without foE) for 3 s
+            longHandled = true;
+            lufAltActive  = true;                   // only has an effect if foE exists
+            lufAltUntilMs = nowMs + LUF_ALT_MS;
         } else if (zone == Z_STATS && !diagMode && !stormMode && held >= DEMO_PRESS_MS) {   // demo
             longHandled = true;
             demoStart();
@@ -3848,14 +3971,19 @@ static void handleTouch()
             settingsOpenMenu(0);                    // gear: settings menu
         } else if (zone == Z_ABOUT) {
             aboutOpen();                            // "?": About screen
-        } else if (zone == Z_LUF) {
-            lufAltActive  = true;                   // show the foE-less LUF for 3 s (only has an effect if foE exists)
-            lufAltUntilMs = nowMs + LUF_ALT_MS;
-        } else if (zone == Z_MID) {                 // date + weather -> bands -> VOACAP chart -> ...
-            topMode = (topMode + 1) % 3;
-            vcSwitchMs = nowMs;
-            if (topMode == TM_CHART && !vcValid(vcShown)) vcNextRegion();
-            applyTopMid();
+        } else if (zone == Z_PREV) {
+            topPageStep(-1);                        // top line, left quarter: previous page
+        } else if (zone == Z_NEXT) {
+            topPageStep(+1);                        // top line, right quarter: next page
+        } else if (zone == Z_MID) {                 // the two middle quarters
+            if (topMode == TM_CHART) {              // VOACAP chart: next region
+                vcNextRegion();
+                vcSwitchMs = nowMs;
+                applyTopMid();
+            } else if (topMode == TM_DATE) {        // date + weather <-> the date alone
+                dateOnly = !dateOnly;
+                applyTopMid();
+            }                                       // logo / bands page: nothing
         } else if (zone == Z_CLOCK) {
             useLocal = !useLocal;                   // UTC <-> local time
         } else if (zone == Z_BAR_LEFT) {
@@ -3914,7 +4042,7 @@ void setup()
 
     // Background network task; first session: set the RTC and download all the data
     xTaskCreatePinnedToCore(netTask, "net", 16384, NULL, 1, &netTaskHandle, 0);
-    requestNet(REQ_NTP | REQ_IONO | REQ_INDICES | REQ_STORM | (cfg.vcUrl[0] ? (uint32_t)REQ_VOACAP : 0u));   // the first check also fills CAPE / LI and the weather
+    requestNet(REQ_NTP | REQ_IONO | REQ_INDICES | REQ_STORM);   // the first check also fills CAPE / LI and the weather (VOACAP: only when its page is shown)
 
     updateClock();
     updateBeacon(true);
@@ -3985,6 +4113,7 @@ void loop()
     updateDiag();
     stormProcessResult();
     topMidTick();
+    netStatusTick();
     scheduler();
     stormLedUpdate();
     stormTextUpdate();
