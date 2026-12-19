@@ -2153,9 +2153,10 @@ static void buildUi()
     lblBeacon = inNormal(mkLabel(FONT_VALUE, COL_OK, R - 145, 174, 150, LV_TEXT_ALIGN_RIGHT, "--"));
     lblFreq   = inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, SIDE_MARGIN - 6, 210, 90, LV_TEXT_ALIGN_LEFT, bandFreq[bandIdx]));
     lblQth    = inNormal(mkLabel(FONT_SMALL, COL_VALUE, R - 165, 210, 170, LV_TEXT_ALIGN_RIGHT, ""));
-    // small icons just above the separator line: gear (settings) far left, "?" (About) far right
-    inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, 14, 150, 20, LV_TEXT_ALIGN_LEFT, LV_SYMBOL_SETTINGS));
-    inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, UI_W - 14 - 20, 150, 20, LV_TEXT_ALIGN_RIGHT, "?"));
+    // small icons just above the separator line, flush with its ends (the line runs from x = 22 to UI_W - 22):
+    // gear (settings) at the left end, "?" (About) at the right end
+    inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, 22, 150, 20, LV_TEXT_ALIGN_LEFT, LV_SYMBOL_SETTINGS));
+    inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, UI_W - 22 - 20, 150, 20, LV_TEXT_ALIGN_RIGHT, "?"));
     lblMaxim  = mkLabel(FONT_MAXIM, COL_MAXIM, 24, MAXIM_Y, 272, LV_TEXT_ALIGN_CENTER, "");   // not in the normal list: shown on demand
     lv_label_set_long_mode(lblMaxim, LV_LABEL_LONG_WRAP);
     lv_obj_set_height(lblMaxim, 2 * FONT_MAXIM->line_height);
