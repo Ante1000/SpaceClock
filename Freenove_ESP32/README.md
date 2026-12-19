@@ -54,7 +54,8 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 | Long press on the clock (0.6 s) | normal <-> SAN digits |
 | Long press on the bottom bar (1.2 s) | random ham radio maxims (yellow italics, new one every 15 min) instead of the beacon frequency and QTH; long press again to go back |
 | Hold the K / SFI / SN / B / X-ray row (5 s) | demo of all the alerts |
-| Diagnostic mode: tap the gear (top left) | settings menu (see below) |
+| Tap the small gear (bottom left, above the line over the NCDXF field) | settings menu (see below) |
+| Tap the `?` (bottom right, same height) | About screen (any tap or 60 s closes it) |
 
 ## Build
 
@@ -72,7 +73,7 @@ The beacon QTH names in `ncdxfQth[]` were written from memory - please check the
 
 ## Settings menu
 
-Open it with the gear in the top left corner of the diagnostic mode (long press the top right corner). Two pages (`Settings (1/2)`, `Settings (2/2)`), switched with the button at the bottom right;
+Open it with the small gear at the bottom left of the main screen. Two pages (`Settings (1/2)`, `Settings (2/2)`), switched with the button at the bottom right;
 everything is stored in flash and survives a restart. Leaving the menu repeats the downloads that depend on what you changed.
 
 | Item | Notes |

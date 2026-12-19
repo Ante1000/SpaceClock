@@ -23,10 +23,12 @@
  *   - long press on the bottom bar (1.2 s)      : random ham radio maxims (italic, new one every 15 min) instead of the
  *                                                  beacon frequency / QTH; long press again to go back
  *   - long press in the top right corner (1 s)  : diagnostic mode on / off (it also ends after 60 s without a touch);
- *                                                  in the diagnostic mode the gear (top left) opens the settings menu
+ *                                                  (also ends when a storm starts)
+ *   - tap on the small gear (bottom left, above the line over the NCDXF field) : settings menu
+ *   - tap on the "?" (bottom right, same height)    : About screen (any tap or 60 s closes it)
  *   - hold the K / SFI / SN / B / X-ray row for 5 s: demo of the alerts and storm warnings
  *
- * Settings menu (green; gear in the top left corner of the diagnostic mode, everything is kept in flash):
+ * Settings menu (green; small gear on the main screen, everything is kept in flash):
  *   WiFi SSID and password (on-screen keyboard), background brightness (%), QTH latitude / longitude (decimal, 3 decimals,
  *   used for the storm check), local time zone (city list), ionosonde and backup ionosonde (list), ON hour (data downloads and
  *   screen switch on) and OFF hour (screen switches off, up to the ON hour), region of the "E sporadic" alert (Europe / North
@@ -80,7 +82,7 @@ extern "C" { extern const lv_font_t font_italic_12; }   // Montserrat Medium Ita
 //  User settings
 // ----------------------------------------------------------------------------
 // WiFi: these are only the defaults. Normally you enter the name and the password in the settings menu
-// (gear in the diagnostic mode); they are then kept in flash.
+// (gear on the main screen); they are then kept in flash.
 #define WIFI_SSID        "YOUR_WIFI_SSID"
 #define WIFI_PASSWORD    "YOUR_WIFI_PASSWORD"
 #define WIFI_TIMEOUT_MS  20000UL
@@ -108,7 +110,7 @@ static const char *NTP_SERVER_2 = "pl.pool.ntp.org";
 // ...time server if your location is Australia / Oceania:
 //static const char *NTP_SERVER_1 = "au.pool.ntp.org";
 //static const char *NTP_SERVER_2 = "oceania.pool.ntp.org";
-// ---- Settings kept in flash (settings menu: gear in the diagnostic mode) ----
+// ---- Settings kept in flash (settings menu: small gear on the main screen) ----
 // The values written here are only the defaults used until the menu saves something.
 #define QTH_LAT_DEFAULT   50.040f               // your QTH (Krakow), used for the storm check (Open-Meteo)
 #define QTH_LON_DEFAULT   19.950f
@@ -356,7 +358,9 @@ static const lv_coord_t UI_H = 240;
 #define ZONE_BAR_Y      166                     // bottom bar (NCDXF): from here down
 #define ZONE_CORNER_X   224                     // top right corner (diagnostic mode): x >= 224, y < ZONE_TOP_H
 #define ZONE_LUF_X       96                     // LUF (tap): x < 96, y < ZONE_TOP_H; 96 ... 223 = the middle of the top field
-#define ZONE_GEAR_X      70                     // gear (diagnostic mode, settings menu): x < 70, y < ZONE_TOP_H
+#define ZONE_ICON_Y0    142                     // gear (settings) / "?" (About): y 142 ... ZONE_BAR_Y, x < 46 / x >= 274
+#define ZONE_ICON_W      46
+#define SC_VERSION      "v1.1"
 #define SEP_B_Y         168                     // separator above the bottom bar
 
 // ----------------------------------------------------------------------------
@@ -477,7 +481,7 @@ static bool    useLocal = false;                // false = clock shows UTC, true
 
 // Touch zones. NOTE: must stay above the first function - the Arduino IDE inserts
 // auto-generated function prototypes there and they need this type.
-enum Zone { Z_NONE, Z_LUF, Z_MID, Z_CORNER, Z_STATS, Z_CLOCK, Z_BAR_LEFT, Z_BAR_RIGHT, Z_GEAR };
+enum Zone { Z_NONE, Z_LUF, Z_MID, Z_CORNER, Z_STATS, Z_CLOCK, Z_BAR_LEFT, Z_BAR_RIGHT, Z_GEAR, Z_ABOUT };
 
 // ----------------------------------------------------------------------------
 TFT_eSPI tft = TFT_eSPI();
@@ -492,7 +496,7 @@ static lv_obj_t *statsRow, *lblKCap, *lblK, *lblSfiCap, *lblSfi, *lblSnCap, *lbl
 static lv_obj_t *timeRow, *lblHH, *lblC1, *lblMM, *lblC2, *lblSS;   // clock with wider spaces around the colons
 static lv_obj_t *lblTime, *sanBox, *lblTimeCap, *lblTimeCap2;
 static lv_obj_t *lblBand, *lblBand2, *lblBeacon, *lblFreq, *lblQth;
-static lv_obj_t *lblGear, *lblDiagTag, *lblStormInfo, *lblTemp, *lblDriftCap, *lblDrift, *lblAdjCap, *lblAdj, *lblHint, *lblBright;
+static lv_obj_t *lblDiagTag, *lblStormInfo, *lblTemp, *lblDriftCap, *lblDrift, *lblAdjCap, *lblAdj, *lblHint, *lblBright;
 static lv_obj_t *cardStorm, *lblStorm;          // storm warning in the bottom (NCDXF) field
 static lv_obj_t *lblMaxim;                      // ham radio maxim (two rows) instead of the beacon frequency / QTH
 static bool      maximMode = false;
@@ -507,6 +511,11 @@ static bool      diagMode  = false;
 static bool      touchHeld = false;             // a finger is on the glass
 static bool      g_tdown = false;               // last touch sample (shared with the LVGL input device)
 static int       g_tx = 0, g_ty = 0;
+static bool      aboutShown   = false;          // the About screen is on the screen
+static lv_obj_t *aboutObjs[12];
+static int       nAbout       = 0;
+static void aboutOpen();
+static void aboutClose();
 static bool      settingsOpen = false;          // the settings menu (or one of its editors) is on the screen
 static bool      touchIgnore  = false;          // after closing the settings: ignore the touch until the finger is lifted
 static lv_indev_drv_t indev_drv;
@@ -2136,21 +2145,23 @@ static void buildUi()
     lblBeacon = inNormal(mkLabel(FONT_VALUE, COL_OK, R - 145, 174, 150, LV_TEXT_ALIGN_RIGHT, "--"));
     lblFreq   = inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, SIDE_MARGIN - 6, 210, 90, LV_TEXT_ALIGN_LEFT, bandFreq[bandIdx]));
     lblQth    = inNormal(mkLabel(FONT_SMALL, COL_VALUE, R - 165, 210, 170, LV_TEXT_ALIGN_RIGHT, ""));
+    // small icons just above the separator line: gear (settings) far left, "?" (About) far right
+    inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, 14, 150, 20, LV_TEXT_ALIGN_LEFT, LV_SYMBOL_SETTINGS));
+    inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, UI_W - 14 - 20, 150, 20, LV_TEXT_ALIGN_RIGHT, "?"));
     lblMaxim  = mkLabel(FONT_MAXIM, COL_MAXIM, 24, MAXIM_Y, 272, LV_TEXT_ALIGN_CENTER, "");   // not in the normal list: shown on demand
     lv_label_set_long_mode(lblMaxim, LV_LABEL_LONG_WRAP);
     lv_obj_set_height(lblMaxim, 2 * FONT_MAXIM->line_height);
     lv_obj_add_flag(lblMaxim, LV_OBJ_FLAG_HIDDEN);
 
     // ---- diagnostic mode (dark orange) ----
-    lblGear      = inDiag(mkLabel(FONT_VALUE, COL_ORANGE_CAPTION, SIDE_MARGIN - 8, 10, 40, LV_TEXT_ALIGN_LEFT, LV_SYMBOL_SETTINGS));   // opens the settings menu
-    lblDiagTag   = inDiag(mkLabel(FONT_UNIT,  COL_ORANGE_CAPTION, SIDE_MARGIN + 34, 18, 60, LV_TEXT_ALIGN_LEFT, "DIAG"));
+    lblDiagTag   = inDiag(mkLabel(FONT_UNIT,  COL_ORANGE_CAPTION, SIDE_MARGIN - 6, 18, 60, LV_TEXT_ALIGN_LEFT, "DIAG"));
     lblStormInfo = inDiag(mkLabel(FONT_UNIT,  COL_VALUE, R - 190, 14, 190, LV_TEXT_ALIGN_RIGHT, "C=--J LI=--"));   // CAPE / LI of the centre cell
     lblTemp      = inDiag(mkLabel(FONT_STAT,  COL_VALUE, R - 190, 34, 190, LV_TEXT_ALIGN_RIGHT, "TEMP=--.-C"));    // chip temperature
     lblDriftCap  = inDiag(mkLabel(FONT_CAPTION, COL_ORANGE_CAPTION, SIDE_MARGIN - 6, 148, 130, LV_TEXT_ALIGN_LEFT, "DRIFT ms/day"));
     lblDrift     = inDiag(mkLabel(FONT_VALUE, COL_VALUE, SIDE_MARGIN - 6, 160, 130, LV_TEXT_ALIGN_LEFT, "--"));
     lblAdjCap    = inDiag(mkLabel(FONT_CAPTION, COL_ORANGE_CAPTION, 176, 148, 100, LV_TEXT_ALIGN_LEFT, "ADJ ms/10m"));
     lblAdj       = inDiag(mkLabel(FONT_VALUE, COL_VALUE, 176, 160, 100, LV_TEXT_ALIGN_LEFT, "--"));
-    lblHint      = inDiag(mkLabel(FONT_CAPTION, COL_ORANGE_CAPTION, SIDE_MARGIN - 6, 206, 150, LV_TEXT_ALIGN_LEFT, "gear (top left): settings menu"));
+    lblHint      = inDiag(mkLabel(FONT_CAPTION, COL_ORANGE_CAPTION, SIDE_MARGIN - 6, 206, 150, LV_TEXT_ALIGN_LEFT, "long press top right: exit"));
     lblBright    = inDiag(mkLabel(FONT_SMALL, COL_ORANGE_CAPTION, R - 100, 202, 100, LV_TEXT_ALIGN_RIGHT, "Brightness 100%"));
     for (int i = 0; i < nDiag; i++) lv_obj_add_flag(diagObjs[i], LV_OBJ_FLAG_HIDDEN);
 
@@ -2688,7 +2699,8 @@ static void stormProcessResult()
             stormMode = true;
             stormNextPollMs = millis() + STORM_POLL_ACTIVE_MIN * 60000UL;
             Serial.println("[STORM] storm mode on");
-            if (settingsOpen) settingsForceClose();   // the settings and the diagnostic mode are left when a storm starts
+            if (settingsOpen) settingsForceClose();   // the settings, About and the diagnostic mode are left when a storm starts
+            aboutClose();
             if (diagMode) setDiag(false);
         }
     } else if (stormMode) {
@@ -3645,12 +3657,70 @@ static void settingsOpenMenu(int menu)                      // 0 = main menu, 1 
 }
 
 // ----------------------------------------------------------------------------
+//  About screen (navy capsule; any tap closes it)
+// ----------------------------------------------------------------------------
+static void aboutOpen()
+{
+    if (aboutShown || settingsOpen) return;
+    aboutShown = true;
+    lv_obj_t *r = lv_obj_create(lv_scr_act());
+    lv_obj_remove_style_all(r);
+    lv_obj_set_size(r, UI_W, UI_H);
+    lv_obj_set_pos(r, 0, 0);
+    lv_obj_set_style_bg_opa(r, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(r, lv_color_hex(COL_SCREEN_BG), 0);
+    lv_obj_clear_flag(r, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    aboutObjs[nAbout++] = r;
+    lv_obj_t *cap = lv_obj_create(r);
+    lv_obj_remove_style_all(cap);
+    lv_obj_set_size(cap, UI_W - 2 * CAP_MARGIN, UI_H - 2 * CAP_MARGIN);
+    lv_obj_set_pos(cap, CAP_MARGIN, CAP_MARGIN);
+    lv_obj_set_style_radius(cap, CAP_RADIUS, 0);
+    lv_obj_set_style_bg_opa(cap, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(cap, lv_color_hex(COL_CAP_BG), 0);
+    lv_obj_set_style_border_width(cap, 2, 0);
+    lv_obj_set_style_border_color(cap, lv_color_hex(COL_CAP_BORDER), 0);
+    lv_obj_clear_flag(cap, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(cap, LV_OBJ_FLAG_CLICKABLE);
+
+    struct Line { const lv_font_t *f; uint32_t col; int y; const char *t; };
+    const Line L[] = {
+        { FONT_VALUE,   COL_VALUE,        14,  "Space Clock " SC_VERSION },
+        { FONT_UNIT,    COL_VALUE,        52,  "Author: Alex Matczewski F4VTS" },
+        { FONT_SMALL,   COL_BLUE_CAPTION, 78,  "More projects on my site:" },
+        { FONT_UNIT,    COL_OK,           94,  "ante1000.github.io" },
+        { FONT_SMALL,   COL_BLUE_CAPTION, 118, "e-mail:" },
+        { FONT_UNIT,    COL_VALUE,        132, "alex.f4vts@gmail.com" },
+        { FONT_SMALL,   COL_BLUE_CAPTION, 160, "Acknowledgements:" },
+        { FONT_SMALL,   COL_VALUE,        176, "author of the VOACAP service script" },
+        { FONT_SMALL,   COL_VALUE,        192, "(openhamclock/voacap-service)" },
+    };
+    for (const Line &l : L) {
+        if (nAbout >= 12) break;
+        aboutObjs[nAbout++] = mkLabel(l.f, l.col, 16, l.y, UI_W - 32, LV_TEXT_ALIGN_CENTER, l.t);
+    }
+}
+
+static void aboutClose()
+{
+    if (!aboutShown) return;
+    for (int i = 0; i < nAbout; i++) lv_obj_del(aboutObjs[i]);
+    nAbout = 0;
+    aboutShown = false;
+    lv_obj_invalidate(lv_scr_act());
+}
+
+// ----------------------------------------------------------------------------
 //  Touch (screen coordinates, see the header of this file for the gestures)
 // ----------------------------------------------------------------------------
 static Zone zoneOf(int x, int y)
 {
+    if (!diagMode && y >= ZONE_ICON_Y0 && y < ZONE_BAR_Y) {  // icons above the bottom separator
+        if (x < ZONE_ICON_W)           return Z_GEAR;        // gear: settings menu
+        if (x >= UI_W - ZONE_ICON_W)   return Z_ABOUT;       // "?": About screen
+    }
     if (y < ZONE_TOP_H) {
-        if (diagMode && x < ZONE_GEAR_X) return Z_GEAR;      // gear: settings menu
         if (x >= ZONE_CORNER_X) return Z_CORNER;
         if (x < ZONE_LUF_X)     return Z_LUF;
         return diagMode ? Z_NONE : Z_MID;
@@ -3682,6 +3752,12 @@ static void handleTouch()
             settingsForceClose();
             setDiag(false);
         }
+        return;
+    }
+    if (aboutShown) {                               // About screen: any tap (or 60 s without a touch) closes it
+        if (down) lastTouchMs = nowMs;
+        if ((!down && wasDown) || (uint32_t)(nowMs - lastTouchMs) >= DIAG_TIMEOUT_MS) aboutClose();
+        wasDown = down;
         return;
     }
     if (touchIgnore) {                              // right after the menu was closed: wait until the finger is lifted
@@ -3719,7 +3795,11 @@ static void handleTouch()
 
     if (!down && wasDown && !longHandled && !demoActive) {                  // release (edge) = short tap
         if (diagMode) {
-            if (zone == Z_GEAR) settingsOpenMenu(0);                         // gear: settings menu
+            // nothing: the diagnostic mode is left by the long press in the top right corner
+        } else if (zone == Z_GEAR) {
+            settingsOpenMenu(0);                    // gear: settings menu
+        } else if (zone == Z_ABOUT) {
+            aboutOpen();                            // "?": About screen
         } else if (zone == Z_LUF) {
             lufAltActive  = true;                   // show the foE-less LUF for 3 s (only has an effect if foE exists)
             lufAltUntilMs = nowMs + LUF_ALT_MS;
