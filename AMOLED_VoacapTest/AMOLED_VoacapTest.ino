@@ -27,9 +27,11 @@
 #define WIFI_SSID      "YOUR_WIFI_SSID"                 // your WiFi (2.4 GHz)
 #define WIFI_PASSWORD  "YOUR_WIFI_PASSWORD"
 
-// VOACAP service (HamClock-compatible "fetchBandConditions"): http:// or https://. The original HamClock address is the
-// default; replace it with your own server if it does not answer (e.g. http://192.168.1.50:8080/ham/HamClock/fetchBandConditions.pl).
-#define VOACAP_URL     "http://www.clearskyinstitute.com/ham/HamClock/fetchBandConditions.pl"
+// VOACAP service (HamClock-compatible "fetchBandConditions"): http:// or https://. Default: the public server of the
+// Open HamClock Backend (OHB) community project (the original Clear Sky Institute service of HamClock has been shut down).
+// Be gentle with it: this sketch sends 6 requests per hour. A self-hosted server also works, e.g.
+// http://192.168.1.50:8080/ham/HamClock/fetchBandConditions.pl (openhamclock/voacap-service).
+#define VOACAP_URL     "https://ohb.hamclock.app/ham/HamClock/fetchBandConditions.pl"
 
 #define HOME_LAT       50.04f                           // transmitter = home QTH (Krakow)
 #define HOME_LON       19.95f
@@ -131,7 +133,7 @@ static bool parseBody(const String &body, VcData *out)
 }
 
 // Request for one region; true when a complete answer was parsed into g_vc[r]
-static bool fetchRegion(int r, int year, int month)
+static bool fetchRegion(int r, int year, int month, bool retry)
 {
   String url = VOACAP_URL;
   url += (url.indexOf('?') >= 0) ? "&" : "?";
@@ -161,6 +163,13 @@ static bool fetchRegion(int r, int year, int month)
 
   static VcData tmp;                                    // static: too big for the task stack
   if (!parseBody(body, &tmp)) { Serial.println("[VOACAP] incomplete answer"); return false; }
+  int sum = 0;
+  for (int h = 0; h < 24; h++) for (int b = 0; b < NB; b++) sum += tmp.rel[h][b];
+  if (sum == 0) {                                       // the OHB server may answer an uncached request with zeros: ask once more
+    Serial.printf("[VOACAP] %s: all zeros%s\n", REG[r].abbr, retry ? ", retrying" : "");
+    if (retry) { vTaskDelay(pdMS_TO_TICKS(8000)); return fetchRegion(r, year, month, false); }
+    return false;
+  }
   tmp.valid = true;
   tmp.sample = false;
   portENTER_CRITICAL(&g_mux);
@@ -224,7 +233,7 @@ static void netTask(void *)
           char s[48];
           snprintf(s, sizeof(s), "VOACAP %s ...", REG[r].abbr);
           setStatus(s);
-          if (fetchRegion(r, u.tm_year + 1900, u.tm_mon + 1)) { got++; failures = 0; } else failures++;
+          if (fetchRegion(r, u.tm_year + 1900, u.tm_mon + 1, true)) { got++; failures = 0; } else failures++;
         }
         allOk = (got == NREG);
       }
