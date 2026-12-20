@@ -488,6 +488,10 @@ static const uint8_t SAN_SEGMENTS[10] = {
 static uint8_t sanDigit[6] = { 0, 0, 0, 0, 0, 0 };
 static bool    useSan   = false;
 static bool    useLocal = false;                // false = clock shows UTC, true = local time
+static bool    showSec  = true;                 // both digital clocks: HH:MM:SS (true) or HH:MM; a long press on the minutes / seconds toggles it
+static bool    dateUS   = false;                // date: DD.MM.YYYY or MM/DD/YYYY (US); a long press on the date alone toggles it
+static bool    useF     = false;                // temperature in Fahrenheit; a long press on the date + weather toggles it
+static int     clockHourEnd = 120;              // screen x where the hours of the main clock end (a long press left of it = SAN <-> normal digits)
 
 // Touch zones. NOTE: must stay above the first function - the Arduino IDE inserts
 // auto-generated function prototypes there and they need this type.
@@ -1816,12 +1820,14 @@ static void sanDrawCb(lv_event_t *e)
     dsc.bg_opa   = LV_OPA_COVER;
     dsc.radius   = 0;
 
-    // 8 elements: d d : d d : d d   (gaps: SAN_GAP digit-digit, SAN_COLON_GAP next to a colon)
-    const int totalW = 6 * SAN_W + 2 * SAN_DOT + 3 * SAN_GAP + 4 * SAN_COLON_GAP;
+    // 8 elements: d d : d d : d d (HH:MM:SS), or 5 elements d d : d d (HH:MM)   (gaps: SAN_GAP digit-digit, SAN_COLON_GAP next to a colon)
+    const int N = showSec ? 8 : 5;
+    const int totalW = showSec ? 6 * SAN_W + 2 * SAN_DOT + 3 * SAN_GAP + 4 * SAN_COLON_GAP : 4 * SAN_W + SAN_DOT + 2 * SAN_GAP + 2 * SAN_COLON_GAP;
     int x = box.x1 + ((int)lv_area_get_width(&box) - totalW) / 2;
+    clockHourEnd = x + 2 * SAN_W + SAN_GAP + SAN_COLON_GAP;      // the middle of the first colon
     const int y0 = box.y1 + ((int)lv_area_get_height(&box) - SAN_H) / 2;
 
-    for (int pos = 0; pos < 8; pos++) {
+    for (int pos = 0; pos < N; pos++) {
         if (pos == 2 || pos == 5) {                 // colon: two dots
             fillRect(ctx, &dsc, x, y0 + SAN_H / 4,         SAN_DOT, SAN_DOT);
             fillRect(ctx, &dsc, x, y0 + (SAN_H * 5) / 8,   SAN_DOT, SAN_DOT);
@@ -1836,7 +1842,7 @@ static void sanDrawCb(lv_event_t *e)
             if (seg & SEG_CENTER) fillRect(ctx, &dsc, x + (SAN_W - SAN_STROKE) / 2, y0, SAN_STROKE, SAN_H);
             x += SAN_W;
         }
-        if (pos < 7) x += (pos == 1 || pos == 2 || pos == 4 || pos == 5) ? SAN_COLON_GAP : SAN_GAP;
+        if (pos < N - 1) x += (pos == 1 || pos == 2 || pos == 4 || pos == 5) ? SAN_COLON_GAP : SAN_GAP;
     }
 }
 
@@ -1934,10 +1940,11 @@ static void applyTopMid()
     const bool ch   = show && topMode == TM_CHART;
     setHidden(logoBadge,  !(show && topMode == TM_LOGO && !logoDigital));
     { const bool dg = show && topMode == TM_LOGO && logoDigital;
-      setHidden(dgH, !dg); setHidden(dgC1, !dg); setHidden(dgM, !dg); setHidden(dgC2, !dg); setHidden(dgS, !dg); setHidden(dgZone, !dg); }
+      setHidden(dgH, !dg); setHidden(dgC1, !dg); setHidden(dgM, !dg); setHidden(dgC2, !(dg && showSec)); setHidden(dgS, !(dg && showSec)); setHidden(dgZone, !dg); }
     setHidden(lblDate,    !(show && topMode == TM_DATE));
     setHidden(wxRow,      !(show && topMode == TM_DATE && !dateOnly));
     lv_obj_set_style_text_font(lblDate, dateOnly ? FONT_STAT : FONT_UNIT, 0);
+    lv_obj_set_style_text_letter_space(lblDate, dateOnly ? 2 : 1, 0);      // the digits of the date are not squeezed together
     lv_obj_set_y(lblDate, dateOnly ? 25 : 16);
     setHidden(bandRow[0], !(show && topMode == TM_BANDS));
     setHidden(bandRow[1], !(show && topMode == TM_BANDS));
@@ -2240,9 +2247,6 @@ static void buildUi()
     lv_obj_set_pos(timeRow, 10, 90);
     lv_obj_clear_flag(timeRow, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(timeRow, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_flex_flow(timeRow, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(timeRow, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(timeRow, 9, 0);     // extra space on both sides of every colon
     lblHH = lv_label_create(timeRow);
     lblC1 = lv_label_create(timeRow);
     lblMM = lv_label_create(timeRow);
@@ -2265,7 +2269,7 @@ static void buildUi()
         }
         lv_obj_set_style_text_letter_space(lblSS, 0, 0);
         lv_label_set_long_mode(lblSS, LV_LABEL_LONG_CLIP);   // never wrap
-        lv_obj_set_width(lblSS, 2 * wMax + 6);               // + margin for letter spacing / kerning of the pair
+        lv_obj_set_width(lblSS, 2 * wMax);                   // the two digits are as wide as the widest digit pair (tabular)
         lv_obj_set_style_text_align(lblSS, LV_TEXT_ALIGN_LEFT, 0);
     }
     lv_obj_add_flag(timeRow, LV_OBJ_FLAG_HIDDEN);
@@ -2649,6 +2653,34 @@ static void updateDiag()
     }
 }
 
+// The normal digits HH : MM : SS (or HH : MM) are placed by hand, centred exactly on the screen middle (x = 160); done when the minute changes.
+// The seconds have a fixed width, so the row does not move every second.
+static void clockLayoutNormal(const char *hh, const char *mm)
+{
+    const int GAP = 9;                                       // extra space on both sides of every colon
+    lv_coord_t wMax = 0;
+    for (char ch = '0'; ch <= '9'; ch++) {
+        char one[2] = { ch, 0 };
+        lv_point_t sz;
+        lv_txt_get_size(&sz, one, FONT_CLOCK, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (sz.x > wMax) wMax = sz.x;
+    }
+    lv_point_t sz;
+    lv_txt_get_size(&sz, hh, FONT_CLOCK, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE); const lv_coord_t wH = sz.x;
+    lv_txt_get_size(&sz, mm, FONT_CLOCK, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE); const lv_coord_t wM = sz.x;
+    lv_txt_get_size(&sz, ":", FONT_CLOCK, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE); const lv_coord_t wC = sz.x;
+    const lv_coord_t wS = 2 * wMax;
+    const lv_coord_t total = wH + wC + wM + (showSec ? wC + wS + 4 * GAP : 2 * GAP);
+    lv_coord_t x = 160 - total / 2 - lv_obj_get_x(timeRow);  // relative to timeRow
+    const lv_coord_t y = (lv_obj_get_height(timeRow) - lv_font_get_line_height(FONT_CLOCK)) / 2;
+    lv_obj_set_pos(lblHH, x, y); x += wH + GAP;
+    clockHourEnd = lv_obj_get_x(timeRow) + x + wC / 2;       // the middle of the first colon: left of it = hours
+    lv_obj_set_pos(lblC1, x, y); x += wC + GAP;
+    lv_obj_set_pos(lblMM, x, y); x += wM + GAP;
+    setHidden(lblC2, !showSec); setHidden(lblSS, !showSec);
+    if (showSec) { lv_obj_set_pos(lblC2, x, y); x += wC + GAP; lv_obj_set_pos(lblSS, x, y); }
+}
+
 // Shows the right clock object: dashes (RTC not set), normal digits or SAN digits
 static void applyClockMode(bool valid)
 {
@@ -2666,11 +2698,14 @@ static void updateClock()
     static time_t lastKey = (time_t)-1;
     static bool   lastSan = false;
     static bool   lastLocal = false;
+    static bool   lastSec2 = true;
     static char   cHH[3] = "", cMM[3] = "", cSS[3] = "";
     const time_t now   = time(nullptr);
     const bool   valid = timeIsValid(now);
     const time_t key   = valid ? now : 0;
-    if (key == lastKey && useSan == lastSan && useLocal == lastLocal) return;    // refresh only once per second
+    if (key == lastKey && useSan == lastSan && useLocal == lastLocal && showSec == lastSec2) return;    // refresh only once per second
+    const bool secChanged = (showSec != lastSec2);
+    lastSec2 = showSec;
     const bool modeChanged = (useSan != lastSan) || (lastKey == (time_t)-1) || ((key == 0) != (lastKey == 0));
     if (useLocal != lastLocal || lastKey == (time_t)-1) {
         setBoldText(lblTimeCap, lblTimeCap2, useLocal ? "RTC LOCAL" : "RTC UTC");
@@ -2698,9 +2733,11 @@ static void updateClock()
         snprintf(hh, sizeof(hh), "%02d", t.tm_hour);
         snprintf(mm, sizeof(mm), "%02d", t.tm_min);
         snprintf(ss, sizeof(ss), "%02d", t.tm_sec);
-        if (strcmp(hh, cHH)) { strcpy(cHH, hh); lv_label_set_text(lblHH, hh); }
-        if (strcmp(mm, cMM)) { strcpy(cMM, mm); lv_label_set_text(lblMM, mm); }
+        bool relayout = secChanged || modeChanged;
+        if (strcmp(hh, cHH)) { strcpy(cHH, hh); lv_label_set_text(lblHH, hh); relayout = true; }
+        if (strcmp(mm, cMM)) { strcpy(cMM, mm); lv_label_set_text(lblMM, mm); relayout = true; }
         if (strcmp(ss, cSS)) { strcpy(cSS, ss); lv_label_set_text(lblSS, ss); }
+        if (relayout) clockLayoutNormal(hh, mm);
     }
     if (modeChanged) applyClockMode(true);
 }
@@ -2944,7 +2981,7 @@ static void logoHandsUpdate()
 // Colour of the digital logo clock: a smooth sweep through the light spectrum, violet at 00:00 to dark red at 23:00 (hour = 0..24, fractional).
 static uint32_t hourColor(float hour)
 {
-    const float f   = fminf(1.0f, fmaxf(0.0f, hour / 23.0f));
+    const float f   = fminf(1.0f, fmaxf(0.0f, hour * 22.0f / 529.0f));   // the sweep ends at the colour 22:00 used to have (23:00 was too close to it)
     const float hue = 270.0f * (1.0f - f) / 60.0f;                       // 270 deg (violet) -> 0 deg (red), in 60 degree sectors
     const float sat = 1.0f - 0.35f * (1.0f - f) * (1.0f - f);            // the violet end is pale so it stays readable on the navy background
     const float val = f < 0.85f ? 1.0f : 1.0f - 0.3f * (f - 0.85f) / 0.15f;   // darker red at the end of the day
@@ -2985,7 +3022,7 @@ static void logoDigitalUpdate(bool force)
         snprintf(sh, sizeof(sh), "%02d", t.tm_hour);
         snprintf(sm, sizeof(sm), "%02d", t.tm_min);
         snprintf(ss, sizeof(ss), "%02d", t.tm_sec);
-        key = t.tm_hour * 60 + t.tm_min + (logoLocal ? 100000 : 0);
+        key = t.tm_hour * 60 + t.tm_min + (logoLocal ? 100000 : 0) + (showSec ? 200000 : 0);
         hr  = t.tm_hour + t.tm_min / 60.0f;
     }
     const lv_color_t col = lv_color_hex(key < 0 ? COL_UNIT : hourColor(hr));
@@ -2999,14 +3036,16 @@ static void logoDigitalUpdate(bool force)
     lv_coord_t wMax = 0;
     for (char ch = '0'; ch <= '9'; ch++) { const char d[2] = { ch, 0 }; wMax = LV_MAX(wMax, dgWidth(d)); }
     const lv_coord_t wH = dgWidth(sh), wM = dgWidth(sm), wC = dgWidth(":"), wS = 2 * wMax;
-    lv_coord_t x = 160 - (wH + wC + wM + wC + wS + 4 * GAP) / 2;
+    lv_coord_t x = 160 - (showSec ? wH + wC + wM + wC + wS + 4 * GAP : wH + wC + wM + 2 * GAP) / 2;
     const lv_coord_t y = 20;                                               // one row, the label below it
     lv_obj_set_pos(dgH,  x, y); x += wH + GAP;
     lv_obj_set_pos(dgC1, x, y); x += wC + GAP;
     lv_obj_set_pos(dgM,  x, y); x += wM + GAP;
-    lv_obj_set_pos(dgC2, x, y); x += wC + GAP;
-    lv_obj_set_width(dgS, wS);
-    lv_obj_set_pos(dgS,  x, y);
+    if (showSec) {
+        lv_obj_set_pos(dgC2, x, y); x += wC + GAP;
+        lv_obj_set_width(dgS, wS);
+        lv_obj_set_pos(dgS,  x, y);
+    }
 }
 
 static void topMidTick()
@@ -3019,7 +3058,7 @@ static void topMidTick()
         if ((uint32_t)(nowMs - vcSwitchMs) >= VC_CHART_PERIOD_MS) { vcSwitchMs = nowMs; vcNextRegion(); }
     }
     static int lastSig = -1;
-    const int sig = topMode + 4 * vcShown + 32 * (diagMode ? 1 : 0) + 64 * (midCovered ? 1 : 0) + 128 * (vcValid(vcShown) ? 1 : 0) + 256 * (dateOnly ? 1 : 0) + 512 * (logoDigital ? 1 : 0);
+    const int sig = topMode + 4 * vcShown + 32 * (diagMode ? 1 : 0) + 64 * (midCovered ? 1 : 0) + 128 * (vcValid(vcShown) ? 1 : 0) + 256 * (dateOnly ? 1 : 0) + 512 * (logoDigital ? 1 : 0) + 1024 * (showSec ? 1 : 0);
     if (sig != lastSig) { lastSig = sig; applyTopMid(); }
 
     static time_t lastSec = (time_t)-1;
@@ -3035,12 +3074,12 @@ static void topMidTick()
     if (timeIsValid(now)) {
         struct tm t;
         if (useLocal) localtime_r(&now, &t); else gmtime_r(&now, &t);   // the same time base as the clock
-        strftime(buf, sizeof(buf), "%a %d.%m.%Y", &t);
+        strftime(buf, sizeof(buf), dateUS ? "%a %m/%d/%Y" : "%a %d.%m.%Y", &t);
     }
     if (strcmp(buf, dateTxt)) { strcpy(dateTxt, buf); lv_label_set_text(lblDate, buf); }
 
     const bool fresh = wxHave && (uint32_t)(nowMs - wxMs) < WX_STALE_MS;
-    if (fresh && !isnan(wxTemp)) snprintf(buf, sizeof(buf), "%d\xC2\xB0" "C", (int)lroundf(wxTemp)); else snprintf(buf, sizeof(buf), "--");
+    if (fresh && !isnan(wxTemp)) snprintf(buf, sizeof(buf), "%d\xC2\xB0%c", (int)lroundf(useF ? wxTemp * 9.0f / 5.0f + 32.0f : wxTemp), useF ? 'F' : 'C'); else snprintf(buf, sizeof(buf), "--");
     if (strcmp(buf, tTxt)) { strcpy(tTxt, buf); lv_label_set_text(lblWxT, buf); }
     if (fresh && wxPress > 0) snprintf(buf, sizeof(buf), "%d", wxPress); else snprintf(buf, sizeof(buf), "----");
     if (strcmp(buf, pTxt)) { strcpy(pTxt, buf); lv_label_set_text(lblWxP, buf); }
@@ -3298,6 +3337,9 @@ static void settingsLoad()
         snprintf(k, sizeof(k), "vr%dla", i); cfg.vcReg[i].lat = prefs.getFloat(k, cfg.vcReg[i].lat);
         snprintf(k, sizeof(k), "vr%dlo", i); cfg.vcReg[i].lon = prefs.getFloat(k, cfg.vcReg[i].lon);
     }
+    showSec = prefs.getUChar("showSec", 1) != 0;
+    dateUS  = prefs.getUChar("dateUS", 0) != 0;
+    useF    = prefs.getUChar("useF", 0) != 0;
     prefs.end();
     // sanity of the stored values
     if (cfg.vcPower < 1 || cfg.vcPower > 1500) cfg.vcPower = 100;
@@ -3314,6 +3356,16 @@ static void settingsLoad()
     if (!(cfg.lon >= -180.0f && cfg.lon <= 180.0f))  cfg.lon = QTH_LON_DEFAULT;
     cfg.esNA    = cfg.esNA ? 1 : 0;
     cfg.stormOn = cfg.stormOn ? 1 : 0;
+}
+
+static void saveDisplayFlags()                       // the three long-press toggles are stored at once (own handle)
+{
+    Preferences pf;
+    pf.begin("spaceclock", false);
+    pf.putUChar("showSec", showSec ? 1 : 0);
+    pf.putUChar("dateUS", dateUS ? 1 : 0);
+    pf.putUChar("useF", useF ? 1 : 0);
+    pf.end();
 }
 
 static void settingsSave()
@@ -4076,6 +4128,7 @@ static void handleTouch()
     static bool     wasDown     = false;
     static uint32_t pressMs     = 0;
     static bool     longHandled = false;
+    static int      pressX      = 0;
     static Zone     zone        = Z_NONE;
     static uint32_t lastTouchMs = 0;
 
@@ -4111,6 +4164,7 @@ static void handleTouch()
     if (down && !wasDown) {                         // new touch (edge)
         zone        = zoneOf(x, y);
         pressMs     = nowMs;
+        pressX      = x;
         longHandled = false;
     }
 
@@ -4133,12 +4187,23 @@ static void handleTouch()
                 dgKey = -2;
                 applyTopMid();
                 logoDigitalUpdate(true);
+            } else if (topMode == TM_DATE) {        // date page: the date alone -> DD.MM.YYYY <-> MM/DD/YYYY; date + weather -> Celsius <-> Fahrenheit
+                if (dateOnly) dateUS = !dateUS; else useF = !useF;
+                saveDisplayFlags();
             } else {
                 settingsOpenMenu(1);                // the other pages: VOACAP settings
             }
-        } else if (zone == Z_CLOCK && !diagMode && held >= LONG_PRESS_MS) { // SAN digits <-> normal digits
+        } else if (zone == Z_CLOCK && !diagMode && held >= LONG_PRESS_MS) {
             longHandled = true;
-            useSan = !useSan;
+            if (pressX < clockHourEnd) {            // the hours: SAN digits <-> normal digits
+                useSan = !useSan;
+            } else {                                // the minutes / seconds: HH:MM:SS <-> HH:MM on both digital clocks
+                showSec = !showSec;
+                saveDisplayFlags();
+                dgKey = -2;
+                applyTopMid();
+                logoDigitalUpdate(true);
+            }
         } else if ((zone == Z_BAR_LEFT || zone == Z_BAR_RIGHT) && !diagMode && held >= MAXIM_PRESS_MS) {   // maxims <-> beacon info
             longHandled = true;
             maximToggle();
