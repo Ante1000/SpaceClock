@@ -168,7 +168,8 @@ final class Renderer {
                 c.drawCircle(9.5f, 9.5f, 3f, p);
             }
         }
-        // a tiny "x" in the top right corner, outside the capsule border: closes the app (see SpaceView)
+        if (m.aboutOpen) { c.restore(); return; }          // no "x" on the About screen: a tap anywhere returns to the clock
+        // a tiny "x" in the top right corner, outside the capsule border: minimises the app (see SpaceView)
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(1.2f);
         p.setStrokeCap(Paint.Cap.ROUND);
@@ -430,16 +431,15 @@ final class Renderer {
             float wMax = 0;
             for (char ch = '0'; ch <= '9'; ch++) wMax = Math.max(wMax, width(String.valueOf(ch), FS));
             float wH = width(sh, FS), wM = width(sm, FS), wC = width(":", FS), wS = 2 * wMax, wz = width(zone, 10);
-            float total = wH + wC + wM + wC + wS + 4 * GAP + 4 + wz;            // the seconds have a fixed width: the row is re-centred only when the minute changes
+            float total = wH + wC + wM + wC + wS + 4 * GAP;                     // the seconds have a fixed width: the row is re-centred only when the minute changes
             float x = 160 - total / 2f;
-            final float y = 22;
-            float yz = y + lineH(FS) - baseL(FS) - (lineH(10) - baseL(10));      // the zone label on the same baseline
+            final float y = 20;                                                 // the clock in one row, the small zone label below it (both 2 px higher than before)
             text(c, sh, x, y, FS, UNIT, 0, wH); x += wH + GAP;
             text(c, ":", x, y, FS, UNIT, 0, wC); x += wC + GAP;
             text(c, sm, x, y, FS, UNIT, 0, wM); x += wM + GAP;
             text(c, ":", x, y, FS, UNIT, 0, wC); x += wC + GAP;
-            text(c, ss, x, y, FS, UNIT, 0, wS); x += wS + 4;
-            text(c, zone, x, yz, 10, UNIT, 0, wz);
+            text(c, ss, x, y, FS, UNIT, 0, wS);
+            text(c, zone, 160 - 30, y + lineH(FS) + 1, 10, UNIT, 1, 60);
             return;
         }
         rf.set(bx, by, bx + sz, by + sz);

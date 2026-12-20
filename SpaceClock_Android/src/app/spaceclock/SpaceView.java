@@ -129,8 +129,8 @@ final class SpaceView extends View {
                 h.removeCallbacks(longPress);
                 if (ignoreTouch) { ignoreTouch = false; return true; }
                 if (!longDone) {
+                    if (m.aboutOpen) { m.aboutOpen = false; m.aboutEgg = false; invalidate(); return true; }       // any tap closes About (there is no x there)
                     if (zone == Z_CLOSE) { ((android.app.Activity) getContext()).moveTaskToBack(true); return true; }   // minimise: the app keeps running
-                    if (m.aboutOpen) { m.aboutOpen = false; m.aboutEgg = false; invalidate(); return true; }       // any tap closes About
                     if (zone == Z_PREV) setPage((m.topMode + PAGES - 1) % PAGES);
                     else if (zone == Z_NEXT) setPage((m.topMode + 1) % PAGES);
                     else if (zone == Z_MID && m.topMode == 0) m.logoLocal = !m.logoLocal;     // logo page: UTC <-> local time
