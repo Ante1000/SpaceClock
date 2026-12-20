@@ -420,6 +420,26 @@ final class Renderer {
         text(c, ab, cx1 - cw + 3, y0 + 1, 10, UNIT, 0, tw);
     }
 
+    /** Colour of the digital logo clock: a smooth sweep through the light spectrum, violet at 00:00 to dark red at 23:00 (hour = 0..24, fractional). */
+    static int hourColor(float hour) {
+        float f = Math.max(0f, Math.min(1f, hour / 23f));
+        float hue = 270f * (1f - f) / 60f;                     // 270 deg (violet) -> 0 deg (red), in 60 degree sectors
+        float sat = 1f - 0.35f * (1f - f) * (1f - f);          // the violet end is pale so it stays readable on the navy background
+        float val = f < 0.85f ? 1f : 1f - 0.3f * (f - 0.85f) / 0.15f;   // darker red at the end of the day
+        int i = (int) Math.floor(hue); float fr = hue - i;
+        float pp = val * (1f - sat), q = val * (1f - sat * fr), tt = val * (1f - sat * (1f - fr));
+        float r, g, b;
+        switch (i) {
+            case 0: r = val; g = tt; b = pp; break;
+            case 1: r = q; g = val; b = pp; break;
+            case 2: r = pp; g = val; b = tt; break;
+            case 3: r = pp; g = q; b = val; break;
+            case 4: r = tt; g = pp; b = val; break;
+            default: r = val; g = pp; b = q; break;
+        }
+        return 0xFF000000 | (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
+    }
+
     // ---- 0. logo with hands ----
     private void drawLogo(Canvas c, Model m, long now) {
         final float bx = 160 - 27, by = 8, sz = 55;      // 55 x 55 px, centred in the middle field
@@ -434,11 +454,12 @@ final class Renderer {
             float total = wH + wC + wM + wC + wS + 4 * GAP;                     // the seconds have a fixed width: the row is re-centred only when the minute changes
             float x = 160 - total / 2f;
             final float y = 20;                                                 // the clock in one row, the small zone label below it (both 2 px higher than before)
-            text(c, sh, x, y, FS, UNIT, 0, wH); x += wH + GAP;
-            text(c, ":", x, y, FS, UNIT, 0, wC); x += wC + GAP;
-            text(c, sm, x, y, FS, UNIT, 0, wM); x += wM + GAP;
-            text(c, ":", x, y, FS, UNIT, 0, wC); x += wC + GAP;
-            text(c, ss, x, y, FS, UNIT, 0, wS);
+            final int hc = hourColor(t.get(Calendar.HOUR_OF_DAY) + t.get(Calendar.MINUTE) / 60f);   // the digits follow the hour; the zone label stays yellow
+            text(c, sh, x, y, FS, hc, 0, wH); x += wH + GAP;
+            text(c, ":", x, y, FS, hc, 0, wC); x += wC + GAP;
+            text(c, sm, x, y, FS, hc, 0, wM); x += wM + GAP;
+            text(c, ":", x, y, FS, hc, 0, wC); x += wC + GAP;
+            text(c, ss, x, y, FS, hc, 0, wS);
             text(c, zone, 160 - 30, y + lineH(FS) + 1, 10, UNIT, 1, 60);
             return;
         }
