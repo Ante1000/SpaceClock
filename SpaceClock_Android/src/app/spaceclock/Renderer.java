@@ -133,7 +133,7 @@ final class Renderer {
 
         final long now = m.nowMs;
         if (m.aboutOpen) {
-            drawAbout(c);
+            drawAbout(c, now);
         } else {
             fill(c, 22, 90, W - 44, 1, CAP_LINE);        // separators
             fill(c, 22, 168, W - 44, 1, CAP_LINE);
@@ -194,15 +194,11 @@ final class Renderer {
     }
 
     // ---- About ----
-    private void drawAbout(Canvas c) {
-        final int ABOUT_BG = 0xFFFCF0E1;
-        rf.set(26, 18, 26 + 76, 18 + 76);
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(ABOUT_BG);
-        c.drawRoundRect(rf, 12, 12, p);
-        p.setFilterBitmap(true);
+    private void drawAbout(Canvas c, long now) {
+        p.setFilterBitmap(true);                                  // the logo has the colour of the capsule: it melts into the background
         rf.set(30, 22, 30 + 68, 22 + 68);
         c.drawBitmap(logo, null, rf, p);
+        drawHands(c, cal(now, true), 64, 56, 34);
         text(c, "Space Clock", 118, 22, 26, VALUE, 0, 190);
         text(c, "v1.1", 120, 56, 14, BLUE_CAP, 0, 180);
         text(c, "space weather + NCDXF", 120, 76, 12, BLUE_CAP, 0, 190);
@@ -371,7 +367,7 @@ final class Renderer {
                 fill(c, x0 + h * 4, y0 + r * 5, 3, 4, col);
             }
         }
-        fill(c, x0 + cal(now, false).get(Calendar.HOUR_OF_DAY) * 4, 13, 3, 2, VALUE);   // the current UTC hour
+        fill(c, x0 + cal(now, false).get(Calendar.HOUR_OF_DAY) * 4, 13, 3, 43, 0xB0B4BCC6);   // a grey vertical bar: the current UTC hour
         String[] rowTxt = { "10", "15", "20", "40" };
         for (int k = 0; k < 4; k++) text(c, rowTxt[k], x0 - 3 - 20, y0 + 2 * k * 5 - 3, 10, VALUE, 2, 20);
         // region abbreviation in a half-transparent rounded capsule in the top right corner of the chart
@@ -390,8 +386,13 @@ final class Renderer {
         rf.set(bx, by, bx + sz, by + sz);
         p.setFilterBitmap(true);
         c.drawBitmap(logo, null, rf, p);
-        Calendar t = cal(now, m.logoLocal);
-        float cx = bx + sz / 2f, cy = by + sz / 2f, half = sz / 2f;
+        drawHands(c, cal(now, m.logoLocal), bx + sz / 2f, by + sz / 2f, sz / 2f);
+        text(c, m.logoLocal ? "LOC" : "UTC", bx, by + 27 + 7, 7, CAP_BG, 1, sz);   // tiny zone label under the hub
+    }
+
+
+    /** Hour and minute hands on the sun logo (centre cx, cy; half = half of the logo size). */
+    private void drawHands(Canvas c, Calendar t, float cx, float cy, float half) {
         double aMin = t.get(Calendar.MINUTE) * (2.0 * Math.PI / 60.0);
         double aHour = ((t.get(Calendar.HOUR) % 12) * 60 + t.get(Calendar.MINUTE)) * (2.0 * Math.PI / 720.0);
         float lMin = half * 236f / 325f, lHour = half * 158f * 0.8f / 325f;
@@ -408,7 +409,6 @@ final class Renderer {
         p.setStrokeCap(Paint.Cap.BUTT);
         p.setColor(CREAM);
         c.drawCircle(cx, cy, 3, p);
-        text(c, m.logoLocal ? "LOC" : "UTC", bx, by + 27 + 7, 7, CAP_BG, 1, sz);   // tiny zone label under the hub
     }
 
     // ---- 1. date + weather ----
