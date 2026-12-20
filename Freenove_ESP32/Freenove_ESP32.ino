@@ -1904,7 +1904,7 @@ static int      vcShown   = 0;                   // region now in the chart
 static uint32_t vcSwitchMs = 0;
 static float    topLuf = NAN, topMuf = NAN;      // the LUF / MUF now on the screen (for the band colours)
 static lv_obj_t *lblDate, *wxRow, *lblWxT, *lblWxP, *lblWxTr, *lblWxSky;
-static lv_obj_t *logoBadge, *logoHour, *logoMin, *logoHub, *logoZone;
+static lv_obj_t *logoBadge, *logoHour, *logoMin, *logoMinEdge, *logoHub, *logoZone;
 static bool      logoLocal = true;           // the hands of the logo: local time (true) or UTC; long press on the logo page toggles it
 static int       logoKey   = -2;             // minute last drawn (-2: redraw now, -1: no valid time)
 static lv_point_t logoHourPts[2], logoMinPts[2];
@@ -2044,9 +2044,16 @@ static void buildTopMid()
     lv_obj_set_pos(logoZone, 0, SC_LOGO_S_H / 2 + 7);          // the 7 px font is only 5 px high (capital letters)
     lv_obj_add_flag(logoZone, LV_OBJ_FLAG_HIDDEN);
     // the hands of the logo (see logoHandsUpdate()): hour hand cream, minute hand blue, a small hub
+    // minute hand 3.5 px thick: LVGL line widths are whole pixels, so a 4 px line at half opacity lies under the 3 px line
+    logoMinEdge = lv_line_create(logoBadge);
+    lv_obj_remove_style_all(logoMinEdge);
+    lv_obj_set_style_line_width(logoMinEdge, 4, 0);
+    lv_obj_set_style_line_color(logoMinEdge, lv_color_hex(0x3C9BE0), 0);
+    lv_obj_set_style_line_opa(logoMinEdge, LV_OPA_50, 0);
+    lv_obj_set_style_line_rounded(logoMinEdge, true, 0);
     logoMin = lv_line_create(logoBadge);
     lv_obj_remove_style_all(logoMin);
-    lv_obj_set_style_line_width(logoMin, 4, 0);
+    lv_obj_set_style_line_width(logoMin, 3, 0);
     lv_obj_set_style_line_color(logoMin, lv_color_hex(0x3C9BE0), 0);
     lv_obj_set_style_line_rounded(logoMin, true, 0);
     logoHour = lv_line_create(logoBadge);
@@ -2063,6 +2070,7 @@ static void buildTopMid()
     lv_obj_set_style_bg_color(logoHub, lv_color_hex(0xFCF0E1), 0);
     lv_obj_clear_flag(logoHub, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(logoMin,  LV_OBJ_FLAG_HIDDEN);                       // shown by logoHandsUpdate() once the time is valid
+    lv_obj_add_flag(logoMinEdge, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(logoHour, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(logoHub,  LV_OBJ_FLAG_HIDDEN);
     // 1. date + weather (the date label is wider than the weather row: the bigger font of the "date alone" view needs it)
@@ -2880,7 +2888,7 @@ static void logoHandsUpdate()
     if (!timeIsValid(now)) {
         if (logoKey != -1) {
             logoKey = -1;
-            lv_obj_add_flag(logoMin, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(logoHour, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(logoMin, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(logoMinEdge, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(logoHour, LV_OBJ_FLAG_HIDDEN);
             lv_obj_add_flag(logoHub, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(logoZone, LV_OBJ_FLAG_HIDDEN);
         }
         return;
@@ -2900,8 +2908,9 @@ static void logoHandsUpdate()
     logoHourPts[0] = { (lv_coord_t)lroundf(cx), (lv_coord_t)lroundf(cy) };
     logoHourPts[1] = { (lv_coord_t)lroundf(cx + lHour * sinf(aHour)), (lv_coord_t)lroundf(cy - lHour * cosf(aHour)) };
     lv_line_set_points(logoMin,  logoMinPts, 2);
+    lv_line_set_points(logoMinEdge, logoMinPts, 2);
     lv_line_set_points(logoHour, logoHourPts, 2);
-    lv_obj_clear_flag(logoMin, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(logoHour, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(logoMin, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(logoMinEdge, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(logoHour, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(logoHub, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(logoZone, LV_OBJ_FLAG_HIDDEN);
     lv_obj_invalidate(logoBadge);
 }
