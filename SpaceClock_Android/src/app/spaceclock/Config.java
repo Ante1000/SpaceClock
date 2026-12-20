@@ -23,10 +23,14 @@ final class Config {
     static final String[] MODE_NAME = { "CW", "SSB", "AM", "RTTY", "FT8", "FT4", "WSPR" };
     static final int[] MODE_CODE = { 19, 38, 49, 22, 13, 17, 3 };           // the MODE parameter of the service
 
-    // QTH (decimal degrees, 3 decimals are enough) - default: Krakow
+    // positions of the ionosondes above (degrees, east positive), in the same order
+    static final double[][] STATION_POS = { { 38.00, 23.50 }, { -38.70, -62.30 }, { 2.80, -60.70 }, { -20.50, -55.00 }, { -35.32, 149.00 }, { -12.45, 130.95 }, { 50.10, 4.60 }, { 51.70, -1.50 }, { 62.38, -145.00 }, { 37.90, 14.00 }, { -33.30, 26.50 }, { 13.62, 144.86 }, { -34.42, 19.22 }, { -42.92, 147.32 }, { 43.81, -112.68 }, { 54.60, 13.40 }, { 42.60, -71.50 }, { 35.03, 33.16 }, { -19.07, -169.93 }, { 65.13, -147.45 }, { 50.00, 14.60 }, { 41.80, 12.50 }, { 41.80, 12.50 }, { 40.80, 0.50 }, { -2.60, -44.20 }, { 47.63, 16.72 }, { -19.63, 146.85 }, { 69.60, 19.20 }, { -26.90, -65.40 }, { 52.20, 21.10 } };
+
+    // QTH (decimal degrees, 3 decimals are enough); posSet is false until the user has entered the position
     static volatile double lat = 50.04, lon = 19.95;
+    static volatile boolean posSet = false;
     static volatile String call = "";                 // the user's callsign (kept in the settings; it is never sent anywhere)
-    static volatile String stPrimary = "PQ052", stBackup = "SO148";
+    static volatile String stPrimary = "", stBackup = "";       // no ionosonde until the user chooses one
     static volatile boolean esNA = false;      // E sporadic alert: Europe (false) or North America (true)
     static volatile boolean stormOn = true;    // storm alert
     // VOACAP: server, power, emission, minimum take-off angle and the 6 targets of the chart
@@ -40,6 +44,11 @@ final class Config {
     // active hours (local time): data are downloaded only inside the window; outside it the screen can be blanked (a tap wakes it for 30 s)
     static volatile int onHour = 7, offHour = 1;
     static volatile boolean nightBlank = true;
+    static volatile boolean showSec = true;    // both digital clocks: HH:MM:SS or HH:MM (long press on the minutes / seconds)
+    static volatile boolean dateUS = false;    // the date alone: DD.MM.YYYY or MM/DD/YYYY (long press on it)
+    static volatile boolean useF = false;      // temperature in Fahrenheit (long press on the date + weather)
+    static volatile boolean tzCustom = false;  // false = the time zone of the phone, true = an own fixed offset
+    static volatile int tzOffsetMin = 60;      // the own offset from UTC in minutes
     static volatile int brightness = 0;        // app screen brightness 5..100 %, 0 = the system setting
     static final long WAKE_MS = 30000L;
 
@@ -51,8 +60,13 @@ final class Config {
         return on < off ? (h >= on && h < off) : (h >= on || h < off);
     }
 
+    /** The zone of the local time: the phone's own or the fixed offset chosen in the settings. */
+    static java.util.TimeZone zone() {
+        return tzCustom ? new java.util.SimpleTimeZone(tzOffsetMin * 60000, "OWN") : java.util.TimeZone.getDefault();
+    }
+
     private static int hourOf(long ms) {
-        java.util.Calendar c = java.util.Calendar.getInstance();
+        java.util.Calendar c = java.util.Calendar.getInstance(zone());
         c.setTimeInMillis(ms);
         return c.get(java.util.Calendar.HOUR_OF_DAY);
     }
@@ -69,6 +83,12 @@ final class Config {
         SharedPreferences p = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE);
         lat = p.getFloat("lat", (float) lat);
         lon = p.getFloat("lon", (float) lon);
+        posSet = p.getBoolean("posSet", p.contains("lat"));
+        showSec = p.getBoolean("showSec", showSec);
+        dateUS = p.getBoolean("dateUS", dateUS);
+        useF = p.getBoolean("useF", useF);
+        tzCustom = p.getBoolean("tzCustom", tzCustom);
+        tzOffsetMin = p.getInt("tzOff", tzOffsetMin);
         call = p.getString("call", call);
         stPrimary = p.getString("st1", stPrimary);
         stBackup = p.getString("st2", stBackup);
@@ -92,7 +112,7 @@ final class Config {
 
     static synchronized void save(Context ctx) {
         SharedPreferences.Editor e = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit();
-        e.putFloat("lat", (float) lat).putFloat("lon", (float) lon).putString("st1", stPrimary).putString("st2", stBackup).putString("call", call);
+        e.putFloat("lat", (float) lat).putFloat("lon", (float) lon).putBoolean("posSet", posSet).putBoolean("tzCustom", tzCustom).putInt("tzOff", tzOffsetMin).putString("st1", stPrimary).putString("st2", stBackup).putString("call", call);
         e.putBoolean("esNA", esNA).putBoolean("stormOn", stormOn);
         e.putInt("onHour", onHour).putInt("offHour", offHour).putBoolean("nightBlank", nightBlank).putInt("brightness", brightness);
         e.putString("vcUrl", vcUrl).putInt("vcPower", vcPower).putInt("vcMode", vcMode).putFloat("vcToa", vcToa);
@@ -102,8 +122,50 @@ final class Config {
         version++;
     }
 
+    /** Index of the station in STATIONS, -1 when the code is empty or unknown (nothing chosen). */
     static int stationIndex(String code) {
         for (int i = 0; i < STATIONS.length; i++) if (STATIONS[i][0].equals(code)) return i;
-        return 0;
+        return -1;
+    }
+
+    /** The three long-press toggles are stored at once; this does not restart the data thread. */
+    static synchronized void saveFlags(Context ctx) {
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("showSec", showSec).putBoolean("dateUS", dateUS).putBoolean("useF", useF).apply();
+    }
+
+    /** Maidenhead locator (6 characters) of a position. */
+    static String locator(double lat, double lon) {
+        double a = Math.min(Math.max(lon + 180.0, 0.0), 359.9999), b = Math.min(Math.max(lat + 90.0, 0.0), 179.9999);
+        char[] r = new char[6];
+        r[0] = (char) ('A' + (int) (a / 20)); r[1] = (char) ('A' + (int) (b / 10));
+        r[2] = (char) ('0' + (int) ((a % 20) / 2)); r[3] = (char) ('0' + (int) (b % 10));
+        r[4] = (char) ('a' + (int) ((a % 2) * 12)); r[5] = (char) ('a' + (int) ((b % 1) * 24));
+        return new String(r);
+    }
+
+    static double distKm(double la1, double lo1, double la2, double lo2) {
+        double p1 = Math.toRadians(la1), p2 = Math.toRadians(la2), dp = p2 - p1, dl = Math.toRadians(lo2 - lo1);
+        double h = Math.sin(dp / 2) * Math.sin(dp / 2) + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) * Math.sin(dl / 2);
+        return 12742.0 * Math.asin(Math.min(1.0, Math.sqrt(h)));
+    }
+
+    /** The two ionosondes nearest to a position (two different places: RM041 and RO041 are both Rome). */
+    static int[] nearest(double lat, double lon) {
+        int[] r = { -1, -1 };
+        boolean[] used = new boolean[STATIONS.length];
+        for (int k = 0; k < 2; k++) {
+            int best = -1;
+            double bd = 1e12;
+            for (int i = 0; i < STATIONS.length; i++) {
+                if (used[i]) continue;
+                double d = distKm(lat, lon, STATION_POS[i][0], STATION_POS[i][1]);
+                if (d < bd) { bd = d; best = i; }
+            }
+            r[k] = best;
+            if (best >= 0)
+                for (int i = 0; i < STATIONS.length; i++)
+                    if (STATION_POS[i][0] == STATION_POS[best][0] && STATION_POS[i][1] == STATION_POS[best][1]) used[i] = true;
+        }
+        return r;
     }
 }

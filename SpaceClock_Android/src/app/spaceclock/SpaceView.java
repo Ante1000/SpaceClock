@@ -14,7 +14,6 @@ final class SpaceView extends View {
     private static final int LONG_BAR_MS = 1200;      // long press on the bottom bar: maxims <-> beacon frequency and QTH
     private static final int PAGES = 4;               // 0 = logo, 1 = date + weather, 2 = bands, 3 = VOACAP chart
     private static final long VC_CHART_PERIOD_MS = 15000L;   // a new region in the chart every 15 s
-    private static final int ABOUT_HOLD_MS = 2000;   // hold About (or the ? icon) for 2 s: the picture
     private static final long ABOUT_MS = 60000L;      // About closes by itself after 60 s
 
     final Model m;
@@ -38,11 +37,21 @@ final class SpaceView extends View {
         // lambdas, not anonymous classes: d8 8.2 fails on the MethodParameters attribute that javac 21 writes for them
         tick = this::onTick;
         longPress = () -> {
-            if (m.aboutOpen) { if (!m.aboutEgg) { longDone = true; m.aboutEgg = true; invalidate(); } return; }   // hold About: a surprise
-            if (zone == Z_ABOUT) { longDone = true; m.aboutOpen = true; m.aboutEgg = true; m.aboutMs = System.currentTimeMillis(); invalidate(); return; }   // hold the ? icon: the same, straight away
-            if (zone == Z_CLOCK) { longDone = true; m.useSan = !m.useSan; invalidate(); }
+            if (zone == Z_CLOCK) {                                                                            // the hours: SAN <-> normal digits; the minutes / seconds: HH:MM:SS <-> HH:MM on both digital clocks
+                longDone = true;
+                if (downX < r.clockHourEnd) m.useSan = !m.useSan;
+                else { Config.showSec = !Config.showSec; Config.saveFlags(getContext()); }
+                invalidate();
+            }
             else if (zone == Z_PREV) { longDone = true; m.lufAltUntilMs = System.currentTimeMillis() + Model.LUF_ALT_MS; invalidate(); }   // *LUF (without foE) for 3 s
             else if (zone == Z_MID && m.topMode == 0) { longDone = true; m.logoDigital = !m.logoDigital; invalidate(); }   // dial <-> digital clock
+            else if (zone == Z_MID && m.topMode == 1) {                                                        // date alone: DD.MM <-> MM/DD (US); date + weather: C <-> F
+                longDone = true;
+                if (m.dateOnly) Config.dateUS = !Config.dateUS; else Config.useF = !Config.useF;
+                Config.saveFlags(getContext());
+                invalidate();
+            }
+            else if (zone == Z_MID && m.topMode == 2) { longDone = true; m.aboutOpen = true; m.aboutEgg = true; m.aboutMs = System.currentTimeMillis(); invalidate(); }   // the bands page: the picture
             else if (zone == Z_MID && m.topMode == 3) { longDone = true; openSettings(1); }                  // VOACAP settings
             else if (zone == Z_BAR) {                                                                          // maxims <-> beacon frequency and QTH
                 longDone = true;
@@ -74,6 +83,11 @@ final class SpaceView extends View {
     private void onTick() {
         long ms = System.currentTimeMillis();
         Demo.update(m, ms);
+        try {                                                                                              // the network state (the aeroplane by the gear)
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.NetworkInfo ni = cm.getActiveNetworkInfo();
+            m.online = ni != null && ni.isConnected();
+        } catch (RuntimeException e) { m.online = true; }
         if (m.aboutOpen && ms - m.aboutMs >= ABOUT_MS) { m.aboutOpen = false; m.aboutEgg = false; }
         if (m.maximMode && ms - m.maximChangeMs >= Model.MAXIM_PERIOD_MS) m.maximPick(ms);                // a new maxim every 15 min
         if (m.topMode == 3) {                                                                              // the chart goes through the regions
@@ -122,7 +136,8 @@ final class SpaceView extends View {
                         / Math.min(getWidth() / (float) Renderer.W, getHeight() / (float) Renderer.H);
                 longDone = false;
                 h.removeCallbacks(longPress);
-                int delay = (m.aboutOpen || zone == Z_ABOUT) ? ABOUT_HOLD_MS : (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : zone == Z_BAR ? LONG_BAR_MS : zone == Z_STATS ? (int) Demo.PRESS_MS : LONG_MID_MS;
+                if (m.aboutOpen) return true;                                                  // About: only a tap (closes it)
+                int delay = (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : zone == Z_BAR ? LONG_BAR_MS : zone == Z_STATS ? (int) Demo.PRESS_MS : LONG_MID_MS;
                 h.postDelayed(longPress, delay);
                 return true;
             case MotionEvent.ACTION_UP:

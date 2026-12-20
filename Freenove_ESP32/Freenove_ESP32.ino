@@ -1943,9 +1943,10 @@ static void applyTopMid()
       setHidden(dgH, !dg); setHidden(dgC1, !dg); setHidden(dgM, !dg); setHidden(dgC2, !(dg && showSec)); setHidden(dgS, !(dg && showSec)); setHidden(dgZone, !dg); }
     setHidden(lblDate,    !(show && topMode == TM_DATE));
     setHidden(wxRow,      !(show && topMode == TM_DATE && !dateOnly));
-    lv_obj_set_style_text_font(lblDate, dateOnly ? FONT_STAT : FONT_UNIT, 0);
-    lv_obj_set_style_text_letter_space(lblDate, dateOnly ? 2 : 1, 0);      // the digits of the date are not squeezed together
-    lv_obj_set_y(lblDate, dateOnly ? 25 : 16);
+    const bool bigDate = dateOnly && !dateUS;                              // the US order (MM/DD/YYYY) is wider: it keeps the smaller font so that it clears LUF / MUF
+    lv_obj_set_style_text_font(lblDate, bigDate ? FONT_STAT : FONT_UNIT, 0);
+    lv_obj_set_style_text_letter_space(lblDate, bigDate ? 2 : 1, 0);       // the digits of the date are not squeezed together
+    lv_obj_set_y(lblDate, bigDate ? 25 : (dateOnly ? 26 : 16));
     setHidden(bandRow[0], !(show && topMode == TM_BANDS));
     setHidden(bandRow[1], !(show && topMode == TM_BANDS));
     setHidden(chartBox,    !(ch && data));
@@ -3058,7 +3059,7 @@ static void topMidTick()
         if ((uint32_t)(nowMs - vcSwitchMs) >= VC_CHART_PERIOD_MS) { vcSwitchMs = nowMs; vcNextRegion(); }
     }
     static int lastSig = -1;
-    const int sig = topMode + 4 * vcShown + 32 * (diagMode ? 1 : 0) + 64 * (midCovered ? 1 : 0) + 128 * (vcValid(vcShown) ? 1 : 0) + 256 * (dateOnly ? 1 : 0) + 512 * (logoDigital ? 1 : 0) + 1024 * (showSec ? 1 : 0);
+    const int sig = topMode + 4 * vcShown + 32 * (diagMode ? 1 : 0) + 64 * (midCovered ? 1 : 0) + 128 * (vcValid(vcShown) ? 1 : 0) + 256 * (dateOnly ? 1 : 0) + 512 * (logoDigital ? 1 : 0) + 1024 * (showSec ? 1 : 0) + 2048 * (dateUS ? 1 : 0);
     if (sig != lastSig) { lastSig = sig; applyTopMid(); }
 
     static time_t lastSec = (time_t)-1;

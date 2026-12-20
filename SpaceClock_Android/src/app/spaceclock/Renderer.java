@@ -71,6 +71,44 @@ final class Renderer {
         c.drawText(s, tx, y + lineH(size) - baseL(size), p);
     }
 
+    /** The same as text(), but with extra space between the characters (the date is not squeezed together). */
+    private void textSp(Canvas c, String s, float x, float y, int size, int color, int align, float w, float extra) {
+        if (s == null || s.isEmpty()) return;
+        p.setTextSize(size);
+        p.setColor(color);
+        p.setStyle(Paint.Style.FILL);
+        float[] adv = new float[s.length()];
+        float tw = 0;
+        for (int i = 0; i < s.length(); i++) { adv[i] = p.measureText(s.substring(i, i + 1)); tw += adv[i]; }
+        if (s.length() > 1) extra = Math.max(0f, Math.min(extra, (w - 12 - tw) / (s.length() - 1)));   // never wider than the box (minus 6 px on each side)
+        tw += extra * (s.length() - 1);
+        float tx = align == 0 ? x : align == 1 ? x + (w - tw) / 2f : x + w - tw;
+        float by = y + lineH(size) - baseL(size);
+        for (int i = 0; i < s.length(); i++) { c.drawText(s.substring(i, i + 1), tx, by, p); tx += adv[i] + extra; }
+    }
+
+    /** A small aeroplane (no network), pointing right, centred on (cx, cy). */
+    private void drawPlane(Canvas c, float cx, float cy) {
+        final float[][] up = { { 6, 0 }, { 2, -1.2f }, { -1, -5.5f }, { -2.6f, -5.5f }, { -1.6f, -1.2f }, { -4.5f, -0.9f }, { -5.5f, -2.8f }, { -6.8f, -2.8f }, { -6, 0 } };
+        Path path = new Path();
+        path.moveTo(cx + up[0][0], cy);
+        for (int i = 1; i < up.length; i++) path.lineTo(cx + up[i][0], cy + up[i][1]);
+        for (int i = up.length - 2; i >= 1; i--) path.lineTo(cx + up[i][0], cy - up[i][1]);
+        path.close();
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(UNIT);
+        c.drawPath(path, p);
+    }
+
+    /** What is missing before the screen can show data; two of them take turns, 2.5 s each. */
+    private static String warning(long now) {
+        String[] w = new String[2];
+        int n = 0;
+        if (!Config.posSet) w[n++] = "ENTER POSITION";
+        if (Config.stPrimary.isEmpty()) w[n++] = "CHOOSE IONOSOND";
+        return n == 0 ? "" : w[(int) ((now / 2500L) % n)];
+    }
+
     private void fill(Canvas c, float x, float y, float w, float h, int color) {
         p.setStyle(Paint.Style.FILL);
         p.setColor(color);
@@ -79,7 +117,7 @@ final class Renderer {
 
     // ---- time ----
     private static Calendar cal(long ms, boolean local) {
-        Calendar c = Calendar.getInstance(local ? TimeZone.getDefault() : TimeZone.getTimeZone("UTC"), Locale.ENGLISH);
+        Calendar c = Calendar.getInstance(local ? Config.zone() : TimeZone.getTimeZone("UTC"), Locale.ENGLISH);
         c.setTimeInMillis(ms);
         return c;
     }
@@ -159,7 +197,10 @@ final class Renderer {
             drawClock(c, m, now);
             drawGear(c, 22, 150);
             text(c, "?", W - 22 - 20, 150, 12, ICON, 2, 20);                  // About
-            text(c, m.netText, 40, 157, 8, UNIT, 0, 230);   // LOADING... / OK / errors, orange like "MHz"
+            String net = m.netText == null ? "" : m.netText;
+            if (net.isEmpty()) net = warning(now);                                // ENTER POSITION / CHOOSE IONOSOND take turns when nothing is loading
+            if (!m.online) drawPlane(c, 46, 155);                                 // no network: the messages start to the right of the aeroplane
+            text(c, net, m.online ? 40 : 58, 157, 8, UNIT, 0, 230);               // LOADING... / OK / errors, orange like "MHz"
             // the blue dot instead of the blue LED of the Freenove board: a short flash every 2 s in the storm mode
             boolean stormOn = (m.stormMode && m.stormMax > 0) || Demo.stormPhase(m, now);
             if (stormOn && now % 2000L < 150L) {
@@ -422,7 +463,7 @@ final class Renderer {
 
     /** Colour of the digital logo clock: a smooth sweep through the light spectrum, violet at 00:00 to dark red at 23:00 (hour = 0..24, fractional). */
     static int hourColor(float hour) {
-        float f = Math.max(0f, Math.min(1f, hour / 23f));
+        float f = Math.max(0f, Math.min(1f, hour * 22f / 529f));      // the sweep ends at the colour 22:00 used to have (23:00 was too close to it)
         float hue = 270f * (1f - f) / 60f;                     // 270 deg (violet) -> 0 deg (red), in 60 degree sectors
         float sat = 1f - 0.35f * (1f - f) * (1f - f);          // the violet end is pale so it stays readable on the navy background
         float val = f < 0.85f ? 1f : 1f - 0.3f * (f - 0.85f) / 0.15f;   // darker red at the end of the day
@@ -451,15 +492,18 @@ final class Renderer {
             float wMax = 0;
             for (char ch = '0'; ch <= '9'; ch++) wMax = Math.max(wMax, width(String.valueOf(ch), FS));
             float wH = width(sh, FS), wM = width(sm, FS), wC = width(":", FS), wS = 2 * wMax, wz = width(zone, 8);
-            float total = wH + wC + wM + wC + wS + 4 * GAP;                     // the seconds have a fixed width: the row is re-centred only when the minute changes
+            final boolean sec = Config.showSec;                                 // HH:MM:SS or HH:MM
+            float total = sec ? wH + wC + wM + wC + wS + 4 * GAP : wH + wC + wM + 2 * GAP;   // the seconds have a fixed width: the row is re-centred only when the minute changes
             float x = 160 - total / 2f;
             final float y = 20;                                                 // the clock in one row, the small zone label below it (both 2 px higher than before)
             final int hc = hourColor(t.get(Calendar.HOUR_OF_DAY) + t.get(Calendar.MINUTE) / 60f);   // the digits follow the hour; the zone label stays yellow
             text(c, sh, x, y, FS, hc, 0, wH); x += wH + GAP;
             text(c, ":", x, y, FS, hc, 0, wC); x += wC + GAP;
             text(c, sm, x, y, FS, hc, 0, wM); x += wM + GAP;
-            text(c, ":", x, y, FS, hc, 0, wC); x += wC + GAP;
-            text(c, ss, x, y, FS, hc, 0, wS);
+            if (sec) {
+                text(c, ":", x, y, FS, hc, 0, wC); x += wC + GAP;
+                text(c, ss, x, y, FS, hc, 0, wS);
+            }
             text(c, zone, 160 - 30, y + lineH(FS) + 1, 8, UNIT, 1, 60);   // the same small size as "MHz"
             return;
         }
@@ -493,14 +537,18 @@ final class Renderer {
 
     // ---- 1. date + weather ----
     private void drawDate(Canvas c, Model m, long now) {
-        SimpleDateFormat f = new SimpleDateFormat("EEE dd.MM.yyyy", Locale.ENGLISH);
-        f.setTimeZone(m.useLocal ? TimeZone.getDefault() : TimeZone.getTimeZone("UTC"));
+        SimpleDateFormat f = new SimpleDateFormat(Config.dateUS ? "EEE MM/dd/yyyy" : "EEE dd.MM.yyyy", Locale.ENGLISH);
+        f.setTimeZone(m.useLocal ? Config.zone() : TimeZone.getTimeZone("UTC"));
         String d = f.format(new Date(now));
-        if (m.dateOnly) { text(c, d, 80, 25, 16, VALUE, 1, 160); return; }
-        text(c, d, 80, 16, 14, VALUE, 1, 160);
+        if (m.dateOnly) {                                                              // wider letter spacing: the digits of the date are not squeezed
+            if (Config.dateUS) textSp(c, d, 80, 26, 14, VALUE, 1, 160, 1f);          // the US order is wider: one size smaller so that it keeps clear of LUF / MUF
+            else textSp(c, d, 80, 25, 16, VALUE, 1, 160, 2f);
+            return;
+        }
+        textSp(c, d, 80, 16, 14, VALUE, 1, 160, 1f);
 
         boolean fresh = m.wxHave && now - m.wxMs < Model.WX_STALE_MS;
-        String temp = (fresh && !Float.isNaN(m.wxTemp)) ? Math.round(m.wxTemp) + "\u00B0C" : "--";
+        String temp = (fresh && !Float.isNaN(m.wxTemp)) ? (Config.useF ? Math.round(m.wxTemp * 9f / 5f + 32f) + "\u00B0F" : Math.round(m.wxTemp) + "\u00B0C") : "--";
         String press = (fresh && m.wxPress > 0) ? String.valueOf(m.wxPress) : "----";
         int tr = (fresh && m.wxPress > 0) ? m.pressureTrend() : 2;
         String sky = fresh ? Parse.wmoText(m.wxWmo) : "";
@@ -559,15 +607,20 @@ final class Renderer {
     }
 
     // ---- the digital clock (normal or SAN digits) with its caption ----
+    float clockHourEnd = 120;                                       // x where the hours end (the middle of the first colon): a long press left of it = SAN <-> normal digits
+
     private void drawClock(Canvas c, Model m, long now) {
         Calendar t = cal(now, m.useLocal);
         int hh = t.get(Calendar.HOUR_OF_DAY), mm = t.get(Calendar.MINUTE), ss = t.get(Calendar.SECOND);
+        final boolean sec = Config.showSec;                          // HH:MM:SS or HH:MM
         if (m.useSan) {
             int[] dg = { hh / 10, hh % 10, mm / 10, mm % 10, ss / 10, ss % 10 };
-            int totalW = 6 * SAN_W + 2 * SAN_DOT + 3 * SAN_GAP + 4 * SAN_COLON_GAP;
+            final int N = sec ? 8 : 5;
+            int totalW = sec ? 6 * SAN_W + 2 * SAN_DOT + 3 * SAN_GAP + 4 * SAN_COLON_GAP : 4 * SAN_W + SAN_DOT + 2 * SAN_GAP + 2 * SAN_COLON_GAP;
             int x = 10 + (300 - totalW) / 2;
+            clockHourEnd = x + 2 * SAN_W + SAN_GAP + SAN_COLON_GAP;
             int y0 = 98;
-            for (int pos = 0; pos < 8; pos++) {
+            for (int pos = 0; pos < N; pos++) {
                 if (pos == 2 || pos == 5) {
                     fill(c, x, y0 + SAN_H / 4, SAN_DOT, SAN_DOT, VALUE);
                     fill(c, x, y0 + (SAN_H * 5) / 8, SAN_DOT, SAN_DOT, VALUE);
@@ -582,7 +635,7 @@ final class Renderer {
                     if ((seg & SEG_CENTER) != 0) fill(c, x + (SAN_W - SAN_STROKE) / 2f, y0, SAN_STROKE, SAN_H, VALUE);
                     x += SAN_W;
                 }
-                if (pos < 7) x += (pos == 1 || pos == 2 || pos == 4 || pos == 5) ? SAN_COLON_GAP : SAN_GAP;
+                if (pos < N - 1) x += (pos == 1 || pos == 2 || pos == 4 || pos == 5) ? SAN_COLON_GAP : SAN_GAP;
             }
         } else {
             // HH : MM : SS as separate parts; the seconds have a fixed width, so the row only moves when the hour / minute change
@@ -590,16 +643,19 @@ final class Renderer {
             float wMax = 0;
             for (char ch = '0'; ch <= '9'; ch++) wMax = Math.max(wMax, width(String.valueOf(ch), 48));
             float wH = width(sh, 48), wM = width(sm, 48), wC = width(":", 48), wS = 2 * wMax + 6;
-            float total = wH + wC + wM + wC + wS + 4 * 9;
+            float total = sec ? wH + wC + wM + wC + wS + 4 * 9 : wH + wC + wM + 2 * 9;
             float x = 10 + (300 - total) / 2f;
             final float y = 92;                                     // row 90, 56 px high, the 52 px label centred in it
             text(c, sh, x, y, 48, VALUE, 0, wH); x += wH + 9;
+            clockHourEnd = x + wC / 2f;
             text(c, ":", x, y, 48, VALUE, 0, wC); x += wC + 9;
             text(c, sm, x, y, 48, VALUE, 0, wM); x += wM + 9;
-            text(c, ":", x, y, 48, VALUE, 0, wC); x += wC + 9;
-            text(c, sc, x, y, 48, VALUE, 0, wS);
+            if (sec) {
+                text(c, ":", x, y, 48, VALUE, 0, wC); x += wC + 9;
+                text(c, sc, x, y, 48, VALUE, 0, wS);
+            }
         }
-        String cap = m.useLocal ? "RTC LOCAL" : "RTC UTC";
+        String cap = m.useLocal ? "LOC" : "UTC";                    // on the phone just the zone (the RTC label stays on the ESP32 boards)
         text(c, cap, 80, 144, 12, CLOCK_CAP, 1, 160);               // bold = drawn twice, 1 px apart
         text(c, cap, 81, 144, 12, CLOCK_CAP, 1, 160);
     }

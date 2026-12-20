@@ -23,16 +23,20 @@ a **settings** screen and **About**.
 | tap the middle of the top line (date page) | date + weather <-> the date alone |
 | tap the middle of the top line (chart page) | the next region of the chart (it also changes by itself every 15 s) |
 | tap the middle of the top line (logo page) | logo hands / digital clock: local time <-> UTC |
-| long press the middle of the top line (logo page) | dial clock <-> digital clock (orange) |
+| tap the middle of the top line (logo page) | local time <-> UTC (dial and digital clock) |
+| long press the middle of the top line (logo page) | dial clock <-> digital clock (its colour follows the hour through the light spectrum) |
+| long press the middle of the top line (date page) | the date alone: `DD.MM.YYYY` <-> `MM/DD/YYYY`; date + weather: °C <-> °F |
+| long press the middle of the top line (bands page) | the picture with the greeting |
 | long press the middle of the top line (chart page) | settings, scrolled to the VOACAP section |
 | long press the left quarter of the top line | `*LUF` (computed without foE) for 3 s, when foE is available |
 | tap the left / right half of the bottom bar | NCDXF band down / up (20 - 17 - 15 - 12 - 10 m) |
 | long press the bottom bar (1.2 s) | random ham radio maxims <-> beacon frequency and QTH (a new maxim every 15 min) |
 | tap the clock | UTC <-> local time |
-| long press the clock | SAN digits <-> normal digits |
+| long press the hours of the clock | SAN digits <-> normal digits |
+| long press the minutes or seconds of the clock | `HH:MM:SS` <-> `HH:MM` on both digital clocks |
 | hold the K / SFI / SN / B / X row for 5 s | demo of the alerts and the storm warnings |
 | tap the gear (left, above the lower line) | settings |
-| tap the `?` (right, above the lower line) | About (any tap closes it; hold it, or the `?`, for 2 s for a surprise) |
+| tap the `?` (right, above the lower line) | About (any tap closes it) |
 | tap the small `x` in the top right corner | minimise the app (it keeps running in the background) |
 
 The screen stays on while the app is in front. Data: [hamqsl.com](https://www.hamqsl.com) (indices, alerts, every hour),
@@ -50,12 +54,14 @@ left corner every 2 s (instead of the blue LED of the Freenove board), and every
 with the highest level, and the centre or more than two directions give just `STORM !`. Two checks in a row with all zeros end the storm mode.
 
 ## Settings
-The gear opens one long settings page (green, scroll down): QTH latitude / longitude (3 decimals), the nearest and the backup ionosonde
-(list from KC2G), the region of the E sporadic alert (Europe / North America), storm alert on / off, **active hours** (start and stop, local
+The gear opens one long settings page (green, scroll down): your callsign, QTH latitude / longitude (3 decimals; the page shows the Maidenhead
+locator and the two nearest ionosondes, with a button that selects them), the nearest and the backup ionosonde (list from KC2G; none is
+chosen at first and the screen then says `CHOOSE IONOSOND`, an empty position says `ENTER POSITION`), the time zone (the phone's or an own
+offset from UTC), the region of the E sporadic alert (Europe / North America), storm alert on / off, **active hours** (start and stop, local
 time, default 07:00 - 01:00: outside them nothing is downloaded and, if ticked, the screen is blank; a tap shows the clock for 30 s),
 the app screen brightness, and the VOACAP section (service URL, power, emission, minimum take-off angle, the 6 targets of the chart:
 short name, name, latitude, longitude). A long press on the chart opens the same page, scrolled to the VOACAP section.
-Everything is kept in the phone memory. WiFi and the time zone are handled by Android itself.
+Everything is kept in the phone memory. WiFi is handled by Android itself; a small yellow aeroplane by the gear shows that there is no network.
 The default VOACAP service is the public OHB server (`ohb.hamclock.app`): it is a community server, so the app asks it only for the
 chart that is on the screen. VOACAP itself is computed by the [voacap-service](https://github.com/openhamclock/voacap-service) of OpenHamClock (AGPLv3); only its HamClock-compatible protocol is used here.
 

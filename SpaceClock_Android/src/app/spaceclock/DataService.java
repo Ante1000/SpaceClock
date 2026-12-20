@@ -71,8 +71,9 @@ final class DataService {
                     continue;
                 }
                 boolean storm = m.stormMode;                              // in the storm mode no ionosonde / indices downloads
-                boolean doWx = now >= wxNext, doIono = !storm && now >= ionoNext, doIdx = !storm && now >= idxNext;
-                boolean doVc = m.vcWanted && now - vcTry >= RETRY_MS && vcNeeded(now);
+                // without a position there is no weather, storm or VOACAP; without a chosen ionosonde there is no MUF / LUF (the screen says what is missing)
+                boolean doWx = Config.posSet && now >= wxNext, doIono = !storm && !Config.stPrimary.isEmpty() && now >= ionoNext, doIdx = !storm && now >= idxNext;
+                boolean doVc = Config.posSet && m.vcWanted && now - vcTry >= RETRY_MS && vcNeeded(now);
                 if (doWx || doIono || doIdx || doVc) {
                     m.netText = "LOADING...";
                     boolean wxFail = false, ionoFail = false, idxFail = false, vcFail = false, reached = false;

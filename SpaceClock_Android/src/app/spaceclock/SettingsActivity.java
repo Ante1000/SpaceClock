@@ -5,7 +5,9 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -26,13 +28,13 @@ import java.util.Locale;
  * active hours, brightness, VOACAP (extra "page" = 1 scrolls to the VOACAP section: that is where a long press on the chart leads).
  * The WiFi and the time zone of the Freenove board are handled by Android itself.
  */
-public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChangeListener {
+public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChangeListener, TextWatcher {
     private static final int BG = 0xFF03280F, BORDER = 0xFF3CC864, TEXT = 0xFF96FFAA, ROW = 0xFF0C5A28;
     private LinearLayout box;
     private ScrollView sv;
-    private TextView vcHeader, lblBright;
-    private EditText eCall, eLat, eLon, eUrl, ePower, eToa;
-    private Spinner sSt1, sSt2, sEs, sMode, sOn, sOff;
+    private TextView vcHeader, lblBright, tvLoc;
+    private EditText eCall, eLat, eLon, eUrl, ePower, eToa, eTz;
+    private Spinner sSt1, sSt2, sEs, sMode, sOn, sOff, sTz;
     private CheckBox cStorm, cBlank;
     private SeekBar sbBright;
     private final EditText[] eAbbr = new EditText[Config.VC_REGIONS], eName = new EditText[Config.VC_REGIONS];
@@ -126,20 +128,29 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         eCall = edit(Config.call, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         box.addView(eCall);
         box.addView(label("QTH latitude [deg, decimal, e.g. 50.040]", 14, false));
-        eLat = edit(String.format(Locale.ENGLISH, "%.3f", Config.lat), DEC);
+        eLat = edit(Config.posSet ? String.format(Locale.ENGLISH, "%.3f", Config.lat) : "", DEC);        // empty until the position is entered
         box.addView(eLat);
         box.addView(label("QTH longitude [deg, decimal, e.g. 19.950]", 14, false));
-        eLon = edit(String.format(Locale.ENGLISH, "%.3f", Config.lon), DEC);
+        eLon = edit(Config.posSet ? String.format(Locale.ENGLISH, "%.3f", Config.lon) : "", DEC);
         box.addView(eLon);
+        tvLoc = label("", 14, false);
+        box.addView(tvLoc);
+        Button near = new Button(this);
+        near.setText("Use the two nearest ionosondes");
+        near.setOnClickListener(v -> useNearest());
+        box.addView(near);
+        eLat.addTextChangedListener(this);
+        eLon.addTextChangedListener(this);
 
         section("Ionosondes");
-        String[] names = new String[Config.STATIONS.length];
-        for (int i = 0; i < names.length; i++) names[i] = Config.STATIONS[i][1] + "  (" + Config.STATIONS[i][0] + ")";
+        String[] names = new String[Config.STATIONS.length + 1];
+        names[0] = "(none - choose one)";
+        for (int i = 0; i < Config.STATIONS.length; i++) names[i + 1] = Config.STATIONS[i][1] + "  (" + Config.STATIONS[i][0] + ")";
         box.addView(label("Nearest ionosonde (MUF / foE)", 14, false));
-        sSt1 = spinner(names, Config.stationIndex(Config.stPrimary));
+        sSt1 = spinner(names, Config.stationIndex(Config.stPrimary) + 1);
         box.addView(sSt1);
         box.addView(label("Backup ionosonde", 14, false));
-        sSt2 = spinner(names, Config.stationIndex(Config.stBackup));
+        sSt2 = spinner(names, Config.stationIndex(Config.stBackup) + 1);
         box.addView(sSt2);
 
         section("Alerts");
@@ -151,6 +162,14 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         cStorm.setTextColor(TEXT);
         cStorm.setChecked(Config.stormOn);
         box.addView(cStorm);
+
+        section("Time zone (local time)");
+        box.addView(label("Local time is taken from", 14, false));
+        sTz = spinner(new String[] { "The phone's time zone", "An own offset from UTC" }, Config.tzCustom ? 1 : 0);
+        box.addView(sTz);
+        box.addView(label("Own offset from UTC [hours, e.g. 1, -5 or 5.5]", 14, false));
+        eTz = edit(String.format(Locale.ENGLISH, "%.1f", Config.tzOffsetMin / 60.0), DEC);
+        box.addView(eTz);
 
         section("Active hours (local time)");
         String[] hours = new String[24];
@@ -216,6 +235,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(20);
         box.addView(ok, lp);
+        locText();
     }
 
     // the activity itself is the seek bar listener: d8 8.2 fails on the inner classes of javac 21 (see the notes in the README)
@@ -223,16 +243,55 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     @Override public void onStartTrackingTouch(SeekBar sb) { }
     @Override public void onStopTrackingTouch(SeekBar sb) { }
 
+    // the activity itself is the text watcher of the coordinates (the locator and the nearest ionosondes follow what is typed)
+    @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+    @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+    @Override public void afterTextChanged(Editable e) { locText(); }
+
+    private static double parse(EditText e, double lo, double hi) {
+        try {
+            double v = Double.parseDouble(e.getText().toString().trim().replace(',', '.'));
+            return (v < lo || v > hi) ? Double.NaN : v;
+        } catch (NumberFormatException x) {
+            return Double.NaN;
+        }
+    }
+
+    private void locText() {
+        double la = parse(eLat, -90, 90), lo = parse(eLon, -180, 180);
+        if (Double.isNaN(la) || Double.isNaN(lo)) { tvLoc.setText("Enter the latitude and the longitude: the locator and the two nearest ionosondes appear here."); return; }
+        int[] n = Config.nearest(la, lo);
+        StringBuilder sb = new StringBuilder("Locator " + Config.locator(la, lo) + "\nNearest ionosondes:");
+        for (int k = 0; k < 2; k++) {
+            if (n[k] < 0) continue;
+            long d = Math.round(Config.distKm(la, lo, Config.STATION_POS[n[k]][0], Config.STATION_POS[n[k]][1]));
+            sb.append("\n").append(k + 1).append(". ").append(Config.STATIONS[n[k]][1]).append(" (").append(Config.STATIONS[n[k]][0]).append(")  ").append(d).append(" km");
+        }
+        tvLoc.setText(sb.toString());
+    }
+
+    private void useNearest() {
+        double la = parse(eLat, -90, 90), lo = parse(eLon, -180, 180);
+        if (Double.isNaN(la) || Double.isNaN(lo)) return;
+        int[] n = Config.nearest(la, lo);
+        if (n[0] >= 0) sSt1.setSelection(n[0] + 1);
+        if (n[1] >= 0) sSt2.setSelection(n[1] + 1);
+    }
+
     private void brightText(int p) {
         lblBright.setText(p == 0 ? "Screen brightness: system setting" : "Screen brightness: " + p + " %  (0 = the system setting)");
     }
 
     private void save() {
         Config.call = eCall.getText().toString().trim().toUpperCase(Locale.ENGLISH);
-        Config.lat = num(eLat, Config.lat, -90, 90);
-        Config.lon = num(eLon, Config.lon, -180, 180);
-        Config.stPrimary = Config.STATIONS[sSt1.getSelectedItemPosition()][0];
-        Config.stBackup = Config.STATIONS[sSt2.getSelectedItemPosition()][0];
+        double la = parse(eLat, -90, 90), lo = parse(eLon, -180, 180);
+        Config.posSet = !Double.isNaN(la) && !Double.isNaN(lo);               // an empty or wrong position: the screen asks for it
+        if (Config.posSet) { Config.lat = la; Config.lon = lo; }
+        int s1 = sSt1.getSelectedItemPosition(), s2 = sSt2.getSelectedItemPosition();
+        Config.stPrimary = s1 == 0 ? "" : Config.STATIONS[s1 - 1][0];
+        Config.stBackup = s2 == 0 ? "" : Config.STATIONS[s2 - 1][0];
+        Config.tzCustom = sTz.getSelectedItemPosition() == 1;
+        Config.tzOffsetMin = (int) Math.round(num(eTz, Config.tzOffsetMin / 60.0, -12, 14) * 60);
         Config.esNA = sEs.getSelectedItemPosition() == 1;
         Config.stormOn = cStorm.isChecked();
         Config.onHour = sOn.getSelectedItemPosition();

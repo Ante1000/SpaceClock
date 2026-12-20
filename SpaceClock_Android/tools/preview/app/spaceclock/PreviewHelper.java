@@ -7,9 +7,10 @@ import java.util.TimeZone;
 public class PreviewHelper {
     public static Object renderer(Typeface tf, Typeface italic, Typeface script, Bitmap b, Bitmap egg) { return new Renderer(tf, italic, script, b, egg); }
     public static void draw(Object r, Canvas c, int w, int h, Object m) { ((Renderer) r).draw(c, w, h, (Model) m); }
-    public static final String[] NAMES = { "date", "bands", "alert", "lufstar", "stale", "logo", "chart", "storm1", "storm3", "maxim", "about", "logodig", "egg" };
+    public static final String[] NAMES = { "date", "bands", "alert", "lufstar", "stale", "logo", "chart", "storm1", "storm3", "maxim", "about", "logodig", "egg", "offline", "dateus", "datef", "sannosec", "logodignosec" };
 
     public static Object model(int variant) {
+        Config.posSet = true; Config.stPrimary = "PQ052"; Config.showSec = true; Config.dateUS = false; Config.useF = false;   // the usual state first
         Model m = new Model();
         Calendar c = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
         c.clear(); c.set(2026, Calendar.DECEMBER, 20, 10, 8, 47);
@@ -57,6 +58,14 @@ public class PreviewHelper {
         if (variant == 10) { m.aboutOpen = true; }
         if (variant == 11) { m.topMode = 0; m.logoDigital = true; }
         if (variant == 12) { m.aboutOpen = true; m.aboutEgg = true; }
+        if (variant == 13) {                                                   // no network, no position, no ionosonde: the aeroplane and the two warnings
+            Config.posSet = false; Config.stPrimary = ""; m.online = false;
+            m.nowMs -= m.nowMs % 5000L; m.nowMs += 100L;
+        }
+        if (variant == 14) { m.topMode = 1; m.dateOnly = true; Config.dateUS = true; }
+        if (variant == 15) { m.topMode = 1; Config.useF = true; }
+        if (variant == 16) { m.useSan = true; Config.showSec = false; }
+        if (variant == 17) { m.topMode = 0; m.logoDigital = true; Config.showSec = false; }
         return m;
     }
 }

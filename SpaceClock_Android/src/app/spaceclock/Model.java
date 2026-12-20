@@ -46,6 +46,7 @@ final class Model {
 
     // text next to the corner: LOADING... / OK / errors
     volatile String netText = "";
+    volatile boolean online = true;      // the phone has a network connection (otherwise a small yellow aeroplane is drawn by the gear)
 
     // storm warnings (Open-Meteo, 5 points C N E S W around the QTH)
     volatile int[] stormSig = new int[5];
