@@ -6,7 +6,8 @@ final class Model {
     volatile long nowMs;                 // wall clock for the renderer (the view sets it before every frame)
     volatile boolean useLocal = false;   // digital clock: UTC <-> local time
     volatile boolean useSan = false;     // digital clock: normal digits <-> SAN digits
-    volatile boolean logoLocal = true;   // logo hands: local time <-> UTC
+    volatile boolean logoLocal = true;   // logo hands / digital clock of the logo page: local time <-> UTC
+    volatile boolean logoDigital = false; // the logo page shows a digital clock instead of the dial
     volatile int topMode = 1;            // 0 = logo, 1 = date + weather, 2 = bands, 3 = VOACAP chart
     volatile boolean dateOnly = false;   // date page: only the date, one size bigger
 

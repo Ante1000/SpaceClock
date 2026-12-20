@@ -56,13 +56,19 @@ public class MainActivity extends Activity {
         super.onResume();
         hideBars();
         view.startTicks();
+        model.vcWanted = (model.topMode == 3);
         data.start();
     }
 
     @Override protected void onPause() {
-        data.stop();
+        model.vcWanted = false;                  // the data thread keeps running in the background, but VOACAP is asked for only while its page is shown
         view.stopTicks();
         super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        data.stop();
+        super.onDestroy();
     }
 
     @Override public void onWindowFocusChanged(boolean focus) {

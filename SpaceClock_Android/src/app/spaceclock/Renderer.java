@@ -202,7 +202,9 @@ final class Renderer {
         text(c, "Space Clock", 118, 22, 26, VALUE, 0, 190);
         text(c, "v1.1", 120, 56, 14, BLUE_CAP, 0, 180);
         text(c, "space weather + NCDXF", 120, 76, 12, BLUE_CAP, 0, 190);
-        text(c, "Author: Alex Matczewski F4VTS", 16, 108, 14, VALUE, 1, W - 32);
+        String author = "Author: Alex Matczewski F4VTS / SP9SOY";
+        int as = width(author, 14) <= W - 32 ? 14 : 12;                           // a smaller size when the line would not fit
+        text(c, author, 16, as == 14 ? 108 : 109, as, VALUE, 1, W - 32);
         text(c, "ante1000.github.io", 16, 128, 14, OK, 1, W - 32);
         text(c, "alex.f4vts@gmail.com", 16, 146, 14, VALUE, 1, W - 32);
         text(c, "Acknowledgements:", 16, 170, 12, BLUE_CAP, 1, W - 32);
@@ -369,11 +371,16 @@ final class Renderer {
         }
         // markers of the current UTC hour: a triangle pointing down above the column and one pointing up below it
         float mx = x0 + cal(now, false).get(Calendar.HOUR_OF_DAY) * 4 + 1.5f;
+        final int MARK = 0xFFBFBFBF;                                              // white darkened by 25 %
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1);
+        p.setColor(MARK);
+        c.drawLine(mx, 14.5f, mx, 57.5f, p);                                      // the tips are joined by a 1 px line through the chart
         Path tri = new Path();
         tri.moveTo(mx - 3, 9); tri.lineTo(mx + 3, 9); tri.lineTo(mx, 14.5f); tri.close();
         tri.moveTo(mx - 3, 62.5f); tri.lineTo(mx + 3, 62.5f); tri.lineTo(mx, 57.5f); tri.close();
         p.setStyle(Paint.Style.FILL);
-        p.setColor(VALUE);
+        p.setColor(MARK);
         c.drawPath(tri, p);
         String[] rowTxt = { "10", "15", "20", "40" };
         for (int k = 0; k < 4; k++) text(c, rowTxt[k], x0 - 3 - 20, y0 + 2 * k * 5 - 3, 10, VALUE, 2, 20);
@@ -390,11 +397,20 @@ final class Renderer {
     // ---- 0. logo with hands ----
     private void drawLogo(Canvas c, Model m, long now) {
         final float bx = 160 - 27, by = 8, sz = 55;      // 55 x 55 px, centred in the middle field
+        if (m.logoDigital) {                              // the digital clock instead of the dial: orange, the size of the date alone
+            Calendar t = cal(now, m.logoLocal);
+            String hms = two(t.get(Calendar.HOUR_OF_DAY)) + ":" + two(t.get(Calendar.MINUTE)) + ":" + two(t.get(Calendar.SECOND));
+            String zone = m.logoLocal ? "LOC" : "UTC";
+            float wt = width(hms, 16), wz = width(zone, 10), total = wt + 4 + wz, x = 160 - total / 2f;
+            text(c, hms, x, 25, 16, HIGH, 0, wt);
+            text(c, zone, x + wt + 4, 25 + lineH(16) - baseL(16) - (lineH(10) - baseL(10)), 10, HIGH, 0, wz);
+            return;
+        }
         rf.set(bx, by, bx + sz, by + sz);
         p.setFilterBitmap(true);
         c.drawBitmap(logo, null, rf, p);
+        text(c, m.logoLocal ? "LOC" : "UTC", bx, by + 27 + 7, 7, CAP_BG, 1, sz);   // tiny zone label under the hub, under the hands
         drawHands(c, cal(now, m.logoLocal), bx + sz / 2f, by + sz / 2f, sz / 2f);
-        text(c, m.logoLocal ? "LOC" : "UTC", bx, by + 27 + 7, 7, CAP_BG, 1, sz);   // tiny zone label under the hub
     }
 
 

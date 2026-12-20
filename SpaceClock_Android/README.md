@@ -22,7 +22,8 @@ a **settings** screen and **About**.
 | tap the left / right quarter of the top line | previous / next page (logo, date + weather, bands, VOACAP chart) |
 | tap the middle of the top line (date page) | date + weather <-> the date alone |
 | tap the middle of the top line (chart page) | the next region of the chart (it also changes by itself every 15 s) |
-| long press the middle of the top line (logo page) | logo hands: local time <-> UTC |
+| tap the middle of the top line (logo page) | logo hands / digital clock: local time <-> UTC |
+| long press the middle of the top line (logo page) | dial clock <-> digital clock (orange) |
 | long press the middle of the top line (chart page) | VOACAP settings |
 | long press the left quarter of the top line | `*LUF` (computed without foE) for 3 s, when foE is available |
 | tap the left / right half of the bottom bar | NCDXF band down / up (20 - 17 - 15 - 12 - 10 m) |
@@ -32,7 +33,7 @@ a **settings** screen and **About**.
 | hold the K / SFI / SN / B / X row for 5 s | demo of the alerts and the storm warnings |
 | tap the gear (left, above the lower line) | settings |
 | tap the `?` (right, above the lower line) | About (any tap closes it) |
-| tap the small `x` in the top right corner | close the app |
+| tap the small `x` in the top right corner | minimise the app (it keeps running in the background) |
 
 The screen stays on while the app is in front. Data: [hamqsl.com](https://www.hamqsl.com) (indices, alerts, every hour),
 [KC2G](https://prop.kc2g.com) (ionosondes, every 30 min), [Open-Meteo](https://open-meteo.com) (weather and storm check, every 18 min),

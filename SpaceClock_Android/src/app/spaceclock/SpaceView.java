@@ -38,7 +38,7 @@ final class SpaceView extends View {
         longPress = () -> {
             if (zone == Z_CLOCK) { longDone = true; m.useSan = !m.useSan; invalidate(); }
             else if (zone == Z_PREV) { longDone = true; m.lufAltUntilMs = System.currentTimeMillis() + Model.LUF_ALT_MS; invalidate(); }   // *LUF (without foE) for 3 s
-            else if (zone == Z_MID && m.topMode == 0) { longDone = true; m.logoLocal = !m.logoLocal; invalidate(); }
+            else if (zone == Z_MID && m.topMode == 0) { longDone = true; m.logoDigital = !m.logoDigital; invalidate(); }   // dial <-> digital clock
             else if (zone == Z_MID && m.topMode == 3) { longDone = true; openSettings(1); }                  // VOACAP settings
             else if (zone == Z_BAR) {                                                                          // maxims <-> beacon frequency and QTH
                 longDone = true;
@@ -117,10 +117,11 @@ final class SpaceView extends View {
             case MotionEvent.ACTION_UP:
                 h.removeCallbacks(longPress);
                 if (!longDone) {
-                    if (zone == Z_CLOSE) { ((android.app.Activity) getContext()).finish(); return true; }
+                    if (zone == Z_CLOSE) { ((android.app.Activity) getContext()).moveTaskToBack(true); return true; }   // minimise: the app keeps running
                     if (m.aboutOpen) { m.aboutOpen = false; invalidate(); return true; }       // any tap closes About
                     if (zone == Z_PREV) setPage((m.topMode + PAGES - 1) % PAGES);
                     else if (zone == Z_NEXT) setPage((m.topMode + 1) % PAGES);
+                    else if (zone == Z_MID && m.topMode == 0) m.logoLocal = !m.logoLocal;     // logo page: UTC <-> local time
                     else if (zone == Z_MID && m.topMode == 1) m.dateOnly = !m.dateOnly;       // date + weather <-> the date alone
                     else if (zone == Z_MID && m.topMode == 3) { m.vcSwitchMs = System.currentTimeMillis(); m.vcNext(m.vcSwitchMs); }   // the next region
                     else if (zone == Z_GEAR) openSettings(0);
