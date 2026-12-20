@@ -7,7 +7,7 @@ final class Model {
     volatile boolean useLocal = false;   // digital clock: UTC <-> local time
     volatile boolean useSan = false;     // digital clock: normal digits <-> SAN digits
     volatile boolean logoLocal = true;   // logo hands: local time <-> UTC
-    volatile int topMode = 1;            // 0 = logo, 1 = date + weather, 2 = bands
+    volatile int topMode = 1;            // 0 = logo, 1 = date + weather, 2 = bands, 3 = VOACAP chart
     volatile boolean dateOnly = false;   // date page: only the date, one size bigger
 
     // hamqsl.com (K, SFI, SN, Bz, X-ray)
@@ -21,7 +21,6 @@ final class Model {
     static final int ALERT_ES = 1, ALERT_AU = 2, ALERT_XR = 4, ALERT_AUH = 8, ALERT_XX = 16;
     static final long ALERT_STALE_MS = 3L * 3600L * 1000L;
     volatile int alerts = 0;
-    volatile boolean esNorthAmerica = false;   // E-skip alert: Europe (default) or North America
 
     // KC2G ionosonde (MUF, foF2, foE of one station: the primary one, or the backup one when the primary has nothing fresh)
     static final long IONO_STALE_MS = 3L * 3600L * 1000L;     // MUF / LUF are shown for 3 h after the observation, then "--"
@@ -46,6 +45,53 @@ final class Model {
 
     // text next to the corner: LOADING... / OK / errors
     volatile String netText = "";
+
+    // storm warnings (Open-Meteo, 5 points C N E S W around the QTH)
+    volatile int[] stormSig = new int[5];
+    volatile int stormMax = 0;           // the highest level of the last check
+    volatile boolean stormMode = false;  // a storm is near: checks every 4 min, no ionosonde / indices downloads, blue dot, warning texts
+    int stormZero = 0;                   // all-zero checks in a row
+
+    // VOACAP band reliability for the regions of the chart
+    static final long VC_STALE_MS = 24L * 3600L * 1000L;
+    static final class Vc { final int[][] rel = new int[24][9]; long ms; }     // percent, [UTC hour][80 60 40 30 20 17 15 12 10 m]
+    private final Vc[] vc = new Vc[Config.VC_REGIONS];
+    volatile boolean vcWanted = false;   // the chart page is shown: the data thread downloads VOACAP
+    volatile int vcShown = 0;            // the region now in the chart
+    volatile long vcSwitchMs = 0;
+    volatile Runnable wake;              // wakes the data thread (set by the activity)
+
+    synchronized void vcSet(int r, Vc d) { vc[r] = d; }
+    synchronized Vc vcGet(int r, long now) { Vc d = vc[r]; return (d != null && now - d.ms < VC_STALE_MS) ? d : null; }
+    synchronized void vcClear() { for (int i = 0; i < vc.length; i++) vc[i] = null; }
+    /** Moves to the next region that has data. */
+    void vcNext(long now) {
+        for (int k = 1; k <= Config.VC_REGIONS; k++) {
+            int r = (vcShown + k) % Config.VC_REGIONS;
+            if (vcGet(r, now) != null) { vcShown = r; return; }
+        }
+    }
+
+    // ham radio maxims (long press on the bottom bar): shown instead of the beacon frequency and QTH
+    static final long MAXIM_PERIOD_MS = 15L * 60000L;
+    volatile String[] maxims = new String[0];
+    volatile boolean maximMode = false;
+    volatile int maximIdx = -1;
+    volatile long maximChangeMs = 0;
+    final java.util.Random rnd = new java.util.Random();
+
+    void maximPick(long now) {
+        if (maxims.length == 0) return;
+        int i = rnd.nextInt(maxims.length);
+        if (maxims.length > 1 && i == maximIdx) i = (i + 1) % maxims.length;       // never the same twice in a row
+        maximIdx = i;
+        maximChangeMs = now;
+    }
+
+    // demo of the alerts and the storm texts (see Demo); 0 = off
+    volatile long demoStartMs = 0;
+    volatile boolean aboutOpen = false;
+    volatile long aboutMs = 0;           // when About was opened (it closes by itself after 60 s)
 
     static final long WX_STALE_MS = 3L * 3600L * 1000L;
     static final long INDICES_STALE_MS = 24L * 3600L * 1000L;

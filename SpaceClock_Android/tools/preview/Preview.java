@@ -9,7 +9,8 @@ public class Preview {
     public static void main(String[] a) throws Exception {
         Typeface tf = new Typeface(java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, new File(a[0])));
         Bitmap logo = new Bitmap(ImageIO.read(new File(a[1])));
-        Object r = PreviewHelper.renderer(tf, logo);
+        Typeface italic = new Typeface(java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, new File(a[3])));
+        Object r = PreviewHelper.renderer(tf, italic, logo);
         String[] names = PreviewHelper.NAMES;
         for (int i = 0; i < names.length; i++) {
             Object m = PreviewHelper.model(i);

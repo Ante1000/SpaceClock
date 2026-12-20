@@ -3,38 +3,65 @@
 The SpaceClock screen as a phone app (landscape). It uses the same 320 x 240 layout as the [Freenove version](../Freenove_ESP32),
 scaled to fit the screen. Native Java, no Gradle and no libraries: just the Android SDK tools (see `build.sh`).
 
-**Status: stage 2.** Working: the logo with real-time hands, date + weather (temperature, pressure with a 3 h trend, sky),
-LUF / MUF from the KC2G ionosonde network (Pruhonice, Sopron as backup), the bands page (green = inside LUF...MUF),
-the K / SFI / SN / B / X-ray row (orange when high), blinking alerts (E sporadic, aurora, flare, blackout), the NCDXF beacon
-transmitting now on the chosen band, and the digital clock (normal or SAN digits, UTC or local time).
-Still to come: storm warnings, the VOACAP chart and a settings screen (QTH, stations, time zone ...).
+**Status: stage 3 (complete).** The logo with real-time hands, date + weather (temperature, pressure with a 3 h trend, sky),
+LUF / MUF from the KC2G ionosonde network, the bands page (green = inside LUF...MUF), the K / SFI / SN / B / X-ray row
+(orange when high), blinking alerts (E sporadic, aurora, flare, blackout), the NCDXF beacon transmitting now, the digital clock
+(normal or SAN digits, UTC or local time), **storm warnings**, the **VOACAP chart**, ham radio **maxims**, a **demo** of the warnings,
+a **settings** screen and **About**.
 
 ![date and weather](images/main_date.png)
-![bands](images/main_bands.png)
-![alert](images/main_alert.png)
+![VOACAP chart](images/main_chart.png)
+![storm warning](images/main_storm1.png)
+![severe storm](images/main_storm3.png)
+![maxim](images/main_maxim.png)
+![About](images/main_about.png)
 
 ## Use
 | Gesture | Action |
 |---|---|
-| tap the left / right quarter of the top line | previous / next page (logo, date + weather, bands) |
+| tap the left / right quarter of the top line | previous / next page (logo, date + weather, bands, VOACAP chart) |
 | tap the middle of the top line (date page) | date + weather <-> the date alone |
+| tap the middle of the top line (chart page) | the next region of the chart (it also changes by itself every 15 s) |
 | long press the middle of the top line (logo page) | logo hands: local time <-> UTC |
+| long press the middle of the top line (chart page) | VOACAP settings |
 | long press the left quarter of the top line | `*LUF` (computed without foE) for 3 s, when foE is available |
 | tap the left / right half of the bottom bar | NCDXF band down / up (20 - 17 - 15 - 12 - 10 m) |
+| long press the bottom bar (1.2 s) | random ham radio maxims <-> beacon frequency and QTH (a new maxim every 15 min) |
 | tap the clock | UTC <-> local time |
 | long press the clock | SAN digits <-> normal digits |
+| hold the K / SFI / SN / B / X row for 5 s | demo of the alerts and the storm warnings |
+| tap the gear (left, above the lower line) | settings |
+| tap the `?` (right, above the lower line) | About (any tap closes it) |
 | tap the small `x` in the top right corner | close the app |
 
-The screen stays on while the app is in front. Data: [hamqsl.com](https://www.hamqsl.com) (indices, alerts), [KC2G](https://prop.kc2g.com) (ionosondes, every 30 min),
-[Open-Meteo](https://open-meteo.com) (weather; QTH and station codes are set in `DataService.java`, default Krakow, PQ052 / SO148).
-A short status text in the lower left corner shows `LOADING...`, `OK` or an error.
+The screen stays on while the app is in front. Data: [hamqsl.com](https://www.hamqsl.com) (indices, alerts, every hour),
+[KC2G](https://prop.kc2g.com) (ionosondes, every 30 min), [Open-Meteo](https://open-meteo.com) (weather and storm check, every 18 min),
+and the VOACAP service (only while the chart page is shown, and only when its data are older than 90 min).
+A short status text right of the gear shows `LOADING...`, `OK` or an error (`WIFI ERROR`, `METEO ERROR`, `MUF ERROR`,
+`SOLAR DATA ERROR`, `VOACAP ERROR`); it vanishes 1 s after the session.
+
+## Storm warnings
+Open-Meteo is asked for 5 points around the QTH (C, N, E, S, W, 18.5 km apart) every 18 min. A point has level 3 (hail, or a thunderstorm with
+CAPE >= 1500), 2 (thunderstorm), 1 (strong convection: CAPE >= 800 or lifted index <= -3) or 0. As soon as any point has a level above 0 the
+**storm mode** starts: the check runs every 4 min, the ionosonde and indices downloads are suspended, a small blue dot flashes in the top
+left corner every 2 s (instead of the blue LED of the Freenove board), and every 10 s the bottom field shows a warning for 4 s:
+`APR. STORM N!` (all levels <= 1, yellow), `STORM NE!` (level 2, yellow) or `STORM !` (level 3, white on dark red); the directions are the ones
+with the highest level, and the centre or more than two directions give just `STORM !`. Two checks in a row with all zeros end the storm mode.
+
+## Settings
+The gear opens the settings (green): QTH latitude / longitude (3 decimals), the nearest and the backup ionosonde (list from KC2G),
+the region of the E sporadic alert (Europe / North America), storm alert on / off. The VOACAP settings (long press the chart) have two pages:
+service URL, power, emission, minimum take-off angle, and the 6 targets of the chart (short name, name, latitude, longitude).
+Everything is kept in the phone memory. WiFi, brightness, time zone and the screen on / off hours are handled by Android itself.
+The default VOACAP service is the public OHB server (`ohb.hamclock.app`): it is a community server, so the app asks it only for the
+chart that is on the screen. VOACAP itself is computed by the [voacap-service](https://github.com/openhamclock/voacap-service) of OpenHamClock (AGPLv3); only its HamClock-compatible protocol is used here.
 
 ## Build
 ```bash
 ANDROID_SDK=$HOME/Android/Sdk ./build.sh      # needs a JDK, platform android-34, build-tools 34.0.0 and `zip`
 ```
 The APK (`build/SpaceClock.apk`, Android 5.0+) is signed with a debug key generated on the first run, so it is meant for
-sideloading (allow "install unknown apps"). `tools/preview` draws the real screen code to PNG files on a PC.
+sideloading (allow "install unknown apps"). `tools/preview` draws the real screen code to PNG files on a PC, `tools/check` tests the parsers and the LUF code.
 
 ## LUF
 With a measured foE: `LUF = multiplier(day, SFI) * foE`. Without foE (`*LUF`): the larger of a night base from the ITU-R P.372 natural noise table
@@ -45,4 +72,4 @@ after the observation, then `--`.
 ## Notes
 * d8 8.2 fails on anonymous classes compiled by javac 21 (MethodParameters attribute), so the code uses lambdas.
 * Font: Montserrat, (c) The Montserrat Project Authors, SIL Open Font License 1.1.
-* Tested on a Galaxy S20 Ultra only.
+* Tested on a Galaxy S20 Ultra only. The settings screens are plain Android widgets in green (not drawn by `Renderer`).

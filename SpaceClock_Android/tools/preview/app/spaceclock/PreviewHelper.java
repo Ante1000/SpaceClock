@@ -5,9 +5,9 @@ import java.util.Calendar;
 import java.util.TimeZone;
 
 public class PreviewHelper {
-    public static Object renderer(Typeface tf, Bitmap b) { return new Renderer(tf, b); }
+    public static Object renderer(Typeface tf, Typeface italic, Bitmap b) { return new Renderer(tf, italic, b); }
     public static void draw(Object r, Canvas c, int w, int h, Object m) { ((Renderer) r).draw(c, w, h, (Model) m); }
-    public static final String[] NAMES = { "date", "bands", "alert", "lufstar", "stale", "logo" };
+    public static final String[] NAMES = { "date", "bands", "alert", "lufstar", "stale", "logo", "chart", "storm1", "storm3", "maxim", "about" };
 
     public static Object model(int variant) {
         Model m = new Model();
@@ -26,6 +26,35 @@ public class PreviewHelper {
         if (variant == 3) { m.foe = Float.NaN; m.backupStation = true; m.bandIdx = 2; m.mufd = 22.867f; m.fof2 = 6.05f; m.stLat = 47.63f; m.stLon = 16.72f; m.topMode = 2; }
         if (variant == 4) { m.ionoMs = m.nowMs - 4 * 3600000L; m.useSan = true; m.bandIdx = 4; m.netText = "MUF ERROR"; }
         if (variant == 5) { m.topMode = 0; m.bandIdx = 1; }
+        if (variant == 6) {                                                     // VOACAP chart with synthetic reliabilities
+            m.topMode = 3; m.vcShown = 2;
+            Model.Vc d = new Model.Vc();
+            d.ms = m.nowMs;
+            int[] open = { 5, 8, 10, 12, 14, 16, 17, 18, 19 };                 // the hour the band closes at night, per band (80 60 40 30 20 17 15 12 10 m)
+            for (int h = 0; h < 24; h++)
+                for (int b = 0; b < 9; b++) {
+                    double day = Math.sin((h - 5) / 24.0 * 2 * Math.PI * 0.5 + 0.2);
+                    double v = b < 3 ? 0.9 - 0.8 * day : (day * (0.3 + 0.07 * b));
+                    d.rel[h][b] = (int) Math.max(0, Math.min(100, 100 * v));
+                }
+            m.vcSet(2, d);
+        }
+        if (variant == 7 || variant == 8) {                                     // storm warnings (the time is chosen so that the text and the blue dot are on)
+            m.nowMs -= m.nowMs % 10000L; m.nowMs += 50L;
+            m.stormMode = true;
+            if (variant == 7) { m.stormMax = 1; m.stormSig = new int[] { 0, 1, 0, 0, 0 }; }
+            else { m.stormMax = 3; m.stormSig = new int[] { 2, 3, 0, 0, 0 }; }
+        }
+        if (variant == 9) {
+            m.maximMode = true; m.maximIdx = 0;
+            try {
+                java.util.List<String> all = java.nio.file.Files.readAllLines(java.nio.file.Paths.get("assets/maxims.txt"));
+                String best = all.get(0);
+                for (String t : all) if (t.length() > best.length()) best = t;
+                m.maxims = new String[] { best };
+            } catch (Exception e) { m.maxims = new String[] { "The best invention connects minds that never meet." }; }
+        }
+        if (variant == 10) { m.aboutOpen = true; }
         return m;
     }
 }

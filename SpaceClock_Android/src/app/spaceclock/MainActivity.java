@@ -18,7 +18,9 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);     // the clock stays on while the app is in front
+        Config.load(this);
         Typeface tf = Typeface.createFromAsset(getAssets(), "Montserrat.ttf");
+        Typeface tfItalic = Typeface.createFromAsset(getAssets(), "Montserrat_Italic.ttf");
         Bitmap logo;
         try {
             InputStream in = getAssets().open("logo.png");
@@ -28,9 +30,26 @@ public class MainActivity extends Activity {
             throw new RuntimeException(e);
         }
         model = new Model();
+        model.maxims = readMaxims();
         data = new DataService(model);
-        view = new SpaceView(this, model, new Renderer(tf, logo));
+        model.wake = data::poke;
+        view = new SpaceView(this, model, new Renderer(tf, tfItalic, logo));
         setContentView(view);
+    }
+
+    /** The ham radio maxims, one per line. */
+    private String[] readMaxims() {
+        try {
+            InputStream in = getAssets().open("maxims.txt");
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(in, "UTF-8"));
+            java.util.ArrayList<String> l = new java.util.ArrayList<>();
+            String line;
+            while ((line = r.readLine()) != null) if (!line.trim().isEmpty()) l.add(line.trim());
+            r.close();
+            return l.toArray(new String[0]);
+        } catch (IOException e) {
+            return new String[0];
+        }
     }
 
     @Override protected void onResume() {

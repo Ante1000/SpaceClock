@@ -29,7 +29,7 @@ final class Parse {
         try { String s = xmlTag(xml, "magneticfield"); if (!s.isEmpty()) bz = Float.parseFloat(s); } catch (NumberFormatException e) { }
         m.k = k; m.sfi = sfi; m.ssn = ssn; m.bz = bz;
         m.xray = xmlTag(xml, "xray");
-        m.alerts = alerts(xml, m.esNorthAmerica);
+        m.alerts = alerts(xml, Config.esNA);
         m.idxMs = nowMs; m.idxOk = true;
         return true;
     }
@@ -172,23 +172,76 @@ final class Parse {
     }
 
     /** Open-Meteo "current" block with temperature_2m, pressure_msl and weather_code. */
-    static boolean openMeteo(String json, Model m, long nowMs) {
-        int k = json.indexOf("\"current\":");
-        if (k < 0) return false;
-        int open = json.indexOf('{', k), close = open >= 0 ? json.indexOf('}', open) : -1;
-        if (open < 0 || close < 0) return false;
-        String cur = json.substring(open, close + 1);
-        float t = jsonNumber(cur, "temperature_2m"), p = jsonNumber(cur, "pressure_msl"), w = jsonNumber(cur, "weather_code");
-        if (Float.isNaN(t) && Float.isNaN(p) && Float.isNaN(w)) return false;
-        m.wxTemp = t;
-        m.wxWmo = Float.isNaN(w) ? -1 : Math.round(w);
-        m.wxMs = nowMs;
-        m.wxHave = true;
-        if (!Float.isNaN(p)) { m.wxPress = Math.round(p); m.pressureAdd(nowMs, m.wxPress); } else m.wxPress = 0;
+    /**
+     * Open-Meteo answer for the 5 points C, N, E, S, W (an array of objects, each with a "current" part).
+     * Weather (temperature, sea-level pressure, WMO code) comes from the centre point; the storm levels of all 5 go to level[].
+     */
+    static boolean openMeteo(String json, Model m, long nowMs, int[] level) {
+        int found = 0, pos = 0;
+        while (found < 5) {
+            int k = json.indexOf("\"current\":", pos);
+            if (k < 0) break;
+            int open = json.indexOf('{', k), close = open >= 0 ? json.indexOf('}', open) : -1;
+            if (open < 0 || close < 0) break;
+            String cur = json.substring(open, close + 1);
+            pos = close + 1;
+            float w = jsonNumber(cur, "weather_code"), cape = jsonNumber(cur, "cape"), li = jsonNumber(cur, "lifted_index");
+            if (found == 0) {
+                float t = jsonNumber(cur, "temperature_2m"), p = jsonNumber(cur, "pressure_msl");
+                if (Float.isNaN(t) && Float.isNaN(p) && Float.isNaN(w)) return false;
+                m.wxTemp = t;
+                m.wxWmo = Float.isNaN(w) ? -1 : Math.round(w);
+                m.wxMs = nowMs;
+                m.wxHave = true;
+                if (!Float.isNaN(p)) { m.wxPress = Math.round(p); m.pressureAdd(nowMs, m.wxPress); } else m.wxPress = 0;
+            }
+            level[found++] = Storm.level(Float.isNaN(w) ? 0 : Math.round(w), Float.isNaN(cape) ? 0f : cape, Float.isNaN(li) ? 0f : li);
+        }
+        return found == 5;
+    }
+
+    /** VOACAP answer (HamClock protocol): line 0 = 9 values of UTC hour 0, line 1 = echo, then "<hour> v,v,...,v". False unless all 24 hours came. */
+    static Model.Vc voacap(String body, long nowMs) {
+        Model.Vc d = new Model.Vc();
+        boolean[] have = new boolean[24];
+        int lineNo = 0;
+        for (String raw : body.split("\n")) {
+            String line = raw.trim();
+            if (line.isEmpty()) continue;
+            int hour = -1;
+            String q = line;
+            if (lineNo == 0) hour = 0;                    // the first line: hour 0 without a prefix
+            else {
+                int sp = line.indexOf(' ');
+                if (sp > 0) {
+                    try { int h = Integer.parseInt(line.substring(0, sp)); if (h >= 0 && h <= 23) { hour = h; q = line.substring(sp + 1); } }
+                    catch (NumberFormatException e) { /* the echo line "100W,CW,..." is skipped */ }
+                }
+            }
+            lineNo++;
+            if (hour < 0) continue;
+            String[] f = q.trim().split(",");
+            if (f.length < 9) continue;
+            int[] v = new int[9];
+            boolean ok = true;
+            for (int i = 0; i < 9 && ok; i++) {
+                try { int pct = (int) (Double.parseDouble(f[i].trim()) * 100.0 + 0.5); v[i] = pct < 0 ? 0 : pct > 100 ? 100 : pct; }
+                catch (NumberFormatException e) { ok = false; }
+            }
+            if (!ok) continue;
+            d.rel[hour] = v;
+            have[hour] = true;
+        }
+        for (int h = 0; h < 24; h++) if (!have[h]) return null;
+        d.ms = nowMs;
+        return d;
+    }
+
+    static boolean allZero(Model.Vc d) {
+        for (int h = 0; h < 24; h++) for (int b = 0; b < 9; b++) if (d.rel[h][b] != 0) return false;
         return true;
     }
 
-    /** WMO weather code -> a short word (the same table as the Freenove version). */
     static String wmoText(int c) {
         if (c < 0) return "";
         if (c == 0) return "Clear";

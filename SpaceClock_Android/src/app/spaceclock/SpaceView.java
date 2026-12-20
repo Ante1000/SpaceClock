@@ -1,6 +1,7 @@
 package app.spaceclock;
 
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Canvas;
 import android.os.Handler;
 import android.view.MotionEvent;
@@ -8,9 +9,12 @@ import android.view.View;
 
 /** The one view of the app: draws the virtual 320 x 240 screen and turns touches into the gestures of the Freenove version. */
 final class SpaceView extends View {
-    private static final int LONG_MS = 600;           // long press on the clock: SAN digits <-> normal digits
-    private static final int LONG_MID_MS = 800;       // long press in the middle of the top line (logo page): hands UTC <-> local
-    private static final int PAGES = 3;               // 0 = logo, 1 = date + weather, 2 = bands
+    private static final int LONG_MS = 600;           // long press on the clock: SAN digits <-> normal digits; on the left quarter: *LUF
+    private static final int LONG_MID_MS = 800;       // long press in the middle of the top line: hands UTC <-> local (logo page), VOACAP settings (chart page)
+    private static final int LONG_BAR_MS = 1200;      // long press on the bottom bar: maxims <-> beacon frequency and QTH
+    private static final int PAGES = 4;               // 0 = logo, 1 = date + weather, 2 = bands, 3 = VOACAP chart
+    private static final long VC_CHART_PERIOD_MS = 15000L;   // a new region in the chart every 15 s
+    private static final long ABOUT_MS = 60000L;      // About closes by itself after 60 s
 
     final Model m;
     final Renderer r;
@@ -22,7 +26,8 @@ final class SpaceView extends View {
     final Runnable tick;
     final Runnable longPress;
 
-    static final int Z_NONE = 0, Z_PREV = 1, Z_MID = 2, Z_NEXT = 3, Z_STATS = 4, Z_CLOCK = 5, Z_BAR = 6, Z_CLOSE = 7;
+    final Runnable redraw = () -> invalidate();
+    static final int Z_NONE = 0, Z_PREV = 1, Z_MID = 2, Z_NEXT = 3, Z_STATS = 4, Z_CLOCK = 5, Z_BAR = 6, Z_CLOSE = 7, Z_GEAR = 8, Z_ABOUT = 9;
 
     SpaceView(Context ctx, Model m, Renderer r) {
         super(ctx);
@@ -34,17 +39,50 @@ final class SpaceView extends View {
             if (zone == Z_CLOCK) { longDone = true; m.useSan = !m.useSan; invalidate(); }
             else if (zone == Z_PREV) { longDone = true; m.lufAltUntilMs = System.currentTimeMillis() + Model.LUF_ALT_MS; invalidate(); }   // *LUF (without foE) for 3 s
             else if (zone == Z_MID && m.topMode == 0) { longDone = true; m.logoLocal = !m.logoLocal; invalidate(); }
+            else if (zone == Z_MID && m.topMode == 3) { longDone = true; openSettings(1); }                  // VOACAP settings
+            else if (zone == Z_BAR) {                                                                          // maxims <-> beacon frequency and QTH
+                longDone = true;
+                m.maximMode = !m.maximMode;
+                if (m.maximMode) m.maximPick(System.currentTimeMillis());
+                invalidate();
+            } else if (zone == Z_STATS && !Demo.active(m)) { longDone = true; m.demoStartMs = System.currentTimeMillis(); invalidate(); }   // demo of the warnings
         };
     }
 
+    private void openSettings(int page) {
+        Intent i = new Intent(getContext(), SettingsActivity.class);
+        i.putExtra("page", page);
+        getContext().startActivity(i);
+    }
+
+    private void setPage(int page) {
+        long now = System.currentTimeMillis();
+        m.topMode = page;
+        m.vcWanted = (page == 3);                                      // VOACAP is downloaded only while its page is shown
+        if (page == 3) {
+            m.vcSwitchMs = now;
+            if (m.vcGet(m.vcShown, now) == null) m.vcNext(now);
+            Runnable w = m.wake;
+            if (w != null) w.run();
+        }
+    }
+
     private void onTick() {
-        invalidate();
         long ms = System.currentTimeMillis();
+        Demo.update(m, ms);
+        if (m.aboutOpen && ms - m.aboutMs >= ABOUT_MS) m.aboutOpen = false;
+        if (m.maximMode && ms - m.maximChangeMs >= Model.MAXIM_PERIOD_MS) m.maximPick(ms);                // a new maxim every 15 min
+        if (m.topMode == 3) {                                                                              // the chart goes through the regions
+            if (m.vcGet(m.vcShown, ms) == null) m.vcNext(ms);
+            if (ms - m.vcSwitchMs >= VC_CHART_PERIOD_MS) { m.vcSwitchMs = ms; m.vcNext(ms); }
+        }
+        invalidate();
+        if ((m.stormMode && m.stormMax > 0) || Demo.stormPhase(m, ms)) h.postDelayed(redraw, 160);       // the blue dot flashes only briefly
         h.postDelayed(tick, 1000 - ms % 1000 + 5);              // the next redraw just after the second changes
     }
 
     void startTicks() { h.removeCallbacks(tick); h.post(tick); }
-    void stopTicks() { h.removeCallbacks(tick); h.removeCallbacks(longPress); }
+    void stopTicks() { h.removeCallbacks(tick); h.removeCallbacks(longPress); h.removeCallbacks(redraw); }
 
     @Override protected void onDraw(Canvas c) {
         m.nowMs = System.currentTimeMillis();
@@ -59,6 +97,8 @@ final class SpaceView extends View {
         if (x >= 296 && y < 16) return Z_CLOSE;                               // the small x in the top right corner
         if (y < 56) return x >= 240 ? Z_NEXT : x < 80 ? Z_PREV : Z_MID;     // top line: quarters
         if (y < 90) return Z_STATS;
+        if (y >= 142 && y < 166 && x < 46) return Z_GEAR;                      // the small icons above the bottom separator
+        if (y >= 142 && y < 166 && x >= 274) return Z_ABOUT;
         if (y < 166) return Z_CLOCK;
         return Z_BAR;
     }
@@ -71,15 +111,20 @@ final class SpaceView extends View {
                         / Math.min(getWidth() / (float) Renderer.W, getHeight() / (float) Renderer.H);
                 longDone = false;
                 h.removeCallbacks(longPress);
-                h.postDelayed(longPress, (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : LONG_MID_MS);
+                int delay = (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : zone == Z_BAR ? LONG_BAR_MS : zone == Z_STATS ? (int) Demo.PRESS_MS : LONG_MID_MS;
+                h.postDelayed(longPress, delay);
                 return true;
             case MotionEvent.ACTION_UP:
                 h.removeCallbacks(longPress);
                 if (!longDone) {
                     if (zone == Z_CLOSE) { ((android.app.Activity) getContext()).finish(); return true; }
-                    if (zone == Z_PREV) m.topMode = (m.topMode + PAGES - 1) % PAGES;
-                    else if (zone == Z_NEXT) m.topMode = (m.topMode + 1) % PAGES;
+                    if (m.aboutOpen) { m.aboutOpen = false; invalidate(); return true; }       // any tap closes About
+                    if (zone == Z_PREV) setPage((m.topMode + PAGES - 1) % PAGES);
+                    else if (zone == Z_NEXT) setPage((m.topMode + 1) % PAGES);
                     else if (zone == Z_MID && m.topMode == 1) m.dateOnly = !m.dateOnly;       // date + weather <-> the date alone
+                    else if (zone == Z_MID && m.topMode == 3) { m.vcSwitchMs = System.currentTimeMillis(); m.vcNext(m.vcSwitchMs); }   // the next region
+                    else if (zone == Z_GEAR) openSettings(0);
+                    else if (zone == Z_ABOUT) { m.aboutOpen = true; m.aboutMs = System.currentTimeMillis(); }
                     else if (zone == Z_CLOCK) m.useLocal = !m.useLocal;                       // UTC <-> local time
                     else if (zone == Z_BAR) m.bandIdx = (m.bandIdx + (downX < Renderer.W / 2f ? -1 : 1) + 5) % 5;   // NCDXF band down / up
                     invalidate();

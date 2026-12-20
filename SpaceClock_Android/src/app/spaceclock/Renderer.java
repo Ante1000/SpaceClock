@@ -24,6 +24,7 @@ final class Renderer {
     private static final int BLUE_CAP = 0xFF93B8F2, CLOCK_CAP = 0xFF78C8FF, VALUE = 0xFFFFFFFF, HIGH = 0xFFFF8C00;
     private static final int UNIT = 0xFFFFC857, OK = 0xFF4ADE80, WARN = 0xFFFB923C, SKY = 0xFFB4E1FF;
     private static final int CREAM = 0xFFFCF0E1, MINUTE = 0xFF3C9BE0, ALERT = 0xFFFFF176, BAND_GREY = 0xFF545C66;
+    private static final int ICON = 0xFF93B8F2, MAXIM = 0xFFFFD400, LED = 0xFF2F6BFF;
     private static final float[] BAND_MHZ = { 14.1f, 18.1f, 21.2f, 24.9f, 28.1f, 1.85f, 3.6f, 5.35f, 7.1f, 10.12f };   // 20 17 15 12 10 | 160 80 60 40 30
 
     // SAN digits (strokes drawn with rectangles)
@@ -34,13 +35,14 @@ final class Renderer {
         SEG_TOP | SEG_LEFT | SEG_RIGHT, SEG_RIGHT | SEG_BOTTOM };
     private static final int SAN_W = 30, SAN_H = 36, SAN_STROKE = 5, SAN_DOT = 5, SAN_GAP = 6, SAN_COLON_GAP = 10;
 
-    private final Typeface tf;
+    private final Typeface tf, tfItalic;
     private final Bitmap logo;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rf = new RectF();
 
-    Renderer(Typeface tf, Bitmap logo) {
+    Renderer(Typeface tf, Typeface tfItalic, Bitmap logo) {
         this.tf = tf;
+        this.tfItalic = tfItalic;
         this.logo = logo;
         p.setTypeface(tf);
     }
@@ -129,21 +131,36 @@ final class Renderer {
         p.setStyle(Paint.Style.FILL);
         p.setStrokeWidth(1);
 
-        fill(c, 22, 90, W - 44, 1, CAP_LINE);        // separators
-        fill(c, 22, 168, W - 44, 1, CAP_LINE);
-
         final long now = m.nowMs;
-        solar(m, now);
-        drawTop(c, m);
-        String alert = alertNow(m, now);
-        if (alert != null) text(c, alert, 98, 31, 14, ALERT, 1, 124);     // a blinking alert covers the middle field, on the baseline of the readings
-        else if (m.topMode == 0) drawLogo(c, m, now);
-        else if (m.topMode == 1) drawDate(c, m, now);
-        else drawBands(c);
-        drawBottom(c, m, now);
-        drawStats(c, m, now);
-        drawClock(c, m, now);
-        text(c, m.netText, 22, 157, 8, UNIT, 0, 230);   // LOADING... / OK / errors, orange like "MHz"
+        if (m.aboutOpen) {
+            drawAbout(c);
+        } else {
+            fill(c, 22, 90, W - 44, 1, CAP_LINE);        // separators
+            fill(c, 22, 168, W - 44, 1, CAP_LINE);
+
+            solar(m, now);
+            drawTop(c, m);
+            String alert = Demo.active(m) ? Demo.alert(m, now) : alertNow(m, now);
+            if (alert != null) text(c, alert, 98, 31, 14, ALERT, 1, 124);     // a blinking alert covers the middle field, on the baseline of the readings
+            else if (m.topMode == 0) drawLogo(c, m, now);
+            else if (m.topMode == 1) drawDate(c, m, now);
+            else if (m.topMode == 2) drawBands(c);
+            else drawChart(c, m, now);
+            drawBottom(c, m, now);
+            drawStormCard(c, m, now);
+            drawStats(c, m, now);
+            drawClock(c, m, now);
+            drawGear(c, 22, 150);
+            text(c, "?", W - 22 - 20, 150, 12, ICON, 2, 20);                  // About
+            text(c, m.netText, 40, 157, 8, UNIT, 0, 230);   // LOADING... / OK / errors, orange like "MHz"
+            // the blue dot instead of the blue LED of the Freenove board: a short flash every 2 s in the storm mode
+            boolean stormOn = (m.stormMode && m.stormMax > 0) || Demo.stormPhase(m, now);
+            if (stormOn && now % 2000L < 150L) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(LED);
+                c.drawCircle(9.5f, 9.5f, 3f, p);
+            }
+        }
         // a tiny "x" in the top right corner, outside the capsule border: closes the app (see SpaceView)
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(1.2f);
@@ -152,10 +169,49 @@ final class Renderer {
         p.setAlpha(150);
         c.drawLine(310.6f, 4.6f, 315.4f, 9.4f, p);
         c.drawLine(315.4f, 4.6f, 310.6f, 9.4f, p);
+        p.setAlpha(255);
         p.setStrokeCap(Paint.Cap.BUTT);
         p.setStyle(Paint.Style.FILL);
         p.setStrokeWidth(1);
         c.restore();
+    }
+
+    /** A small gear (settings) whose top left corner is at (x, y): a ring with 8 teeth. */
+    private void drawGear(Canvas c, float x, float y) {
+        float cx = x + 6.5f, cy = y + 7.5f;
+        p.setColor(ICON);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2.2f);
+        p.setStrokeCap(Paint.Cap.BUTT);
+        for (int i = 0; i < 8; i++) {
+            double a = i * Math.PI / 4.0;
+            c.drawLine(cx + 4.2f * (float) Math.cos(a), cy + 4.2f * (float) Math.sin(a), cx + 6.4f * (float) Math.cos(a), cy + 6.4f * (float) Math.sin(a), p);
+        }
+        p.setStrokeWidth(2.4f);
+        c.drawCircle(cx, cy, 3.6f, p);
+        p.setStyle(Paint.Style.FILL);
+        p.setStrokeWidth(1);
+    }
+
+    // ---- About ----
+    private void drawAbout(Canvas c) {
+        final int ABOUT_BG = 0xFFFCF0E1;
+        rf.set(26, 18, 26 + 76, 18 + 76);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(ABOUT_BG);
+        c.drawRoundRect(rf, 12, 12, p);
+        p.setFilterBitmap(true);
+        rf.set(30, 22, 30 + 68, 22 + 68);
+        c.drawBitmap(logo, null, rf, p);
+        text(c, "Space Clock", 118, 22, 26, VALUE, 0, 190);
+        text(c, "v1.1", 120, 56, 14, BLUE_CAP, 0, 180);
+        text(c, "space weather + NCDXF", 120, 76, 12, BLUE_CAP, 0, 190);
+        text(c, "Author: Alex Matczewski F4VTS", 16, 108, 14, VALUE, 1, W - 32);
+        text(c, "ante1000.github.io", 16, 128, 14, OK, 1, W - 32);
+        text(c, "alex.f4vts@gmail.com", 16, 146, 14, VALUE, 1, W - 32);
+        text(c, "Acknowledgements:", 16, 170, 12, BLUE_CAP, 1, W - 32);
+        text(c, "author of the VOACAP service script", 16, 185, 12, VALUE, 1, W - 32);
+        text(c, "(openhamclock/voacap-service)", 16, 200, 12, VALUE, 1, W - 32);
     }
 
 
@@ -242,8 +298,90 @@ final class Renderer {
         text(c, Ncdxf.BAND[b], 30, 180, 16, VALUE, 0, 110);                       // bold = drawn twice, 1 px apart
         text(c, Ncdxf.BAND[b], 31, 180, 16, VALUE, 0, 110);
         text(c, Ncdxf.CALL[idx], 139, 174, 26, OK, 2, 150);
-        text(c, Ncdxf.FREQ[b], 30, 210, 12, BLUE_CAP, 0, 90);
-        text(c, Ncdxf.QTH[idx], 119, 210, 12, VALUE, 2, 170);
+        if (m.maximMode && m.maximIdx >= 0 && m.maximIdx < m.maxims.length) {
+            drawMaxim(c, m.maxims[m.maximIdx]);                                        // instead of the beacon frequency and QTH
+        } else {
+            text(c, Ncdxf.FREQ[b], 30, 210, 12, BLUE_CAP, 0, 90);
+            text(c, Ncdxf.QTH[idx], 119, 210, 12, VALUE, 2, 170);
+        }
+    }
+
+    /** A maxim in italics, at most 2 rows (greedy word wrap), centred, yellow. */
+    private void drawMaxim(Canvas c, String s) {
+        final float boxW = 272;
+        p.setTypeface(tfItalic);
+        String[] w = s.split(" ");
+        String l1 = "", l2 = "";
+        boolean second = false;
+        for (String word : w) {
+            String t = second ? (l2.isEmpty() ? word : l2 + " " + word) : (l1.isEmpty() ? word : l1 + " " + word);
+            if (!second && width(t, 12) > boxW) { second = true; l2 = word; }
+            else if (second) l2 = t;
+            else l1 = t;
+        }
+        text(c, l1, 24, 203, 12, MAXIM, 1, boxW);
+        text(c, l2, 24, 203 + lineH(12), 12, MAXIM, 1, boxW);
+        p.setTypeface(tf);
+    }
+
+    // ---- storm warning: covers the whole bottom field for 4 s every 10 s while a storm is near ----
+    private void drawStormCard(Canvas c, Model m, long now) {
+        String txt;
+        int level;
+        if (Demo.active(m)) {
+            int[] lv = new int[1];
+            txt = Demo.storm(m, now, lv);
+            level = lv[0];
+        } else {
+            if (!(m.stormMode && m.stormMax > 0 && now % Storm.TEXT_PERIOD_MS < Storm.TEXT_SHOW_MS)) return;
+            txt = Storm.text(m.stormSig, m.stormMax);
+            level = m.stormMax;
+        }
+        if (txt == null) return;
+        boolean severe = level >= 3;
+        rf.set(22, 172, 22 + 276, 172 + 56);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(severe ? Storm.BAND_SEVERE : CAP_BG);
+        c.drawRoundRect(rf, 12, 12, p);
+        int size = 16;
+        for (int s : new int[] { 48, 40, 36, 32, 28, 26, 24, 22, 20, 18 }) if (width(txt, s) <= 264) { size = s; break; }   // the largest size that fits
+        p.setTypeface(tf);
+        p.setTextSize(size);
+        p.setColor(Storm.color(level));
+        float tw = p.measureText(txt);
+        c.drawText(txt, 22 + (276 - tw) / 2f, 200 + 0.35f * size, p);
+    }
+
+    // ---- 3. VOACAP chart: 24 UTC hours x 8 bands for one region, with the "now" tick ----
+    private static final int[] ROW_BAND = { 8, 7, 6, 5, 4, 3, 2, 0 };            // rows top -> bottom: 10 12 15 17 20 30 40 80 m (60 m is left out)
+    private void drawChart(Canvas c, Model m, long now) {
+        Model.Vc d = m.vcGet(m.vcShown, now);
+        if (d == null) {
+            if (Config.vcUrl.isEmpty()) {
+                text(c, "VOACAP: set server", 80, 14, 12, BLUE_CAP, 1, 160);
+                text(c, "(long press here)", 80, 29, 12, BLUE_CAP, 1, 160);
+            } else text(c, "no VOACAP data yet", 80, 20, 12, BLUE_CAP, 1, 160);
+            return;
+        }
+        final int x0 = 118, y0 = 16;
+        for (int r = 0; r < 8; r++) {
+            for (int h = 0; h < 24; h++) {
+                int pct = d.rel[h][ROW_BAND[r]];
+                int col = pct >= 65 ? 0xFF3CC85A : pct >= 35 ? 0xFFF0C828 : pct >= 10 ? 0xFFDC3C3C : 0xFF142234;
+                fill(c, x0 + h * 4, y0 + r * 5, 3, 4, col);
+            }
+        }
+        fill(c, x0 + cal(now, false).get(Calendar.HOUR_OF_DAY) * 4, 13, 3, 2, VALUE);   // the current UTC hour
+        String[] rowTxt = { "10", "15", "20", "40" };
+        for (int k = 0; k < 4; k++) text(c, rowTxt[k], x0 - 3 - 20, y0 + 2 * k * 5 - 3, 10, VALUE, 2, 20);
+        // region abbreviation in a half-transparent rounded capsule in the top right corner of the chart
+        String ab = Config.vcAbbr[m.vcShown];
+        float tw = width(ab, 10), cw = tw + 6, cx1 = x0 + 96 - 2;
+        rf.set(cx1 - cw, y0 + 0.5f, cx1, y0 + 0.5f + 12);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0x99000C1A);
+        c.drawRoundRect(rf, 6, 6, p);
+        text(c, ab, cx1 - cw + 3, y0 + 1, 10, UNIT, 0, tw);
     }
 
     // ---- 0. logo with hands ----
