@@ -2858,7 +2858,8 @@ static void topPageStep(int step)
 }
 
 // The hands of the logo always show the LOCAL time (also when the clock shows UTC); redrawn when the minute changes.
-// Lengths follow the original logo: hour hand 158 / 325 and minute hand 293 / 325 of the half width of the picture.
+// Lengths (of the half width of the picture, 325 = the whole half): the minute hand ends at the edge of the dial (236), not over the ticks;
+// the hour hand is 80 % of the original 158.
 static void logoHandsUpdate()
 {
     static int lastMinuteKey = -2;
@@ -2878,7 +2879,7 @@ static void logoHandsUpdate()
     const float cx = SC_LOGO_S_W / 2.0f, cy = SC_LOGO_S_H / 2.0f, half = SC_LOGO_S_W / 2.0f;
     const float aMin  = (float)t.tm_min * (2.0f * (float)M_PI / 60.0f);
     const float aHour = (float)((t.tm_hour % 12) * 60 + t.tm_min) * (2.0f * (float)M_PI / 720.0f);
-    const float lMin = half * 293.0f / 325.0f, lHour = half * 158.0f / 325.0f;
+    const float lMin = half * 236.0f / 325.0f, lHour = half * 158.0f * 0.8f / 325.0f;
     logoMinPts[0]  = { (lv_coord_t)lroundf(cx), (lv_coord_t)lroundf(cy) };
     logoMinPts[1]  = { (lv_coord_t)lroundf(cx + lMin * sinf(aMin)),   (lv_coord_t)lroundf(cy - lMin * cosf(aMin)) };
     logoHourPts[0] = { (lv_coord_t)lroundf(cx), (lv_coord_t)lroundf(cy) };
