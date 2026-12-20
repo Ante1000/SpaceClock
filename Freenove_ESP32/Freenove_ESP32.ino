@@ -20,7 +20,8 @@
  *       tap on the two middle quarters            : VOACAP chart: next region (NAE, NAW, JA, ...);
  *                                                    date page: date + weather <-> date alone (bigger, centred);
  *                                                    logo / bands page: nothing
- *       long press on the two middle quarters (0.8 s) : the VOACAP settings menu
+ *       long press on the two middle quarters (0.8 s) : the VOACAP settings menu; on the logo page instead the
+ *                                                    hands of the logo switch between local time (LOC) and UTC
  *   - long press on LUF, the left quarter (0.6 s): show the "*LUF" (estimated without foE) for 3 s
  *   - tap on the clock                          : UTC <-> local time
  *   - long press on the clock (0.6 s)           : normal digits <-> SAN digits
@@ -1902,7 +1903,9 @@ static int      vcShown   = 0;                   // region now in the chart
 static uint32_t vcSwitchMs = 0;
 static float    topLuf = NAN, topMuf = NAN;      // the LUF / MUF now on the screen (for the band colours)
 static lv_obj_t *lblDate, *wxRow, *lblWxT, *lblWxP, *lblWxTr, *lblWxSky;
-static lv_obj_t *logoBadge, *logoHour, *logoMin, *logoHub;
+static lv_obj_t *logoBadge, *logoHour, *logoMin, *logoHub, *logoZone;
+static bool      logoLocal = true;           // the hands of the logo: local time (true) or UTC; long press on the logo page toggles it
+static int       logoKey   = -2;             // minute last drawn (-2: redraw now, -1: no valid time)
 static lv_point_t logoHourPts[2], logoMinPts[2];
 static lv_obj_t *lblNetStat;
 static lv_obj_t *bandRow[2], *lblBandOpen[10], *chartBox, *lblChartReg, *lblChartRow[4], *lblChartNone;
@@ -2030,7 +2033,16 @@ static void buildTopMid()
     lv_obj_t *logoImg = lv_img_create(logoBadge);
     lv_img_set_src(logoImg, &logoSmallDsc);
     lv_obj_align(logoImg, LV_ALIGN_CENTER, 0, 0);
-    // the hands of the logo show the LOCAL time (see logoHandsUpdate()): hour hand cream, minute hand blue, a small hub
+    // tiny "LOC" / "UTC" on the dial, below the hub (created before the hands, so that they run over it)
+    logoZone = lv_label_create(logoBadge);
+    lv_obj_set_style_text_font(logoZone, FONT_TINY, 0);
+    lv_obj_set_style_text_color(logoZone, lv_color_hex(COL_CAP_BG), 0);
+    lv_label_set_text(logoZone, "LOC");
+    lv_obj_set_width(logoZone, SC_LOGO_S_W);
+    lv_obj_set_style_text_align(logoZone, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(logoZone, 0, SC_LOGO_S_H / 2 + 5);
+    lv_obj_add_flag(logoZone, LV_OBJ_FLAG_HIDDEN);
+    // the hands of the logo (see logoHandsUpdate()): hour hand cream, minute hand blue, a small hub
     logoMin = lv_line_create(logoBadge);
     lv_obj_remove_style_all(logoMin);
     lv_obj_set_style_line_width(logoMin, 3, 0);
@@ -2857,25 +2869,27 @@ static void topPageStep(int step)
     applyTopMid();
 }
 
-// The hands of the logo always show the LOCAL time (also when the clock shows UTC); redrawn when the minute changes.
+// The hands of the logo show the local time or UTC (logoLocal, toggled by a long press on the logo page, independent of the digital
+// clock); the tiny label on the dial says which; redrawn when the minute or the zone changes.
 // Lengths (of the half width of the picture, 325 = the whole half): the minute hand ends at the edge of the dial (236), not over the ticks;
 // the hour hand is 80 % of the original 158.
 static void logoHandsUpdate()
 {
-    static int lastMinuteKey = -2;
     const time_t now = time(nullptr);
     if (!timeIsValid(now)) {
-        if (lastMinuteKey != -1) {
-            lastMinuteKey = -1;
-            lv_obj_add_flag(logoMin, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(logoHour, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(logoHub, LV_OBJ_FLAG_HIDDEN);
+        if (logoKey != -1) {
+            logoKey = -1;
+            lv_obj_add_flag(logoMin, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(logoHour, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(logoHub, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(logoZone, LV_OBJ_FLAG_HIDDEN);
         }
         return;
     }
     struct tm t;
-    localtime_r(&now, &t);
+    if (logoLocal) localtime_r(&now, &t); else gmtime_r(&now, &t);
     const int key = t.tm_hour * 60 + t.tm_min;
-    if (key == lastMinuteKey) return;
-    lastMinuteKey = key;
+    if (key == logoKey) return;
+    logoKey = key;
+    lv_label_set_text(logoZone, logoLocal ? "LOC" : "UTC");
     const float cx = SC_LOGO_S_W / 2.0f, cy = SC_LOGO_S_H / 2.0f, half = SC_LOGO_S_W / 2.0f;
     const float aMin  = (float)t.tm_min * (2.0f * (float)M_PI / 60.0f);
     const float aHour = (float)((t.tm_hour % 12) * 60 + t.tm_min) * (2.0f * (float)M_PI / 720.0f);
@@ -2886,7 +2900,8 @@ static void logoHandsUpdate()
     logoHourPts[1] = { (lv_coord_t)lroundf(cx + lHour * sinf(aHour)), (lv_coord_t)lroundf(cy - lHour * cosf(aHour)) };
     lv_line_set_points(logoMin,  logoMinPts, 2);
     lv_line_set_points(logoHour, logoHourPts, 2);
-    lv_obj_clear_flag(logoMin, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(logoHour, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(logoHub, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(logoMin, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(logoHour, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(logoHub, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(logoZone, LV_OBJ_FLAG_HIDDEN);
     lv_obj_invalidate(logoBadge);
 }
 
@@ -4006,9 +4021,15 @@ static void handleTouch()
         } else if (zone == Z_STATS && !diagMode && !stormMode && held >= DEMO_PRESS_MS) {   // demo
             longHandled = true;
             demoStart();
-        } else if (zone == Z_MID && !diagMode && held >= VC_PRESS_MS) {     // VOACAP settings
+        } else if (zone == Z_MID && !diagMode && held >= VC_PRESS_MS) {
             longHandled = true;
-            settingsOpenMenu(1);
+            if (topMode == TM_LOGO) {               // logo page: hands UTC <-> local time
+                logoLocal = !logoLocal;
+                logoKey = -2;                       // redrawn at once
+                logoHandsUpdate();
+            } else {
+                settingsOpenMenu(1);                // the other pages: VOACAP settings
+            }
         } else if (zone == Z_CLOCK && !diagMode && held >= LONG_PRESS_MS) { // SAN digits <-> normal digits
             longHandled = true;
             useSan = !useSan;

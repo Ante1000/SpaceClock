@@ -9,7 +9,7 @@ One screen, everything inside one big rounded capsule:
 
 * **top row:** LUF (left) and MUF (right), each with its caption centered over the reading and a small amber "MHz" behind the caption.
   The **middle of the top row** is a loop of four pages (tap the left / right quarter of the top row to go back / forward):
-  0. the logo alone,
+  0. the logo alone: its hands show the time (local `LOC` by default, tiny label on the dial); a long press in the middle switches them to `UTC` and back,
   1. date and weather of the QTH (temperature, sea-level pressure with a 3 h trend arrow, sky); a tap in the middle toggles it to the date alone (bigger font),
   2. the bands 160 ... 10 m: **green** when the band lies between LUF and MUF, dark grey otherwise,
   3. a **VOACAP reliability chart** (home QTH to one of 6 regions, a new region every 15 s; a tap in the middle shows the next region, see below).
@@ -52,7 +52,7 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 |---|---|
 | Tap the left / right quarter of the top row | previous / next page of the middle field (logo, date + weather, bands, VOACAP chart) |
 | Tap the two middle quarters of the top row | VOACAP chart: next region; date page: date + weather <-> date alone; other pages: nothing |
-| Long press the two middle quarters (0.8 s) | VOACAP settings |
+| Long press the two middle quarters (0.8 s) | VOACAP settings; on the logo page: logo hands local time <-> UTC |
 | Long press the left quarter, on LUF (0.6 s) | show the `*LUF` estimate (without foE) for 3 s |
 | Long press the right quarter of the top row (1 s) | diagnostic mode on / off (also ends after 60 s without touch) |
 | Tap left / right half of the bottom bar | beacon band down / up |
