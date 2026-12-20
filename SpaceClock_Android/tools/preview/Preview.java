@@ -10,7 +10,7 @@ public class Preview {
         Typeface tf = new Typeface(java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, new File(a[0])));
         Bitmap logo = new Bitmap(ImageIO.read(new File(a[1])));
         Object r = PreviewHelper.renderer(tf, logo);
-        String[] names = { "date", "dateonly", "logo", "san", "alt" };
+        String[] names = PreviewHelper.NAMES;
         for (int i = 0; i < names.length; i++) {
             Object m = PreviewHelper.model(i);
             BufferedImage img = new BufferedImage(1920 / 2, 864 / 2, BufferedImage.TYPE_INT_RGB);   // 20:9 like the S20 Ultra in landscape

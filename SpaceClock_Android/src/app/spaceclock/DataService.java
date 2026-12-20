@@ -13,8 +13,13 @@ final class DataService {
     static final String INDICES_URL = "https://www.hamqsl.com/solarxml.php";
     static final String WEATHER_URL = "https://api.open-meteo.com/v1/forecast?latitude=" + QTH_LAT + "&longitude=" + QTH_LON
             + "&current=weather_code,temperature_2m,pressure_msl";
+    // KC2G ionosonde network: the nearest station and a backup one (codes as in stations.json; a settings screen comes later)
+    static final String IONO_URL = "https://prop.kc2g.com/api/stations.json";
+    static final String STATION_PRIMARY = "PQ052";        // Pruhonice, Czech Republic
+    static final String STATION_BACKUP = "SO148";         // Sopron, Hungary
     static final long WX_PERIOD_MS = 18L * 60000L;        // weather every 18 minutes (also feeds the pressure trend)
-    static final long IDX_PERIOD_MS = 54L * 60000L;       // K / SFI / SN / B / X-ray about every hour
+    static final long IONO_PERIOD_MS = 30L * 60000L;      // MUF / foF2 / foE every 30 minutes
+    static final long IDX_PERIOD_MS = 60L * 60000L;       // K / SFI / SN / B / X-ray (and the alerts) every hour
     static final long RETRY_MS = 2L * 60000L;             // after a failed attempt
     static final long STATUS_HOLD_MS = 1000L;             // the status text vanishes this long after a session
 
@@ -39,28 +44,37 @@ final class DataService {
     }
 
     private void loop() {
-        long wxNext = 0, idxNext = 0;
+        long wxNext = 0, ionoNext = 0, idxNext = 0;
         try {
             while (running) {
                 long now = System.currentTimeMillis();
-                boolean doWx = now >= wxNext, doIdx = now >= idxNext;
-                if (doWx || doIdx) {
+                boolean doWx = now >= wxNext, doIono = now >= ionoNext, doIdx = now >= idxNext;
+                if (doWx || doIono || doIdx) {
                     m.netText = "LOADING...";
-                    boolean wxFail = false, idxFail = false, netFail = true;
+                    boolean wxFail = false, ionoFail = false, idxFail = false, reached = false;
                     if (doWx) {
-                        try { wxFail = !Parse.openMeteo(get(WEATHER_URL), m, System.currentTimeMillis()); netFail = false; }
+                        try { wxFail = !Parse.openMeteo(get(WEATHER_URL), m, System.currentTimeMillis()); reached = true; }
+                        catch (HttpError e) { wxFail = true; reached = true; }   // the server answered: the network is fine
                         catch (IOException e) { wxFail = true; }
                         wxNext = System.currentTimeMillis() + (wxFail ? RETRY_MS : WX_PERIOD_MS);
                     }
+                    if (doIono) {
+                        try { ionoFail = !Parse.stations(get(IONO_URL), STATION_PRIMARY, STATION_BACKUP, m, System.currentTimeMillis()); reached = true; }
+                        catch (HttpError e) { ionoFail = true; reached = true; }   // the server answered: the network is fine
+                        catch (IOException e) { ionoFail = true; }
+                        ionoNext = System.currentTimeMillis() + (ionoFail ? RETRY_MS : IONO_PERIOD_MS);
+                    }
                     if (doIdx) {
-                        try { idxFail = !Parse.hamqsl(get(INDICES_URL), m, System.currentTimeMillis()); netFail = false; }
+                        try { idxFail = !Parse.hamqsl(get(INDICES_URL), m, System.currentTimeMillis()); reached = true; }
+                        catch (HttpError e) { idxFail = true; reached = true; }   // the server answered: the network is fine
                         catch (IOException e) { idxFail = true; }
                         idxNext = System.currentTimeMillis() + (idxFail ? RETRY_MS : IDX_PERIOD_MS);
                     }
-                    if (netFail) m.netText = "WIFI ERROR";             // nothing could be reached: the other errors would be pointless
+                    if (!reached) m.netText = "WIFI ERROR";             // nothing could be reached: the other errors would be pointless
                     else {
                         StringBuilder sb = new StringBuilder();
                         if (wxFail) sb.append("METEO ERROR");
+                        if (ionoFail) { if (sb.length() > 0) sb.append("  "); sb.append("MUF ERROR"); }
                         if (idxFail) { if (sb.length() > 0) sb.append("  "); sb.append("SOLAR DATA ERROR"); }
                         m.netText = sb.length() == 0 ? "LOADING... OK" : sb.toString();
                     }
@@ -74,13 +88,18 @@ final class DataService {
         }
     }
 
+    /** The server answered, but not with 200. */
+    private static final class HttpError extends IOException {
+        HttpError(String msg) { super(msg); }
+    }
+
     private static String get(String url) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(15000);
         c.setRequestProperty("User-Agent", "SpaceClock-Android");
         try {
-            if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
+            if (c.getResponseCode() != 200) throw new HttpError("HTTP " + c.getResponseCode());
             InputStream in = c.getInputStream();
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[4096];

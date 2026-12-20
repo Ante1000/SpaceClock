@@ -23,7 +23,8 @@ final class Renderer {
     private static final int BG = 0xFF000C1A, CAP_BG = 0xFF001A33, CAP_BORDER = 0xFF4678B4, CAP_LINE = 0xFF28507D;
     private static final int BLUE_CAP = 0xFF93B8F2, CLOCK_CAP = 0xFF78C8FF, VALUE = 0xFFFFFFFF, HIGH = 0xFFFF8C00;
     private static final int UNIT = 0xFFFFC857, OK = 0xFF4ADE80, WARN = 0xFFFB923C, SKY = 0xFFB4E1FF;
-    private static final int CREAM = 0xFFFCF0E1, MINUTE = 0xFF3C9BE0;
+    private static final int CREAM = 0xFFFCF0E1, MINUTE = 0xFF3C9BE0, ALERT = 0xFFFFF176, BAND_GREY = 0xFF545C66;
+    private static final float[] BAND_MHZ = { 14.1f, 18.1f, 21.2f, 24.9f, 28.1f, 1.85f, 3.6f, 5.35f, 7.1f, 10.12f };   // 20 17 15 12 10 | 160 80 60 40 30
 
     // SAN digits (strokes drawn with rectangles)
     private static final int SEG_TOP = 1, SEG_BOTTOM = 2, SEG_LEFT = 4, SEG_RIGHT = 8, SEG_CENTER = 16;
@@ -132,7 +133,14 @@ final class Renderer {
         fill(c, 22, 168, W - 44, 1, CAP_LINE);
 
         final long now = m.nowMs;
-        if (m.topMode == 0) drawLogo(c, m, now); else drawDate(c, m, now);
+        solar(m, now);
+        drawTop(c, m);
+        String alert = alertNow(m, now);
+        if (alert != null) text(c, alert, 98, 31, 14, ALERT, 1, 124);     // a blinking alert covers the middle field, on the baseline of the readings
+        else if (m.topMode == 0) drawLogo(c, m, now);
+        else if (m.topMode == 1) drawDate(c, m, now);
+        else drawBands(c);
+        drawBottom(c, m, now);
         drawStats(c, m, now);
         drawClock(c, m, now);
         text(c, m.netText, 22, 157, 8, UNIT, 0, 230);   // LOADING... / OK / errors, orange like "MHz"
@@ -148,6 +156,94 @@ final class Renderer {
         p.setStyle(Paint.Style.FILL);
         p.setStrokeWidth(1);
         c.restore();
+    }
+
+
+    // ---- LUF / MUF from the ionosonde data ----
+    private float luf = Float.NaN, muf = Float.NaN;
+    private boolean lufStar = false;
+
+    /** Computes LUF and MUF for this frame. "*LUF" = computed without foE (no foE, or forced by a long press for a few seconds). */
+    private void solar(Model m, long now) {
+        luf = Float.NaN; muf = Float.NaN; lufStar = false;
+        if (!(m.ionoOk && now - m.ionoMs < Model.IONO_STALE_MS)) return;         // the data are shown for 3 h after the observation, then "--"
+        boolean haveFoe = !Float.isNaN(m.foe) && m.foe > 0.0f;
+        boolean alt = m.lufAltUntilMs > now && haveFoe;
+        lufStar = !haveFoe || alt;
+        muf = m.mufd;
+        Calendar u = Luf.utc(now);
+        float sfi = m.idxOk ? (float) m.sfi : -1.0f;                              // the last known SFI / K, however old
+        if (!lufStar) luf = Luf.withFoe(m.foe, m.fof2, m.mufd, Luf.doy(m.stLat, u), sfi);
+        else luf = Luf.withoutFoe(m.stLat, m.stLon, m.idxOk ? m.sfi : -1, m.idxOk ? m.k : -1, m.fof2, m.mufd, u);
+    }
+
+    private static String fmtFreq(float v) {
+        if (Float.isNaN(v) || v <= 0) return "--";
+        String t = String.format(Locale.ENGLISH, "%.1f", v);
+        return t.endsWith(".0") ? t.substring(0, t.length() - 2) : t;
+    }
+
+    /** Caption and a small "MHz" (half a character apart, one baseline) centred over the reading. */
+    private void reading(Canvas c, String cap, String unit, String val, boolean right) {
+        float vw = width(val, 26), cw = width(cap, 10), uw = width(unit, 8);
+        final float gap = 4, left = 36, rightEdge = W - 36;
+        float cx = right ? rightEdge - vw / 2f : left + vw / 2f;
+        float x0 = cx - (cw + gap + uw) / 2f;
+        text(c, cap, x0, 12, 10, BLUE_CAP, 0, cw);
+        text(c, unit, x0 + cw + gap, 12 + lineH(10) - baseL(10) - (lineH(8) - baseL(8)), 8, UNIT, 0, uw);     // same baseline as the caption
+        if (right) text(c, val, rightEdge - 80, 22, 26, VALUE, 2, 80); else text(c, val, left, 22, 26, VALUE, 0, 80);
+    }
+
+    private void drawTop(Canvas c, Model m) {
+        String unit = (m.ionoOk && m.backupStation) ? "*MHz" : "MHz";           // "*" = the data come from the backup station
+        reading(c, lufStar ? "*LUF" : "LUF", unit, fmtFreq(luf), false);
+        reading(c, "MUF", unit, fmtFreq(muf), true);
+    }
+
+    // ---- alerts (hamqsl.com): one blinks 2 s on / 2 s off in place of the middle field; several take turns ----
+    private static String alertNow(Model m, long now) {
+        int f = (m.idxOk && now - m.idxMs < Model.ALERT_STALE_MS) ? m.alerts : 0;
+        String[] list = new String[2];
+        int n = 0;
+        if ((f & Model.ALERT_XX) != 0) list[n++] = "Blackout!";
+        else if ((f & Model.ALERT_XR) != 0) list[n++] = "Flare!";
+        if ((f & Model.ALERT_AU) != 0) list[n++] = "MID LAT Aurora";
+        else if ((f & Model.ALERT_AUH) != 0) list[n++] = "HI LAT Aurora";
+        else if ((f & Model.ALERT_ES) != 0) list[n++] = "E sporadic !";
+        if (n == 0) return null;
+        String t = list[(int) ((now / 4000L) % n)];
+        return ((now / 2000L) % 2 == 0) ? t : null;
+    }
+
+    // ---- 2. the bands: green when inside LUF ... MUF, dark grey otherwise (each label has its own colour) ----
+    private void drawBands(Canvas c) {
+        String[] top = { "20", "17", "15", "12", "10" }, bot = { "160", "80", "60", "40", "30" };
+        for (int row = 0; row < 2; row++) {
+            String[] names = row == 0 ? top : bot;
+            float total = 4 * 9;
+            for (String n : names) total += width(n, 12);
+            float x = 96 + (128 - total) / 2f;
+            float y = row == 0 ? 17 : 34;
+            for (int i = 0; i < 5; i++) {
+                float f = BAND_MHZ[row * 5 + i];
+                boolean inside = !Float.isNaN(muf) && f <= muf && (Float.isNaN(luf) || f >= luf);
+                float w = width(names[i], 12);
+                text(c, names[i], x, y, 12, inside ? OK : BAND_GREY, 0, w);
+                x += w + 9;
+            }
+        }
+    }
+
+    // ---- bottom bar: NCDXF band, the beacon transmitting now (from the UTC clock), its frequency and QTH ----
+    private void drawBottom(Canvas c, Model m, long now) {
+        Calendar u = Luf.utc(now);
+        int b = m.bandIdx;
+        int idx = Ncdxf.beacon(b, u.get(Calendar.MINUTE), u.get(Calendar.SECOND));
+        text(c, Ncdxf.BAND[b], 30, 180, 16, VALUE, 0, 110);                       // bold = drawn twice, 1 px apart
+        text(c, Ncdxf.BAND[b], 31, 180, 16, VALUE, 0, 110);
+        text(c, Ncdxf.CALL[idx], 139, 174, 26, OK, 2, 150);
+        text(c, Ncdxf.FREQ[b], 30, 210, 12, BLUE_CAP, 0, 90);
+        text(c, Ncdxf.QTH[idx], 119, 210, 12, VALUE, 2, 170);
     }
 
     // ---- 0. logo with hands ----

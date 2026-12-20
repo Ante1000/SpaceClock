@@ -7,7 +7,7 @@ final class Model {
     volatile boolean useLocal = false;   // digital clock: UTC <-> local time
     volatile boolean useSan = false;     // digital clock: normal digits <-> SAN digits
     volatile boolean logoLocal = true;   // logo hands: local time <-> UTC
-    volatile int topMode = 1;            // 0 = logo, 1 = date + weather
+    volatile int topMode = 1;            // 0 = logo, 1 = date + weather, 2 = bands
     volatile boolean dateOnly = false;   // date page: only the date, one size bigger
 
     // hamqsl.com (K, SFI, SN, Bz, X-ray)
@@ -16,6 +16,24 @@ final class Model {
     volatile int k = -1, sfi = -1, ssn = -1;
     volatile float bz = Float.NaN;
     volatile String xray = "";
+
+    // alerts from the hamqsl.com file (valid while the indices are not older than ALERT_STALE_MS)
+    static final int ALERT_ES = 1, ALERT_AU = 2, ALERT_XR = 4, ALERT_AUH = 8, ALERT_XX = 16;
+    static final long ALERT_STALE_MS = 3L * 3600L * 1000L;
+    volatile int alerts = 0;
+    volatile boolean esNorthAmerica = false;   // E-skip alert: Europe (default) or North America
+
+    // KC2G ionosonde (MUF, foF2, foE of one station: the primary one, or the backup one when the primary has nothing fresh)
+    static final long IONO_STALE_MS = 3L * 3600L * 1000L;     // MUF / LUF are shown for 3 h after the observation, then "--"
+    volatile boolean ionoOk = false;
+    volatile long ionoMs = 0;                // time of the observation
+    volatile float mufd = Float.NaN, fof2 = Float.NaN, foe = Float.NaN, stLat = Float.NaN, stLon = Float.NaN;
+    volatile boolean backupStation = false;  // the data come from the backup station: "*MHz"
+
+    // NCDXF band (0..4) and the "*LUF" view (LUF computed without foE, forced for a while)
+    volatile int bandIdx = 0;
+    volatile long lufAltUntilMs = 0;
+    static final long LUF_ALT_MS = 3000L;
 
     // Open-Meteo (temperature, sea-level pressure, WMO code) and the pressure history for the 3 h trend
     volatile boolean wxHave = false;

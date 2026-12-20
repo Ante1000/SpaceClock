@@ -10,13 +10,14 @@ import android.view.View;
 final class SpaceView extends View {
     private static final int LONG_MS = 600;           // long press on the clock: SAN digits <-> normal digits
     private static final int LONG_MID_MS = 800;       // long press in the middle of the top line (logo page): hands UTC <-> local
-    private static final int PAGES = 2;               // 0 = logo, 1 = date + weather (the other pages come in later stages)
+    private static final int PAGES = 3;               // 0 = logo, 1 = date + weather, 2 = bands
 
     final Model m;
     final Renderer r;
     final Handler h = new Handler();
     int zone = -1;
     boolean longDone;
+    float downX;                                  // x of the touch in virtual coordinates
 
     final Runnable tick;
     final Runnable longPress;
@@ -31,6 +32,7 @@ final class SpaceView extends View {
         tick = this::onTick;
         longPress = () -> {
             if (zone == Z_CLOCK) { longDone = true; m.useSan = !m.useSan; invalidate(); }
+            else if (zone == Z_PREV) { longDone = true; m.lufAltUntilMs = System.currentTimeMillis() + Model.LUF_ALT_MS; invalidate(); }   // *LUF (without foE) for 3 s
             else if (zone == Z_MID && m.topMode == 0) { longDone = true; m.logoLocal = !m.logoLocal; invalidate(); }
         };
     }
@@ -65,9 +67,11 @@ final class SpaceView extends View {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 zone = zoneOf(e.getX(), e.getY());
+                downX = (e.getX() - (getWidth() - Renderer.W * Math.min(getWidth() / (float) Renderer.W, getHeight() / (float) Renderer.H)) / 2f)
+                        / Math.min(getWidth() / (float) Renderer.W, getHeight() / (float) Renderer.H);
                 longDone = false;
                 h.removeCallbacks(longPress);
-                h.postDelayed(longPress, zone == Z_CLOCK ? LONG_MS : LONG_MID_MS);
+                h.postDelayed(longPress, (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : LONG_MID_MS);
                 return true;
             case MotionEvent.ACTION_UP:
                 h.removeCallbacks(longPress);
@@ -77,6 +81,7 @@ final class SpaceView extends View {
                     else if (zone == Z_NEXT) m.topMode = (m.topMode + 1) % PAGES;
                     else if (zone == Z_MID && m.topMode == 1) m.dateOnly = !m.dateOnly;       // date + weather <-> the date alone
                     else if (zone == Z_CLOCK) m.useLocal = !m.useLocal;                       // UTC <-> local time
+                    else if (zone == Z_BAR) m.bandIdx = (m.bandIdx + (downX < Renderer.W / 2f ? -1 : 1) + 5) % 5;   // NCDXF band down / up
                     invalidate();
                 }
                 return true;

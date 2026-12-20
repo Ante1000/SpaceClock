@@ -29,7 +29,137 @@ final class Parse {
         try { String s = xmlTag(xml, "magneticfield"); if (!s.isEmpty()) bz = Float.parseFloat(s); } catch (NumberFormatException e) { }
         m.k = k; m.sfi = sfi; m.ssn = ssn; m.bz = bz;
         m.xray = xmlTag(xml, "xray");
+        m.alerts = alerts(xml, m.esNorthAmerica);
         m.idxMs = nowMs; m.idxOk = true;
+        return true;
+    }
+
+    /**
+     * Alerts from hamqsl.com: E-skip (Europe: the E-Skip phenomenon reads "EsEU"; North America: the "north_america" one is anything but
+     * "Band Closed"), mid / high latitude aurora (vhf-aurora), X-ray class M (flare) and X (blackout).
+     */
+    static int alerts(String xml, boolean esNA) {
+        int flags = 0;
+        int a = xml.indexOf("<calculatedvhfconditions>");
+        if (a >= 0) {
+            int b = xml.indexOf("</calculatedvhfconditions>", a);
+            if (b < 0) b = xml.length();
+            int p = a;
+            while (true) {
+                p = xml.indexOf("<phenomenon", p);
+                if (p < 0 || p >= b) break;
+                int tagEnd = xml.indexOf('>', p);
+                if (tagEnd < 0 || tagEnd >= b) break;
+                int close = xml.indexOf("</phenomenon>", tagEnd);
+                if (close < 0 || close > b) break;
+                String head = xml.substring(p, tagEnd);
+                String v = xml.substring(tagEnd + 1, close).trim().toLowerCase();
+                if (head.contains("E-Skip")) {
+                    if (!esNA) { if (v.contains("eseu")) flags |= Model.ALERT_ES; }
+                    else if (head.contains("north_america") && v.length() > 0 && !v.contains("closed")) flags |= Model.ALERT_ES;
+                }
+                if (head.contains("vhf-aurora")) {
+                    if (v.contains("mid lat aur")) flags |= Model.ALERT_AU;
+                    else if (v.contains("high lat aur") || v.contains("hi lat aur")) flags |= Model.ALERT_AUH;
+                }
+                p = close + 13;
+            }
+        }
+        String x = xmlTag(xml, "xray");
+        if (x.length() > 0) {
+            char c = x.charAt(0);
+            if (c == 'M' || c == 'm') flags |= Model.ALERT_XR;
+            else if (c == 'X' || c == 'x') flags |= Model.ALERT_XX;
+        }
+        return flags;
+    }
+
+    // ---- KC2G stations.json ----
+    private static final long FALLBACK_NEWER_SEC = 20L * 60L;      // the backup station is preferred only if its data are more than 20 min newer
+    private static final long FOE_BORROW_MAX_SEC = 60L * 60L;      // backup without foE: use the primary's foE if not older than 60 min
+
+    /** The number after a (quoted) JSON key; NaN when the key is missing or the value is not a number (e.g. null). */
+    static float jsonNum(String s, String key) {
+        int k = s.indexOf("\"" + key + "\"");
+        if (k < 0) return Float.NaN;
+        int p = k + key.length() + 2;
+        while (p < s.length() && (s.charAt(p) == ' ' || s.charAt(p) == ':' || s.charAt(p) == '"')) p++;
+        if (p >= s.length()) return Float.NaN;
+        char c = s.charAt(p);
+        if (!(Character.isDigit(c) || c == '-' || c == '.')) return Float.NaN;
+        int e = p;
+        while (e < s.length() && "0123456789+-.eE".indexOf(s.charAt(e)) >= 0) e++;
+        try { return Float.parseFloat(s.substring(p, e)); } catch (NumberFormatException ex) { return Float.NaN; }
+    }
+
+    /** The JSON record (one array element) around a station code; null when the code is not in the file. */
+    static String record(String json, String code) {
+        int idx = json.indexOf(code);
+        if (idx < 0) return null;
+        int a = json.indexOf("}, {", idx), b = json.indexOf("},{", idx);
+        int end = a < 0 ? b : (b < 0 ? a : Math.min(a, b));
+        if (end < 0 || end - idx > 1200) end = Math.min(json.length(), idx + 1200);
+        int sa = json.lastIndexOf("}, {", idx), sb = json.lastIndexOf("},{", idx);
+        sa = sa >= 0 ? sa + 3 : -1;
+        sb = sb >= 0 ? sb + 2 : -1;
+        int start = Math.max(sa, sb);
+        if (start < 0 || idx - start > 500) start = Math.max(0, idx - 300);
+        return json.substring(start, end);
+    }
+
+    private static long daysFromCivil(int y, int m, int d) {
+        y -= (m <= 2) ? 1 : 0;
+        long era = (y >= 0 ? y : y - 399) / 400;
+        long yoe = y - era * 400;
+        long doy = (153L * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+        long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        return era * 146097L + doe - 719468L;
+    }
+
+    private static final Pattern TIME = Pattern.compile("\"time\"\\s*:\\s*\"(\\d+)-(\\d+)-(\\d+)T(\\d+):(\\d+):(\\d+)\"");
+
+    /** Age of a record (its "time", UTC) in seconds; -1 when unknown. */
+    static long ageSec(String rec, long nowMs) {
+        Matcher mt = TIME.matcher(rec);
+        if (!mt.find()) return -1;
+        long obs = daysFromCivil(Integer.parseInt(mt.group(1)), Integer.parseInt(mt.group(2)), Integer.parseInt(mt.group(3))) * 86400L
+                + Integer.parseInt(mt.group(4)) * 3600L + Integer.parseInt(mt.group(5)) * 60L + Integer.parseInt(mt.group(6));
+        long age = nowMs / 1000L - obs;
+        return age < 0 ? 0 : age;
+    }
+
+    /**
+     * MUF(3000), foF2 and foE of ONE station: the primary one if it has a fresh MUF, otherwise the backup one; when both are fresh the
+     * backup is used only if its observation is more than 20 min newer. A backup without foE borrows the primary's foE (not older than 1 h).
+     */
+    static boolean stations(String json, String primary, String backup, Model m, long nowMs) {
+        String[] rec = { record(json, primary), record(json, backup) };
+        String sel = null;
+        int used = -1;
+        long ageSel = -1;
+        for (int i = 0; i < 2; i++) {
+            if (rec[i] == null) continue;
+            float mu = jsonNum(rec[i], "mufd");
+            if (Float.isNaN(mu) || mu <= 0.5f) continue;
+            long age = ageSec(rec[i], nowMs);
+            if (age >= 0 && age > Model.IONO_STALE_MS / 1000L) continue;
+            boolean fresher = sel != null && age >= 0 && ageSel >= 0 && age < ageSel - FALLBACK_NEWER_SEC;
+            if (sel == null || fresher) { sel = rec[i]; used = i; ageSel = age; }
+        }
+        if (sel == null) return false;
+        float mufd = jsonNum(sel, "mufd"), lat = jsonNum(sel, "latitude"), lon = jsonNum(sel, "longitude");
+        float fof2 = jsonNum(sel, "fof2"), foe = jsonNum(sel, "foe");
+        if (!(fof2 > 0.5f)) fof2 = Float.NaN;
+        if (!(foe > 0.0f)) foe = Float.NaN;
+        if (used == 1 && Float.isNaN(foe) && rec[0] != null) {
+            float foeP = jsonNum(rec[0], "foe");
+            long ageP = ageSec(rec[0], nowMs);
+            if (foeP > 0.0f && ageP >= 0 && ageP <= FOE_BORROW_MAX_SEC) foe = foeP;
+        }
+        m.mufd = mufd; m.fof2 = fof2; m.foe = foe; m.stLat = lat; m.stLon = lon;
+        m.backupStation = used == 1;
+        m.ionoMs = nowMs - (ageSel > 0 ? ageSel * 1000L : 0L);     // the age counts from the observation
+        m.ionoOk = true;
         return true;
     }
 

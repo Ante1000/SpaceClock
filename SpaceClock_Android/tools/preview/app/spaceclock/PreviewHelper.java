@@ -7,19 +7,25 @@ import java.util.TimeZone;
 public class PreviewHelper {
     public static Object renderer(Typeface tf, Bitmap b) { return new Renderer(tf, b); }
     public static void draw(Object r, Canvas c, int w, int h, Object m) { ((Renderer) r).draw(c, w, h, (Model) m); }
+    public static final String[] NAMES = { "date", "bands", "alert", "lufstar", "stale", "logo" };
+
     public static Object model(int variant) {
         Model m = new Model();
         Calendar c = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
         c.clear(); c.set(2026, Calendar.DECEMBER, 20, 10, 8, 47);
         m.nowMs = c.getTimeInMillis();
+        if (variant == 2) while ((m.nowMs / 2000L) % 2 != 0) m.nowMs += 1000L;      // an alert is blinking "on"
         m.idxOk = true; m.idxMs = m.nowMs - 600000; m.k = 2; m.sfi = 146; m.ssn = 95; m.bz = -2.4f; m.xray = "C1.2";
         m.wxHave = true; m.wxMs = m.nowMs - 300000; m.wxTemp = -1.4f; m.wxPress = 1011; m.wxWmo = 71;
-        for (int i = 0; i < 12; i++) m.pressureAdd(m.nowMs - (11 - i) * 15 * 60000L, 1004 + i / 2);   // rising
-        m.netText = variant == 4 ? "" : "LOADING...";
-        if (variant == 1) m.dateOnly = true;
-        if (variant == 2) { m.topMode = 0; m.logoLocal = false; }
-        if (variant == 3) { m.useSan = true; m.useLocal = true; m.k = 5; m.xray = "X1.2"; m.sfi = 189; }
-        if (variant == 4) { m.xray = "M2.3"; m.k = 6; m.ssn = 160; m.bz = -12.4f; m.netText = "WIFI ERROR"; }
+        for (int i = 0; i < 12; i++) m.pressureAdd(m.nowMs - (11 - i) * 15 * 60000L, 1004 + i / 2);
+        // ionosonde Pruhonice (PQ052), from the stations.json of 14 Dec: MUF 20.2, foF2 5.65, foE 1.7
+        m.ionoOk = true; m.ionoMs = m.nowMs - 12 * 60000L; m.mufd = 20.216f; m.fof2 = 5.65f; m.foe = 1.7f; m.stLat = 50.0f; m.stLon = 14.6f;
+        m.netText = "";
+        if (variant == 1) m.topMode = 2;
+        if (variant == 2) { m.xray = "M2.3"; m.alerts = Model.ALERT_XR | Model.ALERT_ES; }
+        if (variant == 3) { m.foe = Float.NaN; m.backupStation = true; m.bandIdx = 2; m.mufd = 22.867f; m.fof2 = 6.05f; m.stLat = 47.63f; m.stLon = 16.72f; m.topMode = 2; }
+        if (variant == 4) { m.ionoMs = m.nowMs - 4 * 3600000L; m.useSan = true; m.bandIdx = 4; m.netText = "MUF ERROR"; }
+        if (variant == 5) { m.topMode = 0; m.bandIdx = 1; }
         return m;
     }
 }

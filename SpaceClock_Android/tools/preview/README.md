@@ -5,7 +5,7 @@ Draws the real `Renderer` code to PNG files on a PC (no phone needed). `shim/` i
 
 ```bash
 cd SpaceClock_Android
-mkdir -p build/prev && javac -d build/prev tools/preview/shim/android/graphics/*.java src/app/spaceclock/{Model,Parse,Renderer}.java \
+mkdir -p build/prev && javac -d build/prev tools/preview/shim/android/graphics/*.java src/app/spaceclock/{Model,Parse,Luf,Ncdxf,Renderer}.java \
   tools/preview/app/spaceclock/PreviewHelper.java tools/preview/Preview.java
 java -Djava.awt.headless=true -cp build/prev Preview assets/Montserrat.ttf assets/logo.png build/prev
 ```
