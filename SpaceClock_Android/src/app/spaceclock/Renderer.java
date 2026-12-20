@@ -1,0 +1,294 @@
+package app.spaceclock;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
+
+/**
+ * Draws the SpaceClock screen on a virtual 320 x 240 canvas (the layout of the Freenove version), scaled to fit.
+ * Plain drawing code: it does not touch any Android view classes.
+ */
+final class Renderer {
+    static final int W = 320, H = 240;
+
+    // colours (the same as in the Freenove version)
+    private static final int BG = 0xFF000C1A, CAP_BG = 0xFF001A33, CAP_BORDER = 0xFF4678B4, CAP_LINE = 0xFF28507D;
+    private static final int BLUE_CAP = 0xFF93B8F2, CLOCK_CAP = 0xFF78C8FF, VALUE = 0xFFFFFFFF, HIGH = 0xFFFF8C00;
+    private static final int UNIT = 0xFFFFC857, OK = 0xFF4ADE80, WARN = 0xFFFB923C, SKY = 0xFFB4E1FF;
+    private static final int CREAM = 0xFFFCF0E1, MINUTE = 0xFF3C9BE0;
+
+    // SAN digits (strokes drawn with rectangles)
+    private static final int SEG_TOP = 1, SEG_BOTTOM = 2, SEG_LEFT = 4, SEG_RIGHT = 8, SEG_CENTER = 16;
+    private static final int[] SAN_SEG = {
+        SEG_TOP | SEG_BOTTOM | SEG_LEFT | SEG_RIGHT, SEG_CENTER, SEG_TOP | SEG_BOTTOM, SEG_TOP | SEG_BOTTOM | SEG_RIGHT,
+        SEG_LEFT | SEG_RIGHT | SEG_BOTTOM, SEG_LEFT | SEG_BOTTOM, SEG_TOP | SEG_LEFT, SEG_TOP | SEG_RIGHT,
+        SEG_TOP | SEG_LEFT | SEG_RIGHT, SEG_RIGHT | SEG_BOTTOM };
+    private static final int SAN_W = 30, SAN_H = 36, SAN_STROKE = 5, SAN_DOT = 5, SAN_GAP = 6, SAN_COLON_GAP = 10;
+
+    private final Typeface tf;
+    private final Bitmap logo;
+    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF rf = new RectF();
+
+    Renderer(Typeface tf, Bitmap logo) {
+        this.tf = tf;
+        this.logo = logo;
+        p.setTypeface(tf);
+    }
+
+    // ---- text: positions follow LVGL (label top-left, baseline = top + line_height - base_line) ----
+    private static int lineH(int s) {
+        switch (s) { case 7: return 5; case 8: return 10; case 10: return 11; case 12: return 15; case 14: return 16;
+                     case 16: return 18; case 26: return 29; default: return 52; }
+    }
+    private static int baseL(int s) {
+        switch (s) { case 7: return 0; case 8: case 10: return 2; case 12: case 14: case 16: return 3; case 26: return 5; default: return 9; }
+    }
+
+    private float width(String s, int size) { p.setTextSize(size); return p.measureText(s); }
+
+    /** align: 0 left, 1 centre, 2 right inside the box [x, x + w]. */
+    private void text(Canvas c, String s, float x, float y, int size, int color, int align, float w) {
+        if (s == null || s.isEmpty()) return;
+        p.setTextSize(size);
+        p.setColor(color);
+        p.setStyle(Paint.Style.FILL);
+        float tw = p.measureText(s);
+        float tx = align == 0 ? x : align == 1 ? x + (w - tw) / 2f : x + w - tw;
+        c.drawText(s, tx, y + lineH(size) - baseL(size), p);
+    }
+
+    private void fill(Canvas c, float x, float y, float w, float h, int color) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(color);
+        c.drawRect(x, y, x + w, y + h, p);
+    }
+
+    // ---- time ----
+    private static Calendar cal(long ms, boolean local) {
+        Calendar c = Calendar.getInstance(local ? TimeZone.getDefault() : TimeZone.getTimeZone("UTC"), Locale.ENGLISH);
+        c.setTimeInMillis(ms);
+        return c;
+    }
+
+    private static float decimalYear(long ms) {
+        Calendar c = cal(ms, false);
+        int y = c.get(Calendar.YEAR);
+        float days = ((y % 4 == 0) && (y % 100 != 0 || y % 400 == 0)) ? 366f : 365f;
+        return y + (c.get(Calendar.DAY_OF_YEAR) - 1 + 0.5f) / days;
+    }
+
+    /** "Very good propagation" SFI limit: summer value follows the 11-year cycle (max 180 at 2024.5, min 85 in 2019.0 / 2030.0),
+     *  November-February: 0.8 * summer value. */
+    static int sfiLimit(long ms) {
+        float y = decimalYear(ms);
+        float lim = 132.5f + 47.5f * (float) Math.cos(2.0 * Math.PI * (y - 2024.5f) / 11.0);
+        int month = cal(ms, false).get(Calendar.MONTH) + 1;
+        if (month == 11 || month == 12 || month == 1 || month == 2) lim *= 0.8f;
+        return (int) (lim + 0.5f);
+    }
+
+    /** Sunspot number limit derived from the SFI limit: SFI ~ 63.7 + 0.728 SN + 0.00089 SN^2. */
+    static int snLimit(long ms) {
+        double c = 63.7 - sfiLimit(ms);
+        double disc = 0.728 * 0.728 - 4.0 * 0.00089 * c;
+        if (disc <= 0) return 0;
+        double sn = (-0.728 + Math.sqrt(disc)) / (2.0 * 0.00089);
+        return sn < 0 ? 0 : (int) (sn + 0.5);
+    }
+
+    private static boolean xrayHigh(String x) { return x != null && !x.isEmpty() && "MmXx".indexOf(x.charAt(0)) >= 0; }
+
+    // ---- the whole screen ----
+    void draw(Canvas c, int vw, int vh, Model m) {
+        c.drawColor(BG);
+        float s = Math.min(vw / (float) W, vh / (float) H);
+        c.save();
+        c.translate((vw - W * s) / 2f, (vh - H * s) / 2f);
+        c.scale(s, s);
+
+        // capsule along the screen edges
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(CAP_BG);
+        rf.set(4, 4, W - 4, H - 4);
+        c.drawRoundRect(rf, 26, 26, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2);
+        p.setColor(CAP_BORDER);
+        rf.set(5, 5, W - 5, H - 5);
+        c.drawRoundRect(rf, 25, 25, p);
+        p.setStyle(Paint.Style.FILL);
+        p.setStrokeWidth(1);
+
+        fill(c, 22, 90, W - 44, 1, CAP_LINE);        // separators
+        fill(c, 22, 168, W - 44, 1, CAP_LINE);
+
+        final long now = m.nowMs;
+        if (m.topMode == 0) drawLogo(c, m, now); else drawDate(c, m, now);
+        drawStats(c, m, now);
+        drawClock(c, m, now);
+        text(c, m.netText, 22, 157, 8, UNIT, 0, 230);   // LOADING... / OK / errors, orange like "MHz"
+        // a tiny "x" in the top right corner, outside the capsule border: closes the app (see SpaceView)
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.2f);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setColor(BLUE_CAP);
+        p.setAlpha(150);
+        c.drawLine(310.6f, 4.6f, 315.4f, 9.4f, p);
+        c.drawLine(315.4f, 4.6f, 310.6f, 9.4f, p);
+        p.setStrokeCap(Paint.Cap.BUTT);
+        p.setStyle(Paint.Style.FILL);
+        p.setStrokeWidth(1);
+        c.restore();
+    }
+
+    // ---- 0. logo with hands ----
+    private void drawLogo(Canvas c, Model m, long now) {
+        final float bx = 160 - 27, by = 8, sz = 55;      // 55 x 55 px, centred in the middle field
+        rf.set(bx, by, bx + sz, by + sz);
+        p.setFilterBitmap(true);
+        c.drawBitmap(logo, null, rf, p);
+        Calendar t = cal(now, m.logoLocal);
+        float cx = bx + sz / 2f, cy = by + sz / 2f, half = sz / 2f;
+        double aMin = t.get(Calendar.MINUTE) * (2.0 * Math.PI / 60.0);
+        double aHour = ((t.get(Calendar.HOUR) % 12) * 60 + t.get(Calendar.MINUTE)) * (2.0 * Math.PI / 720.0);
+        float lMin = half * 236f / 325f, lHour = half * 158f * 0.8f / 325f;
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStyle(Paint.Style.STROKE);
+        // minute hand 3.5 px: a 4 px line at half opacity under a 3 px line
+        p.setColor(MINUTE); p.setAlpha(128); p.setStrokeWidth(4);
+        c.drawLine(cx, cy, cx + lMin * (float) Math.sin(aMin), cy - lMin * (float) Math.cos(aMin), p);
+        p.setColor(MINUTE); p.setStrokeWidth(3);
+        c.drawLine(cx, cy, cx + lMin * (float) Math.sin(aMin), cy - lMin * (float) Math.cos(aMin), p);
+        p.setColor(CREAM); p.setStrokeWidth(3);
+        c.drawLine(cx, cy, cx + lHour * (float) Math.sin(aHour), cy - lHour * (float) Math.cos(aHour), p);
+        p.setStyle(Paint.Style.FILL);
+        p.setStrokeCap(Paint.Cap.BUTT);
+        p.setColor(CREAM);
+        c.drawCircle(cx, cy, 3, p);
+        text(c, m.logoLocal ? "LOC" : "UTC", bx, by + 27 + 7, 7, CAP_BG, 1, sz);   // tiny zone label under the hub
+    }
+
+    // ---- 1. date + weather ----
+    private void drawDate(Canvas c, Model m, long now) {
+        SimpleDateFormat f = new SimpleDateFormat("EEE dd.MM.yyyy", Locale.ENGLISH);
+        f.setTimeZone(m.useLocal ? TimeZone.getDefault() : TimeZone.getTimeZone("UTC"));
+        String d = f.format(new Date(now));
+        if (m.dateOnly) { text(c, d, 80, 25, 16, VALUE, 1, 160); return; }
+        text(c, d, 80, 16, 14, VALUE, 1, 160);
+
+        boolean fresh = m.wxHave && now - m.wxMs < Model.WX_STALE_MS;
+        String temp = (fresh && !Float.isNaN(m.wxTemp)) ? Math.round(m.wxTemp) + "\u00B0C" : "--";
+        String press = (fresh && m.wxPress > 0) ? String.valueOf(m.wxPress) : "----";
+        int tr = (fresh && m.wxPress > 0) ? m.pressureTrend() : 2;
+        String sky = fresh ? Parse.wmoText(m.wxWmo) : "";
+        final int GAP = 5, ARROW_W = 9;
+        float wT = width(temp, 12), wP = width(press, 12), wS = width(sky, 12);
+        float wTr = tr == 2 ? 0 : tr == 0 ? width("-", 12) : ARROW_W;
+        float total = wT + wP + wTr + wS + 3 * GAP;             // four items, as in the row on the Freenove (an empty one still takes a gap)
+        float x = 96 + (128 - total) / 2f;
+        text(c, temp, x, 36, 12, VALUE, 0, wT); x += wT + GAP;
+        text(c, press, x, 36, 12, VALUE, 0, wP); x += wP + GAP;
+        if (tr == 0) text(c, "-", x, 36, 12, VALUE, 0, wTr);
+        else if (tr != 2) {                                       // a small filled triangle: up = rising (green), down = falling (orange)
+            Path path = new Path();
+            float ty = 36 + 7.5f;
+            if (tr == 1) { path.moveTo(x, ty + 4); path.lineTo(x + ARROW_W, ty + 4); path.lineTo(x + ARROW_W / 2f, ty - 5); }
+            else         { path.moveTo(x, ty - 4); path.lineTo(x + ARROW_W, ty - 4); path.lineTo(x + ARROW_W / 2f, ty + 5); }
+            path.close();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(tr == 1 ? OK : WARN);
+            c.drawPath(path, p);
+        }
+        x += wTr + GAP;
+        text(c, sky, x, 36, 12, SKY, 0, wS);
+    }
+
+    // ---- K / SFI / SN / B / X-ray row ----
+    private void drawStats(Canvas c, Model m, long now) {
+        boolean ok = m.idxOk && now - m.idxMs < Model.INDICES_STALE_MS;
+        int k = ok ? m.k : -1, sfi = ok ? m.sfi : -1, ssn = ok ? m.ssn : -1;
+        float bz = ok ? m.bz : Float.NaN;
+        String xr = ok ? m.xray : "";
+        String[] cap = { "K", "SFI", "SN", "B", "X" };
+        String[] val = {
+            k >= 0 ? String.valueOf(k) : "--",
+            sfi > 0 ? String.valueOf(sfi) : "--",
+            ssn >= 0 ? String.valueOf(ssn) : "--",
+            !Float.isNaN(bz) ? String.format(Locale.ENGLISH, "%.1f", bz) : "--",
+            !xr.isEmpty() ? xr : "--" };
+        boolean[] high = { k >= 5, sfi > 0 && sfi >= sfiLimit(now), ssn >= 0 && ssn >= snLimit(now),
+                           !Float.isNaN(bz) && bz <= -5f, xrayHigh(xr) };
+        boolean hideCap4 = !xr.isEmpty() && (xr.charAt(0) == 'X' || xr.charAt(0) == 'x');   // an X-class flare: only the reading
+        float[] wCap = new float[5], wVal = new float[5];
+        float sum = 0;
+        for (int i = 0; i < 5; i++) {
+            wCap[i] = (i == 4 && hideCap4) ? 0 : width(cap[i], 16);
+            wVal[i] = width(val[i], 16);
+            sum += wCap[i] + (wCap[i] > 0 ? 2 : 0) + wVal[i];
+        }
+        float gap = (296 - 24 - sum) / 4f;                         // equal gaps between the groups (SPACE_BETWEEN)
+        float x = 24;
+        for (int i = 0; i < 5; i++) {
+            if (wCap[i] > 0) { text(c, cap[i], x, 65, 16, BLUE_CAP, 0, wCap[i]); x += wCap[i] + 2; }
+            text(c, val[i], x, 65, 16, high[i] ? HIGH : VALUE, 0, wVal[i]);
+            x += wVal[i] + gap;
+        }
+    }
+
+    // ---- the digital clock (normal or SAN digits) with its caption ----
+    private void drawClock(Canvas c, Model m, long now) {
+        Calendar t = cal(now, m.useLocal);
+        int hh = t.get(Calendar.HOUR_OF_DAY), mm = t.get(Calendar.MINUTE), ss = t.get(Calendar.SECOND);
+        if (m.useSan) {
+            int[] dg = { hh / 10, hh % 10, mm / 10, mm % 10, ss / 10, ss % 10 };
+            int totalW = 6 * SAN_W + 2 * SAN_DOT + 3 * SAN_GAP + 4 * SAN_COLON_GAP;
+            int x = 10 + (300 - totalW) / 2;
+            int y0 = 98;
+            for (int pos = 0; pos < 8; pos++) {
+                if (pos == 2 || pos == 5) {
+                    fill(c, x, y0 + SAN_H / 4, SAN_DOT, SAN_DOT, VALUE);
+                    fill(c, x, y0 + (SAN_H * 5) / 8, SAN_DOT, SAN_DOT, VALUE);
+                    x += SAN_DOT;
+                } else {
+                    int di = pos < 2 ? pos : (pos < 5 ? pos - 1 : pos - 2);
+                    int seg = SAN_SEG[dg[di]];
+                    if ((seg & SEG_TOP) != 0)    fill(c, x, y0, SAN_W, SAN_STROKE, VALUE);
+                    if ((seg & SEG_BOTTOM) != 0) fill(c, x, y0 + SAN_H - SAN_STROKE, SAN_W, SAN_STROKE, VALUE);
+                    if ((seg & SEG_LEFT) != 0)   fill(c, x, y0, SAN_STROKE, SAN_H, VALUE);
+                    if ((seg & SEG_RIGHT) != 0)  fill(c, x + SAN_W - SAN_STROKE, y0, SAN_STROKE, SAN_H, VALUE);
+                    if ((seg & SEG_CENTER) != 0) fill(c, x + (SAN_W - SAN_STROKE) / 2f, y0, SAN_STROKE, SAN_H, VALUE);
+                    x += SAN_W;
+                }
+                if (pos < 7) x += (pos == 1 || pos == 2 || pos == 4 || pos == 5) ? SAN_COLON_GAP : SAN_GAP;
+            }
+        } else {
+            // HH : MM : SS as separate parts; the seconds have a fixed width, so the row only moves when the hour / minute change
+            String sh = two(hh), sm = two(mm), sc = two(ss);
+            float wMax = 0;
+            for (char ch = '0'; ch <= '9'; ch++) wMax = Math.max(wMax, width(String.valueOf(ch), 48));
+            float wH = width(sh, 48), wM = width(sm, 48), wC = width(":", 48), wS = 2 * wMax + 6;
+            float total = wH + wC + wM + wC + wS + 4 * 9;
+            float x = 10 + (300 - total) / 2f;
+            final float y = 92;                                     // row 90, 56 px high, the 52 px label centred in it
+            text(c, sh, x, y, 48, VALUE, 0, wH); x += wH + 9;
+            text(c, ":", x, y, 48, VALUE, 0, wC); x += wC + 9;
+            text(c, sm, x, y, 48, VALUE, 0, wM); x += wM + 9;
+            text(c, ":", x, y, 48, VALUE, 0, wC); x += wC + 9;
+            text(c, sc, x, y, 48, VALUE, 0, wS);
+        }
+        String cap = m.useLocal ? "RTC LOCAL" : "RTC UTC";
+        text(c, cap, 80, 144, 12, CLOCK_CAP, 1, 160);               // bold = drawn twice, 1 px apart
+        text(c, cap, 81, 144, 12, CLOCK_CAP, 1, 160);
+    }
+
+    private static String two(int v) { return v < 10 ? "0" + v : String.valueOf(v); }
+}
