@@ -1905,7 +1905,10 @@ static uint32_t vcSwitchMs = 0;
 static float    topLuf = NAN, topMuf = NAN;      // the LUF / MUF now on the screen (for the band colours)
 static lv_obj_t *lblDate, *wxRow, *lblWxT, *lblWxP, *lblWxTr, *lblWxSky;
 static lv_obj_t *logoBadge, *logoHour, *logoMin, *logoMinEdge, *logoHub, *logoZone;
-static bool      logoLocal = true;           // the hands of the logo: local time (true) or UTC; long press on the logo page toggles it
+static bool      logoLocal = true;           // the logo clock: local time (true) or UTC; a tap on the logo page toggles it
+static bool      logoDigital = false;        // the logo page shows a digital clock instead of the dial; a long press toggles it
+static lv_obj_t *dgH, *dgC1, *dgM, *dgC2, *dgS, *dgZone;   // the digital clock: HH : MM : SS (spectrum colour) and the small UTC / LOC label
+static int       dgKey = -2;                 // layout key (hour*60+minute, zone) last drawn: -2 = redo, -1 = no valid time
 static int       logoKey   = -2;             // minute last drawn (-2: redraw now, -1: no valid time)
 static lv_point_t logoHourPts[2], logoMinPts[2];
 static lv_obj_t *lblNetStat;
@@ -1929,7 +1932,9 @@ static void applyTopMid()
     const bool show = !diagMode && !midCovered;
     const bool data = vcValid(vcShown);
     const bool ch   = show && topMode == TM_CHART;
-    setHidden(logoBadge,  !(show && topMode == TM_LOGO));
+    setHidden(logoBadge,  !(show && topMode == TM_LOGO && !logoDigital));
+    { const bool dg = show && topMode == TM_LOGO && logoDigital;
+      setHidden(dgH, !dg); setHidden(dgC1, !dg); setHidden(dgM, !dg); setHidden(dgC2, !dg); setHidden(dgS, !dg); setHidden(dgZone, !dg); }
     setHidden(lblDate,    !(show && topMode == TM_DATE));
     setHidden(wxRow,      !(show && topMode == TM_DATE && !dateOnly));
     lv_obj_set_style_text_font(lblDate, dateOnly ? FONT_STAT : FONT_UNIT, 0);
@@ -2073,6 +2078,27 @@ static void buildTopMid()
     lv_obj_add_flag(logoMinEdge, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(logoHour, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(logoHub,  LV_OBJ_FLAG_HIDDEN);
+    // the digital clock of the logo page (the long press swaps it with the dial): five labels, placed again once a minute
+    {
+        lv_obj_t **dg[5] = { &dgH, &dgC1, &dgM, &dgC2, &dgS };
+        for (int i = 0; i < 5; i++) {
+            *dg[i] = lv_label_create(lv_scr_act());
+            lv_obj_set_style_text_font(*dg[i], &lv_font_montserrat_20, 0);
+            lv_obj_set_style_text_color(*dg[i], lv_color_hex(COL_UNIT), 0);
+            lv_label_set_text(*dg[i], (i == 1 || i == 3) ? ":" : "--");
+            lv_obj_add_flag(*dg[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_flag(*dg[i], LV_OBJ_FLAG_CLICKABLE);
+        }
+        dgZone = lv_label_create(lv_scr_act());
+        lv_obj_set_style_text_font(dgZone, FONT_TINY, 0);                  // the same small size as "MHz"
+        lv_obj_set_style_text_color(dgZone, lv_color_hex(COL_UNIT), 0);
+        lv_obj_set_style_text_align(dgZone, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_width(dgZone, 60);
+        lv_obj_set_pos(dgZone, 130, 20 + lv_font_get_line_height(&lv_font_montserrat_20) + 1);
+        lv_label_set_text(dgZone, "LOC");
+        lv_obj_add_flag(dgZone, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(dgZone, LV_OBJ_FLAG_CLICKABLE);
+    }
     // 1. date + weather (the date label is wider than the weather row: the bigger font of the "date alone" view needs it)
     lblDate = mkLabel(FONT_UNIT, COL_VALUE, 80, 16, 160, LV_TEXT_ALIGN_CENTER, "");
     lv_label_set_long_mode(lblDate, LV_LABEL_LONG_CLIP);
@@ -2878,7 +2904,7 @@ static void topPageStep(int step)
     applyTopMid();
 }
 
-// The hands of the logo show the local time or UTC (logoLocal, toggled by a long press on the logo page, independent of the digital
+// The hands of the logo show the local time or UTC (logoLocal, toggled by a tap on the logo page, independent of the digital
 // clock); the tiny label on the dial says which; redrawn when the minute or the zone changes.
 // Lengths (of the half width of the picture, 325 = the whole half): the minute hand ends at the edge of the dial (236), not over the ticks;
 // the hour hand is 80 % of the original 158.
@@ -2915,6 +2941,74 @@ static void logoHandsUpdate()
     lv_obj_invalidate(logoBadge);
 }
 
+// Colour of the digital logo clock: a smooth sweep through the light spectrum, violet at 00:00 to dark red at 23:00 (hour = 0..24, fractional).
+static uint32_t hourColor(float hour)
+{
+    const float f   = fminf(1.0f, fmaxf(0.0f, hour / 23.0f));
+    const float hue = 270.0f * (1.0f - f) / 60.0f;                       // 270 deg (violet) -> 0 deg (red), in 60 degree sectors
+    const float sat = 1.0f - 0.35f * (1.0f - f) * (1.0f - f);            // the violet end is pale so it stays readable on the navy background
+    const float val = f < 0.85f ? 1.0f : 1.0f - 0.3f * (f - 0.85f) / 0.15f;   // darker red at the end of the day
+    const int   i   = (int)floorf(hue);
+    const float fr  = hue - i;
+    const float pp = val * (1.0f - sat), q = val * (1.0f - sat * fr), tt = val * (1.0f - sat * (1.0f - fr));
+    float r, g, b;
+    switch (i) {
+        case 0:  r = val; g = tt;  b = pp;  break;
+        case 1:  r = q;   g = val; b = pp;  break;
+        case 2:  r = pp;  g = val; b = tt;  break;
+        case 3:  r = pp;  g = q;   b = val; break;
+        case 4:  r = tt;  g = pp;  b = val; break;
+        default: r = val; g = pp;  b = q;   break;
+    }
+    return ((uint32_t)lroundf(r * 255) << 16) | ((uint32_t)lroundf(g * 255) << 8) | (uint32_t)lroundf(b * 255);
+}
+
+static lv_coord_t dgWidth(const char *txt)
+{
+    lv_point_t sz;
+    lv_txt_get_size(&sz, txt, &lv_font_montserrat_20, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return sz.x;
+}
+
+// The digital clock of the logo page: one row HH : MM : SS, orange-yellow label UTC / LOC below it. The digits follow the hour (hourColor);
+// the seconds have a fixed width, so the row is centred again only when the minute (or the zone) changes.
+static void logoDigitalUpdate(bool force)
+{
+    if (!logoDigital) return;
+    const time_t now = time(nullptr);
+    char sh[4] = "--", sm[4] = "--", ss[4] = "--";
+    int key = -1;
+    float hr = 0;
+    if (timeIsValid(now)) {
+        struct tm t;
+        if (logoLocal) localtime_r(&now, &t); else gmtime_r(&now, &t);
+        snprintf(sh, sizeof(sh), "%02d", t.tm_hour);
+        snprintf(sm, sizeof(sm), "%02d", t.tm_min);
+        snprintf(ss, sizeof(ss), "%02d", t.tm_sec);
+        key = t.tm_hour * 60 + t.tm_min + (logoLocal ? 100000 : 0);
+        hr  = t.tm_hour + t.tm_min / 60.0f;
+    }
+    const lv_color_t col = lv_color_hex(key < 0 ? COL_UNIT : hourColor(hr));
+    lv_obj_t *lab[5] = { dgH, dgC1, dgM, dgC2, dgS };
+    for (int i = 0; i < 5; i++) lv_obj_set_style_text_color(lab[i], col, 0);
+    lv_label_set_text(dgH, sh); lv_label_set_text(dgM, sm); lv_label_set_text(dgS, ss);
+    lv_label_set_text(dgZone, logoLocal ? "LOC" : "UTC");
+    if (!force && key == dgKey) return;
+    dgKey = key;
+    const int GAP = 3;                                                     // a small space around the colons
+    lv_coord_t wMax = 0;
+    for (char ch = '0'; ch <= '9'; ch++) { const char d[2] = { ch, 0 }; wMax = LV_MAX(wMax, dgWidth(d)); }
+    const lv_coord_t wH = dgWidth(sh), wM = dgWidth(sm), wC = dgWidth(":"), wS = 2 * wMax;
+    lv_coord_t x = 160 - (wH + wC + wM + wC + wS + 4 * GAP) / 2;
+    const lv_coord_t y = 20;                                               // one row, the label below it
+    lv_obj_set_pos(dgH,  x, y); x += wH + GAP;
+    lv_obj_set_pos(dgC1, x, y); x += wC + GAP;
+    lv_obj_set_pos(dgM,  x, y); x += wM + GAP;
+    lv_obj_set_pos(dgC2, x, y); x += wC + GAP;
+    lv_obj_set_width(dgS, wS);
+    lv_obj_set_pos(dgS,  x, y);
+}
+
 static void topMidTick()
 {
     logoHandsUpdate();
@@ -2925,7 +3019,7 @@ static void topMidTick()
         if ((uint32_t)(nowMs - vcSwitchMs) >= VC_CHART_PERIOD_MS) { vcSwitchMs = nowMs; vcNextRegion(); }
     }
     static int lastSig = -1;
-    const int sig = topMode + 4 * vcShown + 32 * (diagMode ? 1 : 0) + 64 * (midCovered ? 1 : 0) + 128 * (vcValid(vcShown) ? 1 : 0) + 256 * (dateOnly ? 1 : 0);
+    const int sig = topMode + 4 * vcShown + 32 * (diagMode ? 1 : 0) + 64 * (midCovered ? 1 : 0) + 128 * (vcValid(vcShown) ? 1 : 0) + 256 * (dateOnly ? 1 : 0) + 512 * (logoDigital ? 1 : 0);
     if (sig != lastSig) { lastSig = sig; applyTopMid(); }
 
     static time_t lastSec = (time_t)-1;
@@ -2933,6 +3027,7 @@ static void topMidTick()
     if (now == lastSec) return;
     lastSec = now;
     if (diagMode) return;
+    logoDigitalUpdate(false);                        // the digital logo clock (only drawn while it is shown)
 
     static char dateTxt[20] = "x", tTxt[12] = "x", pTxt[8] = "x", skyTxt[14] = "x";
     static int  lastTr = 99;
@@ -4033,10 +4128,11 @@ static void handleTouch()
             demoStart();
         } else if (zone == Z_MID && !diagMode && held >= VC_PRESS_MS) {
             longHandled = true;
-            if (topMode == TM_LOGO) {               // logo page: hands UTC <-> local time
-                logoLocal = !logoLocal;
-                logoKey = -2;                       // redrawn at once
-                logoHandsUpdate();
+            if (topMode == TM_LOGO) {               // logo page: dial <-> digital clock (spectrum colour)
+                logoDigital = !logoDigital;
+                dgKey = -2;
+                applyTopMid();
+                logoDigitalUpdate(true);
             } else {
                 settingsOpenMenu(1);                // the other pages: VOACAP settings
             }
@@ -4068,7 +4164,12 @@ static void handleTouch()
             } else if (topMode == TM_DATE) {        // date + weather <-> the date alone
                 dateOnly = !dateOnly;
                 applyTopMid();
-            }                                       // logo / bands page: nothing
+            } else if (topMode == TM_LOGO) {        // logo page: UTC <-> local time (dial and digital clock)
+                logoLocal = !logoLocal;
+                logoKey = -2;                       // redrawn at once
+                logoHandsUpdate();
+                logoDigitalUpdate(true);
+            }                                       // bands page: nothing
         } else if (zone == Z_CLOCK) {
             useLocal = !useLocal;                   // UTC <-> local time
         } else if (zone == Z_BAR_LEFT) {
