@@ -66,6 +66,10 @@ final class DataService {
                     wxNext = 0; ionoNext = 0; idxNext = 0; vcTry = 0;
                     m.vcClear();
                 }
+                if (!Config.inWindow(now)) {                              // outside the active hours nothing is downloaded
+                    synchronized (lock) { lock.wait(30000); }
+                    continue;
+                }
                 boolean storm = m.stormMode;                              // in the storm mode no ionosonde / indices downloads
                 boolean doWx = now >= wxNext, doIono = !storm && now >= ionoNext, doIdx = !storm && now >= idxNext;
                 boolean doVc = m.vcWanted && now - vcTry >= RETRY_MS && vcNeeded(now);

@@ -24,7 +24,7 @@ a **settings** screen and **About**.
 | tap the middle of the top line (chart page) | the next region of the chart (it also changes by itself every 15 s) |
 | tap the middle of the top line (logo page) | logo hands / digital clock: local time <-> UTC |
 | long press the middle of the top line (logo page) | dial clock <-> digital clock (orange) |
-| long press the middle of the top line (chart page) | VOACAP settings |
+| long press the middle of the top line (chart page) | settings, scrolled to the VOACAP section |
 | long press the left quarter of the top line | `*LUF` (computed without foE) for 3 s, when foE is available |
 | tap the left / right half of the bottom bar | NCDXF band down / up (20 - 17 - 15 - 12 - 10 m) |
 | long press the bottom bar (1.2 s) | random ham radio maxims <-> beacon frequency and QTH (a new maxim every 15 min) |
@@ -50,10 +50,12 @@ left corner every 2 s (instead of the blue LED of the Freenove board), and every
 with the highest level, and the centre or more than two directions give just `STORM !`. Two checks in a row with all zeros end the storm mode.
 
 ## Settings
-The gear opens the settings (green): QTH latitude / longitude (3 decimals), the nearest and the backup ionosonde (list from KC2G),
-the region of the E sporadic alert (Europe / North America), storm alert on / off. The VOACAP settings (long press the chart) have two pages:
-service URL, power, emission, minimum take-off angle, and the 6 targets of the chart (short name, name, latitude, longitude).
-Everything is kept in the phone memory. WiFi, brightness, time zone and the screen on / off hours are handled by Android itself.
+The gear opens one long settings page (green, scroll down): QTH latitude / longitude (3 decimals), the nearest and the backup ionosonde
+(list from KC2G), the region of the E sporadic alert (Europe / North America), storm alert on / off, **active hours** (start and stop, local
+time, default 07:00 - 01:00: outside them nothing is downloaded and, if ticked, the screen is blank; a tap shows the clock for 30 s),
+the app screen brightness, and the VOACAP section (service URL, power, emission, minimum take-off angle, the 6 targets of the chart:
+short name, name, latitude, longitude). A long press on the chart opens the same page, scrolled to the VOACAP section.
+Everything is kept in the phone memory. WiFi and the time zone are handled by Android itself.
 The default VOACAP service is the public OHB server (`ohb.hamclock.app`): it is a community server, so the app asks it only for the
 chart that is on the screen. VOACAP itself is computed by the [voacap-service](https://github.com/openhamclock/voacap-service) of OpenHamClock (AGPLv3); only its HamClock-compatible protocol is used here.
 

@@ -36,6 +36,29 @@ final class Config {
     static final String[] vcName = { "New York", "Los Angeles", "Tokyo", "Sao Paulo", "Sydney", "Cape Town" };
     static final float[] vcLat = { 40.71f, 34.05f, 35.69f, -23.55f, -33.87f, -33.93f };
     static final float[] vcLon = { -74.01f, -118.24f, 139.69f, -46.63f, 151.21f, 18.42f };
+    // active hours (local time): data are downloaded only inside the window; outside it the screen can be blanked (a tap wakes it for 30 s)
+    static volatile int onHour = 7, offHour = 1;
+    static volatile boolean nightBlank = true;
+    static volatile int brightness = 0;        // app screen brightness 5..100 %, 0 = the system setting
+    static final long WAKE_MS = 30000L;
+
+    /** True when the local hour of the time ms lies inside the active window (the window may wrap over midnight; on == off: always). */
+    static boolean inWindow(long ms) {
+        int h = hourOf(ms);
+        int on = onHour, off = offHour;
+        if (on == off) return true;
+        return on < off ? (h >= on && h < off) : (h >= on || h < off);
+    }
+
+    private static int hourOf(long ms) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(ms);
+        return c.get(java.util.Calendar.HOUR_OF_DAY);
+    }
+
+    /** The screen is blank now: outside the active hours, blanking is on and nobody has touched the screen for 30 s. */
+    static boolean blank(Model m, long now) { return nightBlank && !inWindow(now) && now >= m.wakeUntilMs; }
+
     /** Increases with every save: the data thread then starts everything again with the new settings. */
     static volatile int version = 0;
 
@@ -49,6 +72,10 @@ final class Config {
         stBackup = p.getString("st2", stBackup);
         esNA = p.getBoolean("esNA", esNA);
         stormOn = p.getBoolean("stormOn", stormOn);
+        onHour = p.getInt("onHour", onHour);
+        offHour = p.getInt("offHour", offHour);
+        nightBlank = p.getBoolean("nightBlank", nightBlank);
+        brightness = p.getInt("brightness", brightness);
         vcUrl = p.getString("vcUrl", vcUrl);
         vcPower = p.getInt("vcPower", vcPower);
         vcMode = p.getInt("vcMode", vcMode);
@@ -65,6 +92,7 @@ final class Config {
         SharedPreferences.Editor e = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit();
         e.putFloat("lat", (float) lat).putFloat("lon", (float) lon).putString("st1", stPrimary).putString("st2", stBackup);
         e.putBoolean("esNA", esNA).putBoolean("stormOn", stormOn);
+        e.putInt("onHour", onHour).putInt("offHour", offHour).putBoolean("nightBlank", nightBlank).putInt("brightness", brightness);
         e.putString("vcUrl", vcUrl).putInt("vcPower", vcPower).putInt("vcMode", vcMode).putFloat("vcToa", vcToa);
         for (int i = 0; i < VC_REGIONS; i++)
             e.putString("vcA" + i, vcAbbr[i]).putString("vcN" + i, vcName[i]).putFloat("vcLa" + i, vcLat[i]).putFloat("vcLo" + i, vcLon[i]);

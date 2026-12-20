@@ -59,6 +59,9 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         hideBars();
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.screenBrightness = Config.brightness > 0 ? Config.brightness / 100f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;   // the app brightness or the system one
+        getWindow().setAttributes(lp);
         view.startTicks();
         model.vcWanted = (model.topMode == 3);
         data.start();

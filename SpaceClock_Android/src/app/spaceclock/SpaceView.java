@@ -22,6 +22,7 @@ final class SpaceView extends View {
     final Handler h = new Handler();
     int zone = -1;
     boolean longDone;
+    boolean ignoreTouch;                          // the touch that only woke the blank screen
     float downX;                                  // x of the touch in virtual coordinates
 
     final Runnable tick;
@@ -109,6 +110,13 @@ final class SpaceView extends View {
     @Override public boolean onTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                if (Config.blank(m, System.currentTimeMillis())) {                       // outside the active hours: the first touch only shows the clock for 30 s
+                    m.wakeUntilMs = System.currentTimeMillis() + Config.WAKE_MS;
+                    ignoreTouch = true;
+                    invalidate();
+                    return true;
+                }
+                ignoreTouch = false;
                 zone = zoneOf(e.getX(), e.getY());
                 downX = (e.getX() - (getWidth() - Renderer.W * Math.min(getWidth() / (float) Renderer.W, getHeight() / (float) Renderer.H)) / 2f)
                         / Math.min(getWidth() / (float) Renderer.W, getHeight() / (float) Renderer.H);
@@ -119,6 +127,7 @@ final class SpaceView extends View {
                 return true;
             case MotionEvent.ACTION_UP:
                 h.removeCallbacks(longPress);
+                if (ignoreTouch) { ignoreTouch = false; return true; }
                 if (!longDone) {
                     if (zone == Z_CLOSE) { ((android.app.Activity) getContext()).moveTaskToBack(true); return true; }   // minimise: the app keeps running
                     if (m.aboutOpen) { m.aboutOpen = false; m.aboutEgg = false; invalidate(); return true; }       // any tap closes About
@@ -136,6 +145,7 @@ final class SpaceView extends View {
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 h.removeCallbacks(longPress);
+                ignoreTouch = false;
                 return true;
             default:
                 return true;

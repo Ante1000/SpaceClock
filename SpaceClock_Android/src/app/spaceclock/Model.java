@@ -92,6 +92,7 @@ final class Model {
     // demo of the alerts and the storm texts (see Demo); 0 = off
     volatile long demoStartMs = 0;
     volatile boolean aboutOpen = false;
+    volatile long wakeUntilMs = 0;       // a tap wakes the blanked screen until this time
     volatile boolean aboutEgg = false;   // About held for 5 s: the picture and "88 and good DX !"
     volatile long aboutMs = 0;           // when About was opened (it closes by itself after 60 s)
 

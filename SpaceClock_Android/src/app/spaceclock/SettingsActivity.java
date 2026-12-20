@@ -1,7 +1,6 @@
 package app.spaceclock;
 
 import android.app.Activity;
-import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -17,26 +16,25 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
+import java.util.Locale;
 
 /**
- * The settings screens in the green colours of the Freenove version.
- * page 0 = Settings (QTH, ionosondes, E sporadic region, storm alert), page 1 = VOACAP settings (1/2), page 2 = VOACAP settings (2/2).
- * The WiFi, the brightness, the time zone and the screen on/off hours of the Freenove board are handled by Android itself.
+ * The settings: one long page in the green colours of the Freenove version, scrolled down. Sections: location, ionosondes, alerts,
+ * active hours, brightness, VOACAP (extra "page" = 1 scrolls to the VOACAP section: that is where a long press on the chart leads).
+ * The WiFi and the time zone of the Freenove board are handled by Android itself.
  */
-public class SettingsActivity extends Activity {
+public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChangeListener {
     private static final int BG = 0xFF03280F, BORDER = 0xFF3CC864, TEXT = 0xFF96FFAA, ROW = 0xFF0C5A28;
-    private int page;
     private LinearLayout box;
-    // page 0
-    private EditText eLat, eLon;
-    private Spinner sSt1, sSt2, sEs;
-    private CheckBox cStorm;
-    // page 1
-    private EditText eUrl, ePower, eToa;
-    private Spinner sMode;
-    // page 2
+    private ScrollView sv;
+    private TextView vcHeader, lblBright;
+    private EditText eLat, eLon, eUrl, ePower, eToa;
+    private Spinner sSt1, sSt2, sEs, sMode, sOn, sOff;
+    private CheckBox cStorm, cBlank;
+    private SeekBar sbBright;
     private final EditText[] eAbbr = new EditText[Config.VC_REGIONS], eName = new EditText[Config.VC_REGIONS];
     private final EditText[] eLa = new EditText[Config.VC_REGIONS], eLo = new EditText[Config.VC_REGIONS];
 
@@ -44,9 +42,8 @@ public class SettingsActivity extends Activity {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
-        page = getIntent().getIntExtra("page", 0);
 
-        ScrollView sv = new ScrollView(this);
+        sv = new ScrollView(this);
         sv.setBackgroundColor(BG);
         box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -56,14 +53,15 @@ public class SettingsActivity extends Activity {
         frame.setColor(BG);
         frame.setStroke(dp(2), BORDER);
         frame.setCornerRadius(dp(18));
+        box.setBackground(frame);
         LinearLayout outer = new LinearLayout(this);
         outer.setPadding(dp(8), dp(8), dp(8), dp(8));
-        box.setBackground(frame);
         outer.addView(box, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         sv.addView(outer);
         setContentView(sv);
 
-        if (page == 0) buildMain(); else if (page == 1) buildVoacap1(); else buildVoacap2();
+        build();
+        if (getIntent().getIntExtra("page", 0) == 1) sv.post(() -> sv.scrollTo(0, vcHeader.getTop() + box.getTop()));   // straight to the VOACAP section
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
@@ -75,6 +73,14 @@ public class SettingsActivity extends Activity {
         v.setTextSize(sp);
         if (bold) v.setTypeface(Typeface.DEFAULT_BOLD);
         v.setPadding(0, dp(8), 0, dp(2));
+        return v;
+    }
+
+    private TextView section(String t) {
+        TextView v = label(t, 18, true);
+        v.setPadding(0, dp(18), 0, dp(4));
+        v.setTextColor(Color.WHITE);
+        box.addView(v);
         return v;
     }
 
@@ -99,21 +105,6 @@ public class SettingsActivity extends Activity {
         return s;
     }
 
-    private Button button(String t, View.OnClickListener l) {
-        Button bt = new Button(this);
-        bt.setText(t);
-        bt.setTextColor(Color.WHITE);
-        bt.setBackgroundColor(ROW);
-        bt.setOnClickListener(l);
-        return bt;
-    }
-
-    private void title(String t) {
-        TextView v = label(t, 20, true);
-        v.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.addView(v);
-    }
-
     private static final int DEC = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED;
 
     private static double num(EditText e, double def, double lo, double hi) {
@@ -125,27 +116,20 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    private void buttons(boolean next) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_HORIZONTAL);
-        row.setPadding(0, dp(14), 0, 0);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(dp(6), 0, dp(6), 0);
-        if (next) row.addView(button("Next >", v -> { saveCurrent(); startActivity(new Intent(this, SettingsActivity.class).putExtra("page", 2)); finish(); }), lp);
-        row.addView(button("OK", v -> { saveCurrent(); finish(); }), lp);
-        box.addView(row);
-    }
+    private void build() {
+        TextView title = label("Settings", 22, true);
+        title.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.addView(title);
 
-    // ---- page 0: Settings ----
-    private void buildMain() {
-        title("Settings");
+        section("Location");
         box.addView(label("QTH latitude [deg, decimal, e.g. 50.040]", 14, false));
-        eLat = edit(String.format(java.util.Locale.ENGLISH, "%.3f", Config.lat), DEC);
+        eLat = edit(String.format(Locale.ENGLISH, "%.3f", Config.lat), DEC);
         box.addView(eLat);
         box.addView(label("QTH longitude [deg, decimal, e.g. 19.950]", 14, false));
-        eLon = edit(String.format(java.util.Locale.ENGLISH, "%.3f", Config.lon), DEC);
+        eLon = edit(String.format(Locale.ENGLISH, "%.3f", Config.lon), DEC);
         box.addView(eLon);
+
+        section("Ionosondes");
         String[] names = new String[Config.STATIONS.length];
         for (int i = 0; i < names.length; i++) names[i] = Config.STATIONS[i][1] + "  (" + Config.STATIONS[i][0] + ")";
         box.addView(label("Nearest ionosonde (MUF / foE)", 14, false));
@@ -154,6 +138,8 @@ public class SettingsActivity extends Activity {
         box.addView(label("Backup ionosonde", 14, false));
         sSt2 = spinner(names, Config.stationIndex(Config.stBackup));
         box.addView(sSt2);
+
+        section("Alerts");
         box.addView(label("E sporadic alert for", 14, false));
         sEs = spinner(new String[] { "Europe", "North America" }, Config.esNA ? 1 : 0);
         box.addView(sEs);
@@ -162,12 +148,33 @@ public class SettingsActivity extends Activity {
         cStorm.setTextColor(TEXT);
         cStorm.setChecked(Config.stormOn);
         box.addView(cStorm);
-        buttons(false);
-    }
 
-    // ---- page 1: VOACAP settings (1/2) ----
-    private void buildVoacap1() {
-        title("VOACAP settings (1/2)");
+        section("Active hours (local time)");
+        String[] hours = new String[24];
+        for (int h = 0; h < 24; h++) hours[h] = String.format(Locale.ENGLISH, "%02d:00", h);
+        box.addView(label("Start: downloads begin, the screen is on", 14, false));
+        sOn = spinner(hours, Config.onHour);
+        box.addView(sOn);
+        box.addView(label("Stop: downloads end (the same hour as the start = always on)", 14, false));
+        sOff = spinner(hours, Config.offHour);
+        box.addView(sOff);
+        cBlank = new CheckBox(this);
+        cBlank.setText("Blank the screen outside these hours (a tap shows the clock for 30 s)");
+        cBlank.setTextColor(TEXT);
+        cBlank.setChecked(Config.nightBlank);
+        box.addView(cBlank);
+
+        section("Brightness");
+        lblBright = label("", 14, false);
+        box.addView(lblBright);
+        sbBright = new SeekBar(this);
+        sbBright.setMax(100);
+        sbBright.setProgress(Config.brightness);
+        box.addView(sbBright);
+        brightText(Config.brightness);
+        sbBright.setOnSeekBarChangeListener(this);
+
+        vcHeader = section("VOACAP");
         box.addView(label("Service URL (HamClock fetchBandConditions)", 14, false));
         eUrl = edit(Config.vcUrl, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         box.addView(eUrl);
@@ -178,14 +185,10 @@ public class SettingsActivity extends Activity {
         sMode = spinner(Config.MODE_NAME, Config.vcMode);
         box.addView(sMode);
         box.addView(label("Minimum take-off angle [deg]", 14, false));
-        eToa = edit(String.format(java.util.Locale.ENGLISH, "%.1f", Config.vcToa), DEC);
+        eToa = edit(String.format(Locale.ENGLISH, "%.1f", Config.vcToa), DEC);
         box.addView(eToa);
-        buttons(true);
-    }
 
-    // ---- page 2: VOACAP settings (2/2): the 6 targets ----
-    private void buildVoacap2() {
-        title("VOACAP settings (2/2)");
+        section("VOACAP targets");
         box.addView(label("The 6 targets of the chart: short name, name, latitude, longitude (2 decimals)", 13, false));
         for (int i = 0; i < Config.VC_REGIONS; i++) {
             LinearLayout row = new LinearLayout(this);
@@ -193,39 +196,57 @@ public class SettingsActivity extends Activity {
             row.setPadding(0, dp(6), 0, 0);
             eAbbr[i] = edit(Config.vcAbbr[i], InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
             eName[i] = edit(Config.vcName[i], InputType.TYPE_CLASS_TEXT);
-            eLa[i] = edit(String.format(java.util.Locale.ENGLISH, "%.2f", Config.vcLat[i]), DEC);
-            eLo[i] = edit(String.format(java.util.Locale.ENGLISH, "%.2f", Config.vcLon[i]), DEC);
+            eLa[i] = edit(String.format(Locale.ENGLISH, "%.2f", Config.vcLat[i]), DEC);
+            eLo[i] = edit(String.format(Locale.ENGLISH, "%.2f", Config.vcLon[i]), DEC);
             row.addView(eAbbr[i], new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             row.addView(eName[i], new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2.2f));
             row.addView(eLa[i], new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
             row.addView(eLo[i], new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f));
             box.addView(row);
         }
-        buttons(false);
+
+        Button ok = new Button(this);
+        ok.setText("OK");
+        ok.setTextColor(Color.WHITE);
+        ok.setBackgroundColor(ROW);
+        ok.setOnClickListener(v -> { save(); finish(); });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(20);
+        box.addView(ok, lp);
     }
 
-    private void saveCurrent() {
-        if (page == 0) {
-            Config.lat = num(eLat, Config.lat, -90, 90);
-            Config.lon = num(eLon, Config.lon, -180, 180);
-            Config.stPrimary = Config.STATIONS[sSt1.getSelectedItemPosition()][0];
-            Config.stBackup = Config.STATIONS[sSt2.getSelectedItemPosition()][0];
-            Config.esNA = sEs.getSelectedItemPosition() == 1;
-            Config.stormOn = cStorm.isChecked();
-        } else if (page == 1) {
-            Config.vcUrl = eUrl.getText().toString().trim();
-            Config.vcPower = (int) num(ePower, Config.vcPower, 1, 1500);
-            Config.vcMode = sMode.getSelectedItemPosition();
-            Config.vcToa = (float) num(eToa, Config.vcToa, 0, 45);
-        } else {
-            for (int i = 0; i < Config.VC_REGIONS; i++) {
-                String a = eAbbr[i].getText().toString().trim();
-                if (!a.isEmpty()) Config.vcAbbr[i] = a.length() > 4 ? a.substring(0, 4) : a;
-                String n = eName[i].getText().toString().trim();
-                if (!n.isEmpty()) Config.vcName[i] = n;
-                Config.vcLat[i] = (float) num(eLa[i], Config.vcLat[i], -90, 90);
-                Config.vcLon[i] = (float) num(eLo[i], Config.vcLon[i], -180, 180);
-            }
+    // the activity itself is the seek bar listener: d8 8.2 fails on the inner classes of javac 21 (see the notes in the README)
+    @Override public void onProgressChanged(SeekBar sb, int p, boolean user) { brightText(p); }
+    @Override public void onStartTrackingTouch(SeekBar sb) { }
+    @Override public void onStopTrackingTouch(SeekBar sb) { }
+
+    private void brightText(int p) {
+        lblBright.setText(p == 0 ? "Screen brightness: system setting" : "Screen brightness: " + p + " %  (0 = the system setting)");
+    }
+
+    private void save() {
+        Config.lat = num(eLat, Config.lat, -90, 90);
+        Config.lon = num(eLon, Config.lon, -180, 180);
+        Config.stPrimary = Config.STATIONS[sSt1.getSelectedItemPosition()][0];
+        Config.stBackup = Config.STATIONS[sSt2.getSelectedItemPosition()][0];
+        Config.esNA = sEs.getSelectedItemPosition() == 1;
+        Config.stormOn = cStorm.isChecked();
+        Config.onHour = sOn.getSelectedItemPosition();
+        Config.offHour = sOff.getSelectedItemPosition();
+        Config.nightBlank = cBlank.isChecked();
+        int br = sbBright.getProgress();
+        Config.brightness = (br > 0 && br < 5) ? 5 : br;
+        Config.vcUrl = eUrl.getText().toString().trim();
+        Config.vcPower = (int) num(ePower, Config.vcPower, 1, 1500);
+        Config.vcMode = sMode.getSelectedItemPosition();
+        Config.vcToa = (float) num(eToa, Config.vcToa, 0, 45);
+        for (int i = 0; i < Config.VC_REGIONS; i++) {
+            String a = eAbbr[i].getText().toString().trim();
+            if (!a.isEmpty()) Config.vcAbbr[i] = a.length() > 4 ? a.substring(0, 4) : a;
+            String n = eName[i].getText().toString().trim();
+            if (!n.isEmpty()) Config.vcName[i] = n;
+            Config.vcLat[i] = (float) num(eLa[i], Config.vcLat[i], -90, 90);
+            Config.vcLon[i] = (float) num(eLo[i], Config.vcLon[i], -180, 180);
         }
         Config.save(this);
     }

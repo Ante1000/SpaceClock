@@ -134,6 +134,11 @@ final class Renderer {
         p.setStrokeWidth(1);
 
         final long now = m.nowMs;
+        if (Config.blank(m, now)) {                      // outside the active hours: a black screen (a tap shows the clock for 30 s)
+            c.restore();
+            c.drawColor(0xFF000000);
+            return;
+        }
         if (m.aboutOpen) {
             drawAbout(c, m, now);
         } else {
@@ -199,19 +204,20 @@ final class Renderer {
     private void drawAbout(Canvas c, Model m, long now) {
         if (m.aboutEgg) {                                         // hold About for 5 s: the picture in the rounded frame
             float h = 196, w = h * egg.getWidth() / egg.getHeight();
-            rf.set(24, 22, 24 + w, 22 + h);
+            float ix = W - 24 - w;                                     // the picture on the right, the text on the left
+            rf.set(ix, 22, ix + w, 22 + h);
             p.setFilterBitmap(true);
             c.drawBitmap(egg, null, rf, p);
-            float tx = 24 + w + 8, tw = W - 24 - tx;
-            p.setTypeface(tfScript);                                   // handwriting, as large as the room beside the picture allows
+            float tx = 24, tw = ix - 8 - tx;
+            p.setTypeface(tfScript);                                   // handwriting; the size is the one that fitted the former text "good DX !" in this room
             int size = 44;
             while (size > 20 && Math.max(width("good DX !", size), width("88 and", size)) > tw) size -= 2;
             p.setTextSize(size);
             p.setColor(MAXIM);
             p.setStyle(Paint.Style.FILL);
             float b1 = 119 - 0.12f * size, b2 = b1 + 0.95f * size;
-            c.drawText("88 and", tx + (tw - p.measureText("88 and")) / 2f, b1, p);
-            c.drawText("good DX !", tx + (tw - p.measureText("good DX !")) / 2f, b2, p);
+            c.drawText("Good DX", tx + (tw - p.measureText("Good DX")) / 2f, b1, p);
+            c.drawText("and 88 !", tx + (tw - p.measureText("and 88 !")) / 2f, b2, p);
             p.setTypeface(tf);
             return;
         }
