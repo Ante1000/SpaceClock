@@ -85,6 +85,7 @@
 #include "ham_maxims.h"   // 180 ham radio maxims (long press on the bottom bar)
 
 extern "C" { extern const lv_font_t font_italic_12; }   // Montserrat Medium Italic 12 px (font_italic_12.c)
+extern "C" { extern const lv_font_t font_tiny_7; }      // Montserrat Medium 7 px, only L O C U T (font_tiny_7.c): "LOC" / "UTC" on the logo dial
 
 // ----------------------------------------------------------------------------
 //  User settings
@@ -2035,17 +2036,17 @@ static void buildTopMid()
     lv_obj_align(logoImg, LV_ALIGN_CENTER, 0, 0);
     // tiny "LOC" / "UTC" on the dial, below the hub (created before the hands, so that they run over it)
     logoZone = lv_label_create(logoBadge);
-    lv_obj_set_style_text_font(logoZone, FONT_TINY, 0);
+    lv_obj_set_style_text_font(logoZone, &font_tiny_7, 0);
     lv_obj_set_style_text_color(logoZone, lv_color_hex(COL_CAP_BG), 0);
     lv_label_set_text(logoZone, "LOC");
     lv_obj_set_width(logoZone, SC_LOGO_S_W);
     lv_obj_set_style_text_align(logoZone, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(logoZone, 0, SC_LOGO_S_H / 2 + 5);
+    lv_obj_set_pos(logoZone, 0, SC_LOGO_S_H / 2 + 7);          // the 7 px font is only 5 px high (capital letters)
     lv_obj_add_flag(logoZone, LV_OBJ_FLAG_HIDDEN);
     // the hands of the logo (see logoHandsUpdate()): hour hand cream, minute hand blue, a small hub
     logoMin = lv_line_create(logoBadge);
     lv_obj_remove_style_all(logoMin);
-    lv_obj_set_style_line_width(logoMin, 3, 0);
+    lv_obj_set_style_line_width(logoMin, 4, 0);
     lv_obj_set_style_line_color(logoMin, lv_color_hex(0x3C9BE0), 0);
     lv_obj_set_style_line_rounded(logoMin, true, 0);
     logoHour = lv_line_create(logoBadge);

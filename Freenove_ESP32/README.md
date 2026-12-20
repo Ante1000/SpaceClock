@@ -106,5 +106,5 @@ one of the service, so the chart is about the path and the band, not about your 
   https://github.com/openhamclock/voacap-service), which in turn emulates the `fetchBandConditions` endpoint of Clear Sky Institute's HamClock.
   No code of that project is included here; the service runs on your own server, and the prediction itself is made by the VOACAP engine.
 
-The italic font `font_italic_12.c` is generated from Montserrat Medium Italic (Copyright 2011 The Montserrat Project Authors,
+The fonts `font_italic_12.c` (italic) and `font_tiny_7.c` (the LOC / UTC label on the logo) are generated from Montserrat (Copyright 2011 The Montserrat Project Authors,
 SIL Open Font License 1.1, https://openfontlicense.org). The maxims are in `ham_maxims.h`.
