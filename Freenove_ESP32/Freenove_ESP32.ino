@@ -1902,7 +1902,8 @@ static int      vcShown   = 0;                   // region now in the chart
 static uint32_t vcSwitchMs = 0;
 static float    topLuf = NAN, topMuf = NAN;      // the LUF / MUF now on the screen (for the band colours)
 static lv_obj_t *lblDate, *wxRow, *lblWxT, *lblWxP, *lblWxTr, *lblWxSky;
-static lv_obj_t *logoBadge;
+static lv_obj_t *logoBadge, *logoHour, *logoMin, *logoHub;
+static lv_point_t logoHourPts[2], logoMinPts[2];
 static lv_obj_t *lblNetStat;
 static lv_obj_t *bandRow[2], *lblBandOpen[10], *chartBox, *lblChartReg, *lblChartRow[4], *lblChartNone;
 
@@ -2029,6 +2030,28 @@ static void buildTopMid()
     lv_obj_t *logoImg = lv_img_create(logoBadge);
     lv_img_set_src(logoImg, &logoSmallDsc);
     lv_obj_align(logoImg, LV_ALIGN_CENTER, 0, 0);
+    // the hands of the logo show the LOCAL time (see logoHandsUpdate()): hour hand cream, minute hand blue, a small hub
+    logoMin = lv_line_create(logoBadge);
+    lv_obj_remove_style_all(logoMin);
+    lv_obj_set_style_line_width(logoMin, 2, 0);
+    lv_obj_set_style_line_color(logoMin, lv_color_hex(0x3C9BE0), 0);
+    lv_obj_set_style_line_rounded(logoMin, true, 0);
+    logoHour = lv_line_create(logoBadge);
+    lv_obj_remove_style_all(logoHour);
+    lv_obj_set_style_line_width(logoHour, 3, 0);
+    lv_obj_set_style_line_color(logoHour, lv_color_hex(0xFCF0E1), 0);
+    lv_obj_set_style_line_rounded(logoHour, true, 0);
+    logoHub = lv_obj_create(logoBadge);
+    lv_obj_remove_style_all(logoHub);
+    lv_obj_set_size(logoHub, 6, 6);
+    lv_obj_set_pos(logoHub, SC_LOGO_S_W / 2 - 3, SC_LOGO_S_H / 2 - 3);
+    lv_obj_set_style_radius(logoHub, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(logoHub, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(logoHub, lv_color_hex(0xFCF0E1), 0);
+    lv_obj_clear_flag(logoHub, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(logoMin,  LV_OBJ_FLAG_HIDDEN);                       // shown by logoHandsUpdate() once the time is valid
+    lv_obj_add_flag(logoHour, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(logoHub,  LV_OBJ_FLAG_HIDDEN);
     // 1. date + weather (the date label is wider than the weather row: the bigger font of the "date alone" view needs it)
     lblDate = mkLabel(FONT_UNIT, COL_VALUE, 80, 16, 160, LV_TEXT_ALIGN_CENTER, "");
     lv_label_set_long_mode(lblDate, LV_LABEL_LONG_CLIP);
@@ -2834,8 +2857,41 @@ static void topPageStep(int step)
     applyTopMid();
 }
 
+// The hands of the logo always show the LOCAL time (also when the clock shows UTC); redrawn when the minute changes.
+// Lengths follow the original logo: hour hand 158 / 325 and minute hand 293 / 325 of the half width of the picture.
+static void logoHandsUpdate()
+{
+    static int lastMinuteKey = -2;
+    const time_t now = time(nullptr);
+    if (!timeIsValid(now)) {
+        if (lastMinuteKey != -1) {
+            lastMinuteKey = -1;
+            lv_obj_add_flag(logoMin, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(logoHour, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(logoHub, LV_OBJ_FLAG_HIDDEN);
+        }
+        return;
+    }
+    struct tm t;
+    localtime_r(&now, &t);
+    const int key = t.tm_hour * 60 + t.tm_min;
+    if (key == lastMinuteKey) return;
+    lastMinuteKey = key;
+    const float cx = SC_LOGO_S_W / 2.0f, cy = SC_LOGO_S_H / 2.0f, half = SC_LOGO_S_W / 2.0f;
+    const float aMin  = (float)t.tm_min * (2.0f * (float)M_PI / 60.0f);
+    const float aHour = (float)((t.tm_hour % 12) * 60 + t.tm_min) * (2.0f * (float)M_PI / 720.0f);
+    const float lMin = half * 293.0f / 325.0f, lHour = half * 158.0f / 325.0f;
+    logoMinPts[0]  = { (lv_coord_t)lroundf(cx), (lv_coord_t)lroundf(cy) };
+    logoMinPts[1]  = { (lv_coord_t)lroundf(cx + lMin * sinf(aMin)),   (lv_coord_t)lroundf(cy - lMin * cosf(aMin)) };
+    logoHourPts[0] = { (lv_coord_t)lroundf(cx), (lv_coord_t)lroundf(cy) };
+    logoHourPts[1] = { (lv_coord_t)lroundf(cx + lHour * sinf(aHour)), (lv_coord_t)lroundf(cy - lHour * cosf(aHour)) };
+    lv_line_set_points(logoMin,  logoMinPts, 2);
+    lv_line_set_points(logoHour, logoHourPts, 2);
+    lv_obj_clear_flag(logoMin, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(logoHour, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(logoHub, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_invalidate(logoBadge);
+}
+
 static void topMidTick()
 {
+    logoHandsUpdate();
     const uint32_t nowMs = millis();
     vcFetchIfShown();
     if (topMode == TM_CHART) {
