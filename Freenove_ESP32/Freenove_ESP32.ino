@@ -2033,7 +2033,7 @@ static void buildTopMid()
     // the hands of the logo show the LOCAL time (see logoHandsUpdate()): hour hand cream, minute hand blue, a small hub
     logoMin = lv_line_create(logoBadge);
     lv_obj_remove_style_all(logoMin);
-    lv_obj_set_style_line_width(logoMin, 2, 0);
+    lv_obj_set_style_line_width(logoMin, 3, 0);
     lv_obj_set_style_line_color(logoMin, lv_color_hex(0x3C9BE0), 0);
     lv_obj_set_style_line_rounded(logoMin, true, 0);
     logoHour = lv_line_create(logoBadge);
