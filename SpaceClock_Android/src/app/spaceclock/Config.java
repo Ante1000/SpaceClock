@@ -25,6 +25,7 @@ final class Config {
 
     // QTH (decimal degrees, 3 decimals are enough) - default: Krakow
     static volatile double lat = 50.04, lon = 19.95;
+    static volatile String call = "";                 // the user's callsign (kept in the settings; it is never sent anywhere)
     static volatile String stPrimary = "PQ052", stBackup = "SO148";
     static volatile boolean esNA = false;      // E sporadic alert: Europe (false) or North America (true)
     static volatile boolean stormOn = true;    // storm alert
@@ -68,6 +69,7 @@ final class Config {
         SharedPreferences p = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE);
         lat = p.getFloat("lat", (float) lat);
         lon = p.getFloat("lon", (float) lon);
+        call = p.getString("call", call);
         stPrimary = p.getString("st1", stPrimary);
         stBackup = p.getString("st2", stBackup);
         esNA = p.getBoolean("esNA", esNA);
@@ -90,7 +92,7 @@ final class Config {
 
     static synchronized void save(Context ctx) {
         SharedPreferences.Editor e = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit();
-        e.putFloat("lat", (float) lat).putFloat("lon", (float) lon).putString("st1", stPrimary).putString("st2", stBackup);
+        e.putFloat("lat", (float) lat).putFloat("lon", (float) lon).putString("st1", stPrimary).putString("st2", stBackup).putString("call", call);
         e.putBoolean("esNA", esNA).putBoolean("stormOn", stormOn);
         e.putInt("onHour", onHour).putInt("offHour", offHour).putBoolean("nightBlank", nightBlank).putInt("brightness", brightness);
         e.putString("vcUrl", vcUrl).putInt("vcPower", vcPower).putInt("vcMode", vcMode).putFloat("vcToa", vcToa);

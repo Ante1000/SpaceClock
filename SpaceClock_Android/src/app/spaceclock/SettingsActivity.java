@@ -31,7 +31,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     private LinearLayout box;
     private ScrollView sv;
     private TextView vcHeader, lblBright;
-    private EditText eLat, eLon, eUrl, ePower, eToa;
+    private EditText eCall, eLat, eLon, eUrl, ePower, eToa;
     private Spinner sSt1, sSt2, sEs, sMode, sOn, sOff;
     private CheckBox cStorm, cBlank;
     private SeekBar sbBright;
@@ -122,6 +122,9 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         box.addView(title);
 
         section("Location");
+        box.addView(label("Your callsign", 14, false));
+        eCall = edit(Config.call, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        box.addView(eCall);
         box.addView(label("QTH latitude [deg, decimal, e.g. 50.040]", 14, false));
         eLat = edit(String.format(Locale.ENGLISH, "%.3f", Config.lat), DEC);
         box.addView(eLat);
@@ -225,6 +228,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     }
 
     private void save() {
+        Config.call = eCall.getText().toString().trim().toUpperCase(Locale.ENGLISH);
         Config.lat = num(eLat, Config.lat, -90, 90);
         Config.lon = num(eLon, Config.lon, -180, 180);
         Config.stPrimary = Config.STATIONS[sSt1.getSelectedItemPosition()][0];

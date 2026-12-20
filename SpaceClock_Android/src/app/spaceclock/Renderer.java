@@ -450,7 +450,7 @@ final class Renderer {
             String zone = m.logoLocal ? "LOC" : "UTC";
             float wMax = 0;
             for (char ch = '0'; ch <= '9'; ch++) wMax = Math.max(wMax, width(String.valueOf(ch), FS));
-            float wH = width(sh, FS), wM = width(sm, FS), wC = width(":", FS), wS = 2 * wMax, wz = width(zone, 10);
+            float wH = width(sh, FS), wM = width(sm, FS), wC = width(":", FS), wS = 2 * wMax, wz = width(zone, 8);
             float total = wH + wC + wM + wC + wS + 4 * GAP;                     // the seconds have a fixed width: the row is re-centred only when the minute changes
             float x = 160 - total / 2f;
             final float y = 20;                                                 // the clock in one row, the small zone label below it (both 2 px higher than before)
@@ -460,7 +460,7 @@ final class Renderer {
             text(c, sm, x, y, FS, hc, 0, wM); x += wM + GAP;
             text(c, ":", x, y, FS, hc, 0, wC); x += wC + GAP;
             text(c, ss, x, y, FS, hc, 0, wS);
-            text(c, zone, 160 - 30, y + lineH(FS) + 1, 10, UNIT, 1, 60);
+            text(c, zone, 160 - 30, y + lineH(FS) + 1, 8, UNIT, 1, 60);   // the same small size as "MHz"
             return;
         }
         rf.set(bx, by, bx + sz, by + sz);
