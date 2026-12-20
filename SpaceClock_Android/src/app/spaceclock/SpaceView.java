@@ -36,6 +36,7 @@ final class SpaceView extends View {
         // lambdas, not anonymous classes: d8 8.2 fails on the MethodParameters attribute that javac 21 writes for them
         tick = this::onTick;
         longPress = () -> {
+            if (m.aboutOpen) { if (!m.aboutEgg) { longDone = true; m.aboutEgg = true; invalidate(); } return; }   // hold About: a surprise
             if (zone == Z_CLOCK) { longDone = true; m.useSan = !m.useSan; invalidate(); }
             else if (zone == Z_PREV) { longDone = true; m.lufAltUntilMs = System.currentTimeMillis() + Model.LUF_ALT_MS; invalidate(); }   // *LUF (without foE) for 3 s
             else if (zone == Z_MID && m.topMode == 0) { longDone = true; m.logoDigital = !m.logoDigital; invalidate(); }   // dial <-> digital clock
@@ -70,7 +71,7 @@ final class SpaceView extends View {
     private void onTick() {
         long ms = System.currentTimeMillis();
         Demo.update(m, ms);
-        if (m.aboutOpen && ms - m.aboutMs >= ABOUT_MS) m.aboutOpen = false;
+        if (m.aboutOpen && ms - m.aboutMs >= ABOUT_MS) { m.aboutOpen = false; m.aboutEgg = false; }
         if (m.maximMode && ms - m.maximChangeMs >= Model.MAXIM_PERIOD_MS) m.maximPick(ms);                // a new maxim every 15 min
         if (m.topMode == 3) {                                                                              // the chart goes through the regions
             if (m.vcGet(m.vcShown, ms) == null) m.vcNext(ms);
@@ -111,14 +112,14 @@ final class SpaceView extends View {
                         / Math.min(getWidth() / (float) Renderer.W, getHeight() / (float) Renderer.H);
                 longDone = false;
                 h.removeCallbacks(longPress);
-                int delay = (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : zone == Z_BAR ? LONG_BAR_MS : zone == Z_STATS ? (int) Demo.PRESS_MS : LONG_MID_MS;
+                int delay = m.aboutOpen ? 5000 : (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : zone == Z_BAR ? LONG_BAR_MS : zone == Z_STATS ? (int) Demo.PRESS_MS : LONG_MID_MS;
                 h.postDelayed(longPress, delay);
                 return true;
             case MotionEvent.ACTION_UP:
                 h.removeCallbacks(longPress);
                 if (!longDone) {
                     if (zone == Z_CLOSE) { ((android.app.Activity) getContext()).moveTaskToBack(true); return true; }   // minimise: the app keeps running
-                    if (m.aboutOpen) { m.aboutOpen = false; invalidate(); return true; }       // any tap closes About
+                    if (m.aboutOpen) { m.aboutOpen = false; m.aboutEgg = false; invalidate(); return true; }       // any tap closes About
                     if (zone == Z_PREV) setPage((m.topMode + PAGES - 1) % PAGES);
                     else if (zone == Z_NEXT) setPage((m.topMode + 1) % PAGES);
                     else if (zone == Z_MID && m.topMode == 0) m.logoLocal = !m.logoLocal;     // logo page: UTC <-> local time

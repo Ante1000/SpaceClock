@@ -5,9 +5,9 @@ import java.util.Calendar;
 import java.util.TimeZone;
 
 public class PreviewHelper {
-    public static Object renderer(Typeface tf, Typeface italic, Bitmap b) { return new Renderer(tf, italic, b); }
+    public static Object renderer(Typeface tf, Typeface italic, Bitmap b, Bitmap egg) { return new Renderer(tf, italic, b, egg); }
     public static void draw(Object r, Canvas c, int w, int h, Object m) { ((Renderer) r).draw(c, w, h, (Model) m); }
-    public static final String[] NAMES = { "date", "bands", "alert", "lufstar", "stale", "logo", "chart", "storm1", "storm3", "maxim", "about", "logodig" };
+    public static final String[] NAMES = { "date", "bands", "alert", "lufstar", "stale", "logo", "chart", "storm1", "storm3", "maxim", "about", "logodig", "egg" };
 
     public static Object model(int variant) {
         Model m = new Model();
@@ -56,6 +56,7 @@ public class PreviewHelper {
         }
         if (variant == 10) { m.aboutOpen = true; }
         if (variant == 11) { m.topMode = 0; m.logoDigital = true; }
+        if (variant == 12) { m.aboutOpen = true; m.aboutEgg = true; }
         return m;
     }
 }

@@ -32,7 +32,7 @@ a **settings** screen and **About**.
 | long press the clock | SAN digits <-> normal digits |
 | hold the K / SFI / SN / B / X row for 5 s | demo of the alerts and the storm warnings |
 | tap the gear (left, above the lower line) | settings |
-| tap the `?` (right, above the lower line) | About (any tap closes it) |
+| tap the `?` (right, above the lower line) | About (any tap closes it; hold it for 5 s for a surprise) |
 | tap the small `x` in the top right corner | minimise the app (it keeps running in the background) |
 
 The screen stays on while the app is in front. Data: [hamqsl.com](https://www.hamqsl.com) (indices, alerts, every hour),

@@ -36,24 +36,25 @@ final class Renderer {
     private static final int SAN_W = 30, SAN_H = 36, SAN_STROKE = 5, SAN_DOT = 5, SAN_GAP = 6, SAN_COLON_GAP = 10;
 
     private final Typeface tf, tfItalic;
-    private final Bitmap logo;
+    private final Bitmap logo, egg;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rf = new RectF();
 
-    Renderer(Typeface tf, Typeface tfItalic, Bitmap logo) {
+    Renderer(Typeface tf, Typeface tfItalic, Bitmap logo, Bitmap egg) {
         this.tf = tf;
         this.tfItalic = tfItalic;
         this.logo = logo;
+        this.egg = egg;
         p.setTypeface(tf);
     }
 
     // ---- text: positions follow LVGL (label top-left, baseline = top + line_height - base_line) ----
     private static int lineH(int s) {
         switch (s) { case 7: return 5; case 8: return 10; case 10: return 11; case 12: return 15; case 14: return 16;
-                     case 16: return 18; case 26: return 29; default: return 52; }
+                     case 16: return 18; case 20: return 23; case 26: return 29; default: return 52; }
     }
     private static int baseL(int s) {
-        switch (s) { case 7: return 0; case 8: case 10: return 2; case 12: case 14: case 16: return 3; case 26: return 5; default: return 9; }
+        switch (s) { case 7: return 0; case 8: case 10: return 2; case 12: case 14: case 16: return 3; case 20: return 4; case 26: return 5; default: return 9; }
     }
 
     private float width(String s, int size) { p.setTextSize(size); return p.measureText(s); }
@@ -133,7 +134,7 @@ final class Renderer {
 
         final long now = m.nowMs;
         if (m.aboutOpen) {
-            drawAbout(c, now);
+            drawAbout(c, m, now);
         } else {
             fill(c, 22, 90, W - 44, 1, CAP_LINE);        // separators
             fill(c, 22, 168, W - 44, 1, CAP_LINE);
@@ -194,7 +195,18 @@ final class Renderer {
     }
 
     // ---- About ----
-    private void drawAbout(Canvas c, long now) {
+    private void drawAbout(Canvas c, Model m, long now) {
+        if (m.aboutEgg) {                                         // hold About for 5 s: the picture in the rounded frame
+            float h = 196, w = h * egg.getWidth() / egg.getHeight();
+            rf.set(24, 22, 24 + w, 22 + h);
+            p.setFilterBitmap(true);
+            c.drawBitmap(egg, null, rf, p);
+            float tx = 24 + w + 8, tw = W - 24 - tx;
+            int size = Math.max(width("good DX !", 26), width("88 and", 26)) <= tw ? 26 : 16;
+            text(c, "88 and", tx, 120 - lineH(size), size, MAXIM, 1, tw);
+            text(c, "good DX !", tx, 120, size, MAXIM, 1, tw);
+            return;
+        }
         p.setFilterBitmap(true);                                  // the logo has the colour of the capsule: it melts into the background
         rf.set(30, 22, 30 + 68, 22 + 68);
         c.drawBitmap(logo, null, rf, p);
@@ -371,7 +383,7 @@ final class Renderer {
         }
         // markers of the current UTC hour: a triangle pointing down above the column and one pointing up below it
         float mx = x0 + cal(now, false).get(Calendar.HOUR_OF_DAY) * 4 + 1.5f;
-        final int MARK = 0xFFBFBFBF;                                              // white darkened by 25 %
+        final int MARK = 0x80BFBFBF;                                              // white darkened by 25 %, 50 % transparent
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(1);
         p.setColor(MARK);
@@ -399,11 +411,22 @@ final class Renderer {
         final float bx = 160 - 27, by = 8, sz = 55;      // 55 x 55 px, centred in the middle field
         if (m.logoDigital) {                              // the digital clock instead of the dial: orange, the size of the date alone
             Calendar t = cal(now, m.logoLocal);
-            String hms = two(t.get(Calendar.HOUR_OF_DAY)) + ":" + two(t.get(Calendar.MINUTE)) + ":" + two(t.get(Calendar.SECOND));
+            final int FS = 20, GAP = 3;                   // one size larger than the date alone; a small space around the colons
+            String sh = two(t.get(Calendar.HOUR_OF_DAY)), sm = two(t.get(Calendar.MINUTE)), ss = two(t.get(Calendar.SECOND));
             String zone = m.logoLocal ? "LOC" : "UTC";
-            float wt = width(hms, 16), wz = width(zone, 10), total = wt + 4 + wz, x = 160 - total / 2f;
-            text(c, hms, x, 25, 16, HIGH, 0, wt);
-            text(c, zone, x + wt + 4, 25 + lineH(16) - baseL(16) - (lineH(10) - baseL(10)), 10, HIGH, 0, wz);
+            float wMax = 0;
+            for (char ch = '0'; ch <= '9'; ch++) wMax = Math.max(wMax, width(String.valueOf(ch), FS));
+            float wH = width(sh, FS), wM = width(sm, FS), wC = width(":", FS), wS = 2 * wMax, wz = width(zone, 10);
+            float total = wH + wC + wM + wC + wS + 4 * GAP + 4 + wz;            // the seconds have a fixed width: the row is re-centred only when the minute changes
+            float x = 160 - total / 2f;
+            final float y = 22;
+            float yz = y + lineH(FS) - baseL(FS) - (lineH(10) - baseL(10));      // the zone label on the same baseline
+            text(c, sh, x, y, FS, HIGH, 0, wH); x += wH + GAP;
+            text(c, ":", x, y, FS, HIGH, 0, wC); x += wC + GAP;
+            text(c, sm, x, y, FS, HIGH, 0, wM); x += wM + GAP;
+            text(c, ":", x, y, FS, HIGH, 0, wC); x += wC + GAP;
+            text(c, ss, x, y, FS, HIGH, 0, wS); x += wS + 4;
+            text(c, zone, x, yz, 10, HIGH, 0, wz);
             return;
         }
         rf.set(bx, by, bx + sz, by + sz);

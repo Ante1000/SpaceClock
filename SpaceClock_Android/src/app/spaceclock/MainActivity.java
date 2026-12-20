@@ -21,10 +21,13 @@ public class MainActivity extends Activity {
         Config.load(this);
         Typeface tf = Typeface.createFromAsset(getAssets(), "Montserrat.ttf");
         Typeface tfItalic = Typeface.createFromAsset(getAssets(), "Montserrat_Italic.ttf");
-        Bitmap logo;
+        Bitmap logo, egg;
         try {
             InputStream in = getAssets().open("logo.png");
             logo = BitmapFactory.decodeStream(in);
+            in.close();
+            in = getAssets().open("egg.png");
+            egg = BitmapFactory.decodeStream(in);
             in.close();
         } catch (IOException e) {
             throw new RuntimeException(e);
@@ -33,7 +36,7 @@ public class MainActivity extends Activity {
         model.maxims = readMaxims();
         data = new DataService(model);
         model.wake = data::poke;
-        view = new SpaceView(this, model, new Renderer(tf, tfItalic, logo));
+        view = new SpaceView(this, model, new Renderer(tf, tfItalic, logo, egg));
         setContentView(view);
     }
 

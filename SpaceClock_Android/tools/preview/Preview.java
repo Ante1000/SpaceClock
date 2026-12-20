@@ -10,7 +10,8 @@ public class Preview {
         Typeface tf = new Typeface(java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, new File(a[0])));
         Bitmap logo = new Bitmap(ImageIO.read(new File(a[1])));
         Typeface italic = new Typeface(java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT, new File(a[3])));
-        Object r = PreviewHelper.renderer(tf, italic, logo);
+        Bitmap egg = new Bitmap(ImageIO.read(new File(a[4])));
+        Object r = PreviewHelper.renderer(tf, italic, logo, egg);
         String[] names = PreviewHelper.NAMES;
         for (int i = 0; i < names.length; i++) {
             Object m = PreviewHelper.model(i);
