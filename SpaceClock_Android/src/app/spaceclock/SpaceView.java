@@ -14,6 +14,7 @@ final class SpaceView extends View {
     private static final int LONG_BAR_MS = 1200;      // long press on the bottom bar: maxims <-> beacon frequency and QTH
     private static final int PAGES = 4;               // 0 = logo, 1 = date + weather, 2 = bands, 3 = VOACAP chart
     private static final long VC_CHART_PERIOD_MS = 15000L;   // a new region in the chart every 15 s
+    private static final int ABOUT_HOLD_MS = 2000;   // hold About (or the ? icon) for 2 s: the picture
     private static final long ABOUT_MS = 60000L;      // About closes by itself after 60 s
 
     final Model m;
@@ -37,6 +38,7 @@ final class SpaceView extends View {
         tick = this::onTick;
         longPress = () -> {
             if (m.aboutOpen) { if (!m.aboutEgg) { longDone = true; m.aboutEgg = true; invalidate(); } return; }   // hold About: a surprise
+            if (zone == Z_ABOUT) { longDone = true; m.aboutOpen = true; m.aboutEgg = true; m.aboutMs = System.currentTimeMillis(); invalidate(); return; }   // hold the ? icon: the same, straight away
             if (zone == Z_CLOCK) { longDone = true; m.useSan = !m.useSan; invalidate(); }
             else if (zone == Z_PREV) { longDone = true; m.lufAltUntilMs = System.currentTimeMillis() + Model.LUF_ALT_MS; invalidate(); }   // *LUF (without foE) for 3 s
             else if (zone == Z_MID && m.topMode == 0) { longDone = true; m.logoDigital = !m.logoDigital; invalidate(); }   // dial <-> digital clock
@@ -112,7 +114,7 @@ final class SpaceView extends View {
                         / Math.min(getWidth() / (float) Renderer.W, getHeight() / (float) Renderer.H);
                 longDone = false;
                 h.removeCallbacks(longPress);
-                int delay = m.aboutOpen ? 5000 : (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : zone == Z_BAR ? LONG_BAR_MS : zone == Z_STATS ? (int) Demo.PRESS_MS : LONG_MID_MS;
+                int delay = (m.aboutOpen || zone == Z_ABOUT) ? ABOUT_HOLD_MS : (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : zone == Z_BAR ? LONG_BAR_MS : zone == Z_STATS ? (int) Demo.PRESS_MS : LONG_MID_MS;
                 h.postDelayed(longPress, delay);
                 return true;
             case MotionEvent.ACTION_UP:

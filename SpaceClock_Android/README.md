@@ -32,7 +32,7 @@ a **settings** screen and **About**.
 | long press the clock | SAN digits <-> normal digits |
 | hold the K / SFI / SN / B / X row for 5 s | demo of the alerts and the storm warnings |
 | tap the gear (left, above the lower line) | settings |
-| tap the `?` (right, above the lower line) | About (any tap closes it; hold it for 5 s for a surprise) |
+| tap the `?` (right, above the lower line) | About (any tap closes it; hold it, or the `?`, for 2 s for a surprise) |
 | tap the small `x` in the top right corner | minimise the app (it keeps running in the background) |
 
 The screen stays on while the app is in front. Data: [hamqsl.com](https://www.hamqsl.com) (indices, alerts, every hour),
@@ -72,5 +72,5 @@ after the observation, then `--`.
 
 ## Notes
 * d8 8.2 fails on anonymous classes compiled by javac 21 (MethodParameters attribute), so the code uses lambdas.
-* Font: Montserrat, (c) The Montserrat Project Authors, SIL Open Font License 1.1.
+* Fonts: Montserrat, (c) The Montserrat Project Authors, and Dancing Script, (c) The Dancing Script Project Authors, both SIL Open Font License 1.1.
 * Tested on a Galaxy S20 Ultra only. The settings screens are plain Android widgets in green (not drawn by `Renderer`).

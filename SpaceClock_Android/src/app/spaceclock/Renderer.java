@@ -35,14 +35,15 @@ final class Renderer {
         SEG_TOP | SEG_LEFT | SEG_RIGHT, SEG_RIGHT | SEG_BOTTOM };
     private static final int SAN_W = 30, SAN_H = 36, SAN_STROKE = 5, SAN_DOT = 5, SAN_GAP = 6, SAN_COLON_GAP = 10;
 
-    private final Typeface tf, tfItalic;
+    private final Typeface tf, tfItalic, tfScript;
     private final Bitmap logo, egg;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rf = new RectF();
 
-    Renderer(Typeface tf, Typeface tfItalic, Bitmap logo, Bitmap egg) {
+    Renderer(Typeface tf, Typeface tfItalic, Typeface tfScript, Bitmap logo, Bitmap egg) {
         this.tf = tf;
         this.tfItalic = tfItalic;
+        this.tfScript = tfScript;
         this.logo = logo;
         this.egg = egg;
         p.setTypeface(tf);
@@ -202,9 +203,16 @@ final class Renderer {
             p.setFilterBitmap(true);
             c.drawBitmap(egg, null, rf, p);
             float tx = 24 + w + 8, tw = W - 24 - tx;
-            int size = Math.max(width("good DX !", 26), width("88 and", 26)) <= tw ? 26 : 16;
-            text(c, "88 and", tx, 120 - lineH(size), size, MAXIM, 1, tw);
-            text(c, "good DX !", tx, 120, size, MAXIM, 1, tw);
+            p.setTypeface(tfScript);                                   // handwriting, as large as the room beside the picture allows
+            int size = 44;
+            while (size > 20 && Math.max(width("good DX !", size), width("88 and", size)) > tw) size -= 2;
+            p.setTextSize(size);
+            p.setColor(MAXIM);
+            p.setStyle(Paint.Style.FILL);
+            float b1 = 119 - 0.12f * size, b2 = b1 + 0.95f * size;
+            c.drawText("88 and", tx + (tw - p.measureText("88 and")) / 2f, b1, p);
+            c.drawText("good DX !", tx + (tw - p.measureText("good DX !")) / 2f, b2, p);
+            p.setTypeface(tf);
             return;
         }
         p.setFilterBitmap(true);                                  // the logo has the colour of the capsule: it melts into the background
@@ -214,11 +222,10 @@ final class Renderer {
         text(c, "Space Clock", 118, 22, 26, VALUE, 0, 190);
         text(c, "v1.1", 120, 56, 14, BLUE_CAP, 0, 180);
         text(c, "space weather + NCDXF", 120, 76, 12, BLUE_CAP, 0, 190);
-        String author = "Author: Alex Matczewski F4VTS / SP9SOY";
-        int as = width(author, 14) <= W - 32 ? 14 : 12;                           // a smaller size when the line would not fit
-        text(c, author, 16, as == 14 ? 108 : 109, as, VALUE, 1, W - 32);
-        text(c, "ante1000.github.io", 16, 128, 14, OK, 1, W - 32);
-        text(c, "alex.f4vts@gmail.com", 16, 146, 14, VALUE, 1, W - 32);
+        text(c, "Author:", 16, 97, 12, BLUE_CAP, 1, W - 32);
+        text(c, "Alex Matczewski F4VTS / SP9SOY", 16, 111, 14, VALUE, 1, W - 32);
+        text(c, "ante1000.github.io", 16, 131, 14, OK, 1, W - 32);
+        text(c, "alex.f4vts@gmail.com", 16, 149, 14, VALUE, 1, W - 32);
         text(c, "Acknowledgements:", 16, 170, 12, BLUE_CAP, 1, W - 32);
         text(c, "author of the VOACAP service script", 16, 185, 12, VALUE, 1, W - 32);
         text(c, "(openhamclock/voacap-service)", 16, 200, 12, VALUE, 1, W - 32);
@@ -421,12 +428,12 @@ final class Renderer {
             float x = 160 - total / 2f;
             final float y = 22;
             float yz = y + lineH(FS) - baseL(FS) - (lineH(10) - baseL(10));      // the zone label on the same baseline
-            text(c, sh, x, y, FS, HIGH, 0, wH); x += wH + GAP;
-            text(c, ":", x, y, FS, HIGH, 0, wC); x += wC + GAP;
-            text(c, sm, x, y, FS, HIGH, 0, wM); x += wM + GAP;
-            text(c, ":", x, y, FS, HIGH, 0, wC); x += wC + GAP;
-            text(c, ss, x, y, FS, HIGH, 0, wS); x += wS + 4;
-            text(c, zone, x, yz, 10, HIGH, 0, wz);
+            text(c, sh, x, y, FS, UNIT, 0, wH); x += wH + GAP;
+            text(c, ":", x, y, FS, UNIT, 0, wC); x += wC + GAP;
+            text(c, sm, x, y, FS, UNIT, 0, wM); x += wM + GAP;
+            text(c, ":", x, y, FS, UNIT, 0, wC); x += wC + GAP;
+            text(c, ss, x, y, FS, UNIT, 0, wS); x += wS + 4;
+            text(c, zone, x, yz, 10, UNIT, 0, wz);
             return;
         }
         rf.set(bx, by, bx + sz, by + sz);

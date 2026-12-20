@@ -21,6 +21,7 @@ public class MainActivity extends Activity {
         Config.load(this);
         Typeface tf = Typeface.createFromAsset(getAssets(), "Montserrat.ttf");
         Typeface tfItalic = Typeface.createFromAsset(getAssets(), "Montserrat_Italic.ttf");
+        Typeface tfScript = Typeface.createFromAsset(getAssets(), "DancingScript.ttf");
         Bitmap logo, egg;
         try {
             InputStream in = getAssets().open("logo.png");
@@ -36,7 +37,7 @@ public class MainActivity extends Activity {
         model.maxims = readMaxims();
         data = new DataService(model);
         model.wake = data::poke;
-        view = new SpaceView(this, model, new Renderer(tf, tfItalic, logo, egg));
+        view = new SpaceView(this, model, new Renderer(tf, tfItalic, tfScript, logo, egg));
         setContentView(view);
     }
 
