@@ -367,7 +367,14 @@ final class Renderer {
                 fill(c, x0 + h * 4, y0 + r * 5, 3, 4, col);
             }
         }
-        fill(c, x0 + cal(now, false).get(Calendar.HOUR_OF_DAY) * 4, 13, 3, 43, 0xB0B4BCC6);   // a grey vertical bar: the current UTC hour
+        // markers of the current UTC hour: a triangle pointing down above the column and one pointing up below it
+        float mx = x0 + cal(now, false).get(Calendar.HOUR_OF_DAY) * 4 + 1.5f;
+        Path tri = new Path();
+        tri.moveTo(mx - 3, 9); tri.lineTo(mx + 3, 9); tri.lineTo(mx, 14.5f); tri.close();
+        tri.moveTo(mx - 3, 62.5f); tri.lineTo(mx + 3, 62.5f); tri.lineTo(mx, 57.5f); tri.close();
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(VALUE);
+        c.drawPath(tri, p);
         String[] rowTxt = { "10", "15", "20", "40" };
         for (int k = 0; k < 4; k++) text(c, rowTxt[k], x0 - 3 - 20, y0 + 2 * k * 5 - 3, 10, VALUE, 2, 20);
         // region abbreviation in a half-transparent rounded capsule in the top right corner of the chart
