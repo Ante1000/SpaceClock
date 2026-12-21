@@ -91,6 +91,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         e.setText(value);
         e.setInputType(inputType);
         e.setSingleLine(true);
+        e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);      // the keyboard key says OK (Done), not Next
         e.setTextColor(Color.WHITE);
         e.setBackgroundColor(ROW);
         e.setPadding(dp(10), dp(8), dp(10), dp(8));
