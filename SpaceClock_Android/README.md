@@ -1,5 +1,7 @@
 # SpaceClock for Android
 
+**[⬇ Download](releases/SpaceClock_v1.4.2.apk)** (v1.4.2, a debug-signed APK, Android 5.0 and newer: allow installing from unknown sources)
+
 The SpaceClock screen as a phone app (landscape). It uses the same 320 x 240 layout as the [Freenove version](../Freenove_ESP32),
 scaled to fit the screen. Native Java, no Gradle and no libraries: just the Android SDK tools (see `build.sh`).
 
