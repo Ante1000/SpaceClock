@@ -199,7 +199,7 @@ final class Renderer {
             text(c, "?", W - 22 - 20, 150, 12, ICON, 2, 20);                  // About
             String net = m.netText == null ? "" : m.netText;
             if (net.isEmpty()) net = warning(now);                                // ENTER POSITION / CHOOSE IONOSOND take turns when nothing is loading
-            if (!m.online) drawPlane(c, 46, 155);                                 // no network: the messages start to the right of the aeroplane
+            if (!m.online) drawPlane(c, 46, 158);                                 // no network: the messages start to the right of the aeroplane
             text(c, net, m.online ? 40 : 58, 157, 8, UNIT, 0, 230);               // LOADING... / OK / errors, orange like "MHz"
             // the blue dot instead of the blue LED of the Freenove board: a short flash every 2 s in the storm mode
             boolean stormOn = (m.stormMode && m.stormMax > 0) || Demo.stormPhase(m, now);
