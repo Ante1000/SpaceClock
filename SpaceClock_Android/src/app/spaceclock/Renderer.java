@@ -274,9 +274,10 @@ final class Renderer {
         text(c, "Alex Matczewski F4VTS / SP9SOY", 16, 111, 14, VALUE, 1, W - 32);
         text(c, "ante1000.github.io", 16, 131, 14, OK, 1, W - 32);
         text(c, "alex.f4vts@gmail.com", 16, 149, 14, VALUE, 1, W - 32);
-        text(c, "Acknowledgements:", 16, 170, 12, BLUE_CAP, 1, W - 32);
-        text(c, "author of the VOACAP service script", 16, 185, 12, VALUE, 1, W - 32);
-        text(c, "(openhamclock/voacap-service)", 16, 200, 12, VALUE, 1, W - 32);
+        text(c, "Thanks to:", 16, 168, 12, BLUE_CAP, 1, W - 32);
+        text(c, "VOACAP: OH6BG, G. Hand, J. Watson", 16, 181, 12, VALUE, 1, W - 32);
+        text(c, "OpenHamClock voacap-service / OHB", 16, 194, 12, VALUE, 1, W - 32);
+        text(c, "KC2G ionosondes, NOAA SWPC, HAMQSL", 16, 207, 12, VALUE, 1, W - 32);
     }
 
 

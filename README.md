@@ -8,7 +8,7 @@ ESP32-S3 touch displays:
 |---|---|
 | [`SpaceClock_TouchBar/`](SpaceClock_TouchBar) | LilyGO T-Touch Bar (two 40x160 displays, two pages) |
 | [`Freenove_ESP32/`](Freenove_ESP32) | Freenove ESP32-S3 2.8" display, 320x240 landscape (one screen, on-screen settings menu, screenshots) |
-| [`SpaceClock_Android/`](SpaceClock_Android) | Android app (landscape phone), same 320x240 layout: logo clock, date + weather, indices, LUF / MUF, bands, NCDXF beacons, alerts, storm warnings, VOACAP chart, settings. [⬇ Download](SpaceClock_Android/releases/SpaceClock_v1.4.2.apk) |
+| [`SpaceClock_Android/`](SpaceClock_Android) | Android app (landscape phone), same 320x240 layout: logo clock, date + weather, indices, LUF / MUF, bands, NCDXF beacons, alerts, storm warnings, VOACAP chart, settings. [⬇ Download](SpaceClock_Android/releases/SpaceClock.apk) |
 
 Each folder has its own README with the wiring, build steps and touch controls.
 

@@ -29,7 +29,6 @@ final class Config {
     // QTH (decimal degrees, 3 decimals are enough); posSet is false until the user has entered the position
     static volatile double lat = 50.04, lon = 19.95;
     static volatile boolean posSet = false;
-    static volatile String call = "";                 // the user's callsign (kept in the settings; it is never sent anywhere)
     static volatile String stPrimary = "", stBackup = "";       // no ionosonde until the user chooses one
     static volatile boolean esNA = false;      // E sporadic alert: Europe (false) or North America (true)
     static volatile boolean stormOn = true;    // storm alert
@@ -89,7 +88,6 @@ final class Config {
         useF = p.getBoolean("useF", useF);
         tzCustom = p.getBoolean("tzCustom", tzCustom);
         tzOffsetMin = p.getInt("tzOff", tzOffsetMin);
-        call = p.getString("call", call);
         stPrimary = p.getString("st1", stPrimary);
         stBackup = p.getString("st2", stBackup);
         esNA = p.getBoolean("esNA", esNA);
@@ -112,7 +110,7 @@ final class Config {
 
     static synchronized void save(Context ctx) {
         SharedPreferences.Editor e = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit();
-        e.putFloat("lat", (float) lat).putFloat("lon", (float) lon).putBoolean("posSet", posSet).putBoolean("tzCustom", tzCustom).putInt("tzOff", tzOffsetMin).putString("st1", stPrimary).putString("st2", stBackup).putString("call", call);
+        e.putFloat("lat", (float) lat).putFloat("lon", (float) lon).putBoolean("posSet", posSet).putBoolean("tzCustom", tzCustom).putInt("tzOff", tzOffsetMin).putString("st1", stPrimary).putString("st2", stBackup);
         e.putBoolean("esNA", esNA).putBoolean("stormOn", stormOn);
         e.putInt("onHour", onHour).putInt("offHour", offHour).putBoolean("nightBlank", nightBlank).putInt("brightness", brightness);
         e.putString("vcUrl", vcUrl).putInt("vcPower", vcPower).putInt("vcMode", vcMode).putFloat("vcToa", vcToa);

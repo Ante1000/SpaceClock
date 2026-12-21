@@ -34,7 +34,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     private LinearLayout box;
     private ScrollView sv;
     private TextView vcHeader, lblBright, tvLoc, lblTz;
-    private EditText eCall, eLat, eLon, eUrl, ePower, eToa, eTz;
+    private EditText eLat, eLon, eUrl, ePower, eToa, eTz;
     private Spinner sSt1, sSt2, sEs, sMode, sOn, sOff, sTz;
     private CheckBox cStorm, cBlank;
     private SeekBar sbBright;
@@ -126,9 +126,6 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         box.addView(title);
 
         section("Location");
-        box.addView(label("Your callsign", 14, false));
-        eCall = edit(Config.call, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-        box.addView(eCall);
         box.addView(label("QTH latitude [deg, decimal, e.g. 50.040]", 14, false));
         eLat = edit(Config.posSet ? String.format(Locale.ENGLISH, "%.3f", Config.lat) : "", DEC);        // empty until the position is entered
         box.addView(eLat);
@@ -299,7 +296,6 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     }
 
     private void save() {
-        Config.call = eCall.getText().toString().trim().toUpperCase(Locale.ENGLISH);
         double la = parse(eLat, -90, 90), lo = parse(eLon, -180, 180);
         Config.posSet = !Double.isNaN(la) && !Double.isNaN(lo);               // an empty or wrong position: the screen asks for it
         if (Config.posSet) { Config.lat = la; Config.lon = lo; }

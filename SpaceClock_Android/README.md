@@ -1,6 +1,6 @@
 # SpaceClock for Android
 
-**[⬇ Download](releases/SpaceClock_v1.4.2.apk)** (v1.4.2, a debug-signed APK, Android 5.0 and newer: allow installing from unknown sources)
+**[⬇ Download](releases/SpaceClock.apk)** (always the latest, now v1.4.6, a debug-signed APK, Android 5.0 and newer: allow installing from unknown sources)
 
 The SpaceClock screen as a phone app (landscape). It uses the same 320 x 240 layout as the [Freenove version](../Freenove_ESP32),
 scaled to fit the screen. Native Java, no Gradle and no libraries: just the Android SDK tools (see `build.sh`).
@@ -56,7 +56,7 @@ left corner every 2 s (instead of the blue LED of the Freenove board), and every
 with the highest level, and the centre or more than two directions give just `STORM !`. Two checks in a row with all zeros end the storm mode.
 
 ## Settings
-The gear opens one long settings page (green, scroll down): your callsign, QTH latitude / longitude (3 decimals; the page shows the Maidenhead
+The gear opens one long settings page (green, scroll down): QTH latitude / longitude (3 decimals; the page shows the Maidenhead
 locator and the two nearest ionosondes, with a button that selects them), the nearest and the backup ionosonde (list from KC2G; none is
 chosen at first and the screen then says `CHOOSE IONOSOND`, an empty position says `ENTER POSITION`), the time zone (the phone's or an own
 offset from UTC), the region of the E sporadic alert (Europe / North America), storm alert on / off, **active hours** (start and stop, local
@@ -79,6 +79,13 @@ With a measured foE: `LUF = multiplier(day, SFI) * foE`. Without foE (`*LUF`): t
 and a day value from a foE model fitted to Pruhonice and Sopron; both are limited to the MUF. `*MHz` means the backup station
 was used. The code is ported from the Freenove version and checked against it (`tools/check`). The ionosonde data are shown for 3 h
 after the observation, then `--`.
+
+## Acknowledgements
+* **VOACAP:** Jari Perkiomaki OH6BG, Gregory Hand and Jim Watson (the propagation model and its HF port), and the OpenHamClock
+  [voacap-service](https://github.com/openhamclock/voacap-service) / OHB server (`ohb.hamclock.app`) that serves it. The HamClock protocol is by Elwood Downey WB0OEW.
+* **Ionosonde data:** KC2G (Andrew Rodland), built on the GIRO / Lowell Digital Ionogram Database stations (Pruhonice, Sopron, ...).
+* **Space weather:** NOAA SWPC and [HAMQSL.com](https://www.hamqsl.com) (N0NBH): please keep its credit and ask it no more often than once an hour.
+* **Natural noise:** ITU-R P.372 (ITU-R Study Group 3 reference code).
 
 ## Notes
 * d8 8.2 fails on anonymous classes compiled by javac 21 (MethodParameters attribute), so the code uses lambdas.
