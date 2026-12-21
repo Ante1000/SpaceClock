@@ -65,6 +65,7 @@ public class MainActivity extends Activity {
         view.startTicks();
         model.vcWanted = (model.topMode == 3);
         data.start();
+        data.refreshNow();                       // the clock is shown again (app opened, phone unlocked): one fresh download
     }
 
     @Override protected void onPause() {

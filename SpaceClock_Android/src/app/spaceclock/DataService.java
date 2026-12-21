@@ -26,6 +26,7 @@ final class DataService {
     private final Model m;
     private final Object lock = new Object();
     private volatile boolean running;
+    private volatile boolean forceReq;                          // the screen has just been shown again (unlock, app opened): download everything once
     private Thread thread;
 
     DataService(Model m) { this.m = m; }
@@ -44,6 +45,11 @@ final class DataService {
         thread = null;
     }
 
+    static final long FORCE_GAP_MS = 2L * 60000L;               // two forced downloads are at least this far apart
+
+    /** Asks for one download of everything now (the phone was asleep or locked); inside the active hours only, and not more often than every 2 min. */
+    void refreshNow() { forceReq = true; poke(); }
+
     /** Wakes the thread, e.g. when the chart page has just been opened. */
     void poke() { synchronized (lock) { lock.notifyAll(); } }
 
@@ -56,7 +62,8 @@ final class DataService {
     }
 
     private void loop() {
-        long wxNext = 0, ionoNext = 0, idxNext = 0, vcTry = 0;
+        long wxNext = 0, ionoNext = 0, idxNext = 0, vcTry = 0, lastForce = 0;
+        boolean wasIn = false;
         int cfgVersion = Config.version;
         try {
             while (running) {
@@ -66,7 +73,12 @@ final class DataService {
                     wxNext = 0; ionoNext = 0; idxNext = 0; vcTry = 0;
                     m.vcClear();
                 }
-                if (!Config.inWindow(now)) {                              // outside the active hours nothing is downloaded
+                boolean inWin = Config.inWindow(now);
+                boolean force = inWin && !wasIn;                          // the active hours have just begun: one download of everything
+                wasIn = inWin;
+                if (forceReq) { forceReq = false; if (inWin && now - lastForce >= FORCE_GAP_MS) force = true; }   // the screen was shown again after sleep / lock
+                if (force) { wxNext = 0; ionoNext = 0; idxNext = 0; vcTry = 0; lastForce = now; }
+                if (!inWin) {                                             // outside the active hours nothing is downloaded
                     synchronized (lock) { lock.wait(30000); }
                     continue;
                 }
