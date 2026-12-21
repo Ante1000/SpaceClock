@@ -12,6 +12,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -28,11 +29,11 @@ import java.util.Locale;
  * active hours, brightness, VOACAP (extra "page" = 1 scrolls to the VOACAP section: that is where a long press on the chart leads).
  * The WiFi and the time zone of the Freenove board are handled by Android itself.
  */
-public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChangeListener, TextWatcher {
+public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChangeListener, TextWatcher, AdapterView.OnItemSelectedListener {
     private static final int BG = 0xFF03280F, BORDER = 0xFF3CC864, TEXT = 0xFF96FFAA, ROW = 0xFF0C5A28;
     private LinearLayout box;
     private ScrollView sv;
-    private TextView vcHeader, lblBright, tvLoc;
+    private TextView vcHeader, lblBright, tvLoc, lblTz;
     private EditText eCall, eLat, eLon, eUrl, ePower, eToa, eTz;
     private Spinner sSt1, sSt2, sEs, sMode, sOn, sOff, sTz;
     private CheckBox cStorm, cBlank;
@@ -168,9 +169,12 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         box.addView(label("Local time is taken from", 14, false));
         sTz = spinner(new String[] { "The phone's time zone", "An own offset from UTC" }, Config.tzCustom ? 1 : 0);
         box.addView(sTz);
-        box.addView(label("Own offset from UTC [hours, e.g. 1, -5 or 5.5]", 14, false));
-        eTz = edit(String.format(Locale.ENGLISH, "%.1f", Config.tzOffsetMin / 60.0), DEC);
+        lblTz = label("Own offset from UTC [whole hours, e.g. 1 or -5]", 14, false);
+        box.addView(lblTz);
+        eTz = edit(String.valueOf(Math.round(Config.tzOffsetMin / 60.0)), InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);   // a whole number of hours
         box.addView(eTz);
+        sTz.setOnItemSelectedListener(this);
+        tzEnable();
 
         section("Active hours (local time)");
         String[] hours = new String[24];
@@ -244,6 +248,17 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     @Override public void onStartTrackingTouch(SeekBar sb) { }
     @Override public void onStopTrackingTouch(SeekBar sb) { }
 
+    // the own offset is greyed out (inactive) while the phone's time zone is chosen
+    private void tzEnable() {
+        boolean own = sTz.getSelectedItemPosition() == 1;
+        eTz.setEnabled(own);
+        eTz.setAlpha(own ? 1f : 0.35f);
+        lblTz.setAlpha(own ? 1f : 0.35f);
+    }
+
+    @Override public void onItemSelected(AdapterView<?> parent, View v, int pos, long id) { if (parent == sTz) tzEnable(); }
+    @Override public void onNothingSelected(AdapterView<?> parent) { }
+
     // the activity itself is the text watcher of the coordinates (the locator and the nearest ionosondes follow what is typed)
     @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
     @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
@@ -292,7 +307,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         Config.stPrimary = s1 == 0 ? "" : Config.STATIONS[s1 - 1][0];
         Config.stBackup = s2 == 0 ? "" : Config.STATIONS[s2 - 1][0];
         Config.tzCustom = sTz.getSelectedItemPosition() == 1;
-        Config.tzOffsetMin = (int) Math.round(num(eTz, Config.tzOffsetMin / 60.0, -12, 14) * 60);
+        Config.tzOffsetMin = (int) Math.round(num(eTz, Config.tzOffsetMin / 60.0, -12, 14)) * 60;       // whole hours
         Config.esNA = sEs.getSelectedItemPosition() == 1;
         Config.stormOn = cStorm.isChecked();
         Config.onHour = sOn.getSelectedItemPosition();
