@@ -107,5 +107,10 @@ one of the service, so the chart is about the path and the band, not about your 
   https://github.com/openhamclock/voacap-service), which in turn emulates the `fetchBandConditions` endpoint of Clear Sky Institute's HamClock.
   No code of that project is included here; the service runs on your own server, and the prediction itself is made by the VOACAP engine.
 
+* **VOACAP:** Jari Perkiomaki OH6BG, Gregory Hand and Jim Watson (the propagation model and its HF port); the HamClock protocol is by Elwood Downey WB0OEW.
+* **Ionosonde data:** KC2G (Andrew Rodland), built on the GIRO / Lowell Digital Ionogram Database stations (Pruhonice, Sopron, ...).
+* **Space weather:** NOAA SWPC and [HAMQSL.com](https://www.hamqsl.com) (N0NBH): please keep its credit and ask it no more often than once an hour.
+* **Natural noise:** ITU-R P.372 (ITU-R Study Group 3 reference code).
+
 The fonts `font_italic_12.c` (italic) and `font_tiny_7.c` (the LOC / UTC label on the logo) are generated from Montserrat (Copyright 2011 The Montserrat Project Authors,
 SIL Open Font License 1.1, https://openfontlicense.org). The maxims are in `ham_maxims.h`.
