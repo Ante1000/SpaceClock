@@ -58,9 +58,9 @@
  *   - lvgl 8.3.x or 8.4.x (NOT version 9) with the lv_conf.h from the folder "lvgl_config" of this sketch
  *     (overwrite libraries/lvgl/src/lv_conf.h with it when that file exists - it overrides every other lv_conf.h)
  *     (if the library has no lvgl/src/lv_conf.h, copy it next to the lvgl folder in Arduino/libraries)
- *   - TFT_eSPI 2.5.43 with the Freenove setup: in TFT_eSPI/User_Setup_Select.h enable only
- *       #include <../TFT_eSPI_Setups/FNK0104AB_2.8_240x320_ILI9341.h>
- *     (the setup files come from Libraries/FNK0104AB/TFT_eSPI_Setups_v1.3.zip)
+ *   - LovyanGFX 1.x (Library Manager, author lovyan03): the display driver; no setup file is needed, the pins are in the sketch.
+ *     (DISPLAY_LOVYANGFX 0 in the source switches back to TFT_eSPI 2.5.43 with the Freenove setup file
+ *     FNK0104AB_2.8_240x320_ILI9341.h from Libraries/FNK0104AB/TFT_eSPI_Setups_v1.3.zip - on the Arduino core 3.x it reset the board)
  *   The touch controller is read by a small software I2C (or through Wire, see TOUCH_SOFT_I2C); the RGB LED needs no library either.
  *
  * Arduino IDE: board "ESP32S3 Dev Module", Flash Size 16MB. Works with ESP32 core 2.0.x and 3.x.
@@ -85,7 +85,15 @@
 #if !TOUCH_SOFT_I2C
 #include <Wire.h>
 #endif
+// Display driver. LovyanGFX (default): on the Freenove board with the Arduino core 3.x TFT_eSPI.begin() made the next WiFi.mode() /
+// Wire.begin() reset the board (interrupt watchdog; found with a boot bisect), while LovyanGFX works. 0 = TFT_eSPI.
+#define DISPLAY_LOVYANGFX 1
+#if DISPLAY_LOVYANGFX
+#define LGFX_USE_V1
+#include <LovyanGFX.hpp>
+#else
 #include <TFT_eSPI.h>      // ILI9341 driver (Freenove setup selected in User_Setup_Select.h)
+#endif
 #include <lvgl.h>
 
 // The sketch needs these LVGL fonts and widgets. If one is missing, the lv_conf.h that LVGL really uses is not the one
@@ -359,8 +367,8 @@ static const char *HTTP_USER_AGENT  = "ESP32-SpaceClock";
 // ----------------------------------------------------------------------------
 //  Pins and board geometry (Freenove FNK0104B)
 // ----------------------------------------------------------------------------
-// TFT (ILI9341, SPI) pins come from the TFT_eSPI setup file; only the backlight is driven here (PWM).
-#define TFT_BL_PIN     45                       // backlight, active HIGH (same as TFT_BL in the TFT_eSPI setup)
+// TFT (ILI9341, SPI) pins: see the LGFX class below (LovyanGFX) or the TFT_eSPI setup file; only the backlight is driven here (PWM).
+#define TFT_BL_PIN     45                       // backlight, active HIGH
 #define I2C_SDA        16                       // FT6336U touch controller
 #define I2C_SCL        15
 #define TOUCH_INT_PIN  17
@@ -523,7 +531,60 @@ static int     clockHourEnd = 120;              // screen x where the hours of t
 enum Zone { Z_NONE, Z_PREV, Z_MID, Z_NEXT, Z_STATS, Z_CLOCK, Z_BAR_LEFT, Z_BAR_RIGHT, Z_GEAR, Z_ABOUT };
 
 // ----------------------------------------------------------------------------
+#if DISPLAY_LOVYANGFX
+// ILI9341V 240x320 on SPI2: MOSI 11, MISO 13, SCLK 12, CS 10, DC 46 (the same configuration as the Freenove / Random Nerd Tutorials
+// LovyanGFX example). The backlight (pin 45) and the touch controller are handled below, not by LovyanGFX.
+#define LGFX_INVERT      false                  // true when the colours are negated
+#define LGFX_RGB_ORDER   false                  // true when red and blue are swapped
+class LGFX : public lgfx::LGFX_Device {
+    lgfx::Panel_ILI9341 _panel;
+    lgfx::Bus_SPI       _bus;
+public:
+    LGFX() {
+        {   // SPI bus
+            auto cfg = _bus.config();
+            cfg.spi_host    = SPI2_HOST;
+            cfg.spi_mode    = 0;
+            cfg.freq_write  = 40000000;
+            cfg.freq_read   = 16000000;
+            cfg.spi_3wire   = false;
+            cfg.use_lock    = true;
+            cfg.dma_channel = SPI_DMA_CH_AUTO;
+            cfg.pin_sclk    = 12;
+            cfg.pin_mosi    = 11;
+            cfg.pin_miso    = 13;
+            cfg.pin_dc      = 46;
+            _bus.config(cfg);
+            _panel.setBus(&_bus);
+        }
+        {   // panel
+            auto cfg = _panel.config();
+            cfg.pin_cs           = 10;
+            cfg.pin_rst          = -1;          // RST is shared with the reset of the ESP32-S3
+            cfg.pin_busy         = -1;
+            cfg.memory_width     = 240;
+            cfg.memory_height    = 320;
+            cfg.panel_width      = 240;
+            cfg.panel_height     = 320;
+            cfg.offset_x         = 0;
+            cfg.offset_y         = 0;
+            cfg.offset_rotation  = 0;
+            cfg.dummy_read_pixel = 8;
+            cfg.dummy_read_bits  = 1;
+            cfg.readable         = true;
+            cfg.invert           = LGFX_INVERT;
+            cfg.rgb_order        = LGFX_RGB_ORDER;
+            cfg.dlen_16bit       = false;
+            cfg.bus_shared       = true;
+            _panel.config(cfg);
+        }
+        setPanel(&_panel);
+    }
+};
+static LGFX tft;
+#else
 TFT_eSPI tft = TFT_eSPI();
+#endif
 
 static lv_disp_draw_buf_t draw_buf;
 static lv_disp_drv_t      disp_drv;
@@ -1616,7 +1677,7 @@ static void netTask(void *)
 }
 
 // ----------------------------------------------------------------------------
-//  Display (TFT_eSPI + LVGL), backlight, touch
+//  Display (LovyanGFX or TFT_eSPI + LVGL), backlight, touch
 // ----------------------------------------------------------------------------
 // Display flushing (colors are swapped by pushColors(); lv_conf.h must have LV_COLOR_16_SWAP 0)
 static void my_disp_flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *color_p)
@@ -1624,8 +1685,12 @@ static void my_disp_flush(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t 
     const uint32_t w = (uint32_t)(area->x2 - area->x1 + 1);
     const uint32_t h = (uint32_t)(area->y2 - area->y1 + 1);
     tft.startWrite();
+#if DISPLAY_LOVYANGFX
+    tft.pushImage(area->x1, area->y1, (int32_t)w, (int32_t)h, (const lgfx::rgb565_t *)&color_p->full);   // LV_COLOR_16_SWAP 0
+#else
     tft.setAddrWindow(area->x1, area->y1, w, h);
     tft.pushColors((uint16_t *)&color_p->full, w * h, true);
+#endif
     tft.endWrite();
     lv_disp_flush_ready(drv);
 }
@@ -4395,7 +4460,11 @@ void setup()
     if (backlightLevel < BACKLIGHT_MIN) backlightLevel = BACKLIGHT_MIN;
 
     bootStep("tft.begin");
-    tft.begin();                                // init of the ILI9341
+#if DISPLAY_LOVYANGFX
+    tft.init();                                 // init of the ILI9341 (LovyanGFX)
+#else
+    tft.begin();                                // init of the ILI9341 (TFT_eSPI)
+#endif
     tft.setRotation(TFT_ROTATION);
     tft.fillScreen(TFT_BLACK);
     bootStep("tft ready");

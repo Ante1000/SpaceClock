@@ -69,8 +69,11 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 1. Arduino IDE, board **ESP32S3 Dev Module**, Flash 16 MB, **USB CDC On Boot: Enabled**, **PSRAM: OPI PSRAM** (ESP32 core 2.0.x or 3.x).
    Serial monitor 115200: the sketch prints `[BOOT] ...` lines at start; if the board resets in a loop, the last `[BOOT]` line before the
    reset shows the step that fails (`DEBUG_NO_NET 1` in the source starts it without the network task).
-2. Libraries (also zipped in the Freenove repository, `Libraries/FNK0104AB`): **lvgl 8.3.x/8.4.x**, **TFT_eSPI 2.5.43**.
-3. TFT_eSPI: in `User_Setup_Select.h` enable only the Freenove setup `FNK0104AB_2.8_240x320_ILI9341.h`.
+2. Libraries (Library Manager): **lvgl 8.3.x/8.4.x** and **LovyanGFX 1.x** (author lovyan03). The display pins are in the sketch, no setup file is needed.
+3. TFT_eSPI is no longer needed: on the Arduino core 3.x its `begin()` made the next `WiFi.mode()` / `Wire.begin()` reset the board on the Freenove
+   board (found with a boot bisect). `#define DISPLAY_LOVYANGFX 0` in the sketch brings it back (then use the setup `FNK0104AB_2.8_240x320_ILI9341.h`).
+   If the picture is upside down, change `TFT_ROTATION` to 3 and flip `TOUCH_INVERT_X` and `TOUCH_INVERT_Y`; if the colours are negated or red and
+   blue are swapped, change `LGFX_INVERT` / `LGFX_RGB_ORDER`.
 4. **lv_conf.h:** overwrite `libraries/lvgl/src/lv_conf.h` with `lvgl_config/lv_conf.h` (Freenove's lvgl zip ships its own
    file there, which overrides everything else). If there is no such file, copy it next to the `lvgl` folder.
    Without it the build stops with `lv_font_montserrat_20 was not declared` or `lv_keyboard_create was not declared`: the Montserrat
