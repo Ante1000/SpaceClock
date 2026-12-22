@@ -96,6 +96,14 @@
 #include "logo.h"          // SpaceClock logo (About screen)
 #include "ham_maxims.h"   // 180 ham radio maxims (long press on the bottom bar)
 
+// Boot trace on the serial monitor (115200): the last "[BOOT]" line before a reset shows the step that hangs or crashes
+#define DEBUG_NO_NET   0                        // 1 = do not start the network task (to find out whether it causes a reset loop)
+static void bootStep(const char *what)
+{
+    Serial.printf("[BOOT] %-14s t=%lu ms  free heap=%u\n", what, (unsigned long)millis(), (unsigned)ESP.getFreeHeap());
+    Serial.flush();                             // so that the line is not lost when the board resets right after it
+}
+
 extern "C" { extern const lv_font_t font_italic_12; }   // Montserrat Medium Italic 12 px (font_italic_12.c)
 extern "C" { extern const lv_font_t font_tiny_7; }      // Montserrat Medium 7 px, only L O C U T (font_tiny_7.c): "LOC" / "UTC" on the logo dial
 
@@ -1627,7 +1635,9 @@ static void touchReadCb(lv_indev_drv_t *, lv_indev_data_t *data)
 
 static void lvgl_port_init()
 {
+    bootStep("lvgl: init");
     lv_init();
+    bootStep("lvgl: buffer");
 
     const uint32_t lines = 40;                   // partial frame buffer: 40 lines
     frame_buf = (lv_color_t *)heap_caps_malloc(sizeof(lv_color_t) * UI_W * lines, MALLOC_CAP_8BIT);
@@ -1706,8 +1716,10 @@ static bool readTouch(int *x, int *y)
 
 static void touchInit()
 {
+    bootStep("touch: wire");
     Wire.begin(I2C_SDA, I2C_SCL);
     Wire.setClock(400000);
+    bootStep("touch: pins");
     pinMode(TOUCH_INT_PIN, INPUT);
     pinMode(TOUCH_RST_PIN, OUTPUT);
     digitalWrite(TOUCH_RST_PIN, LOW);
@@ -2219,6 +2231,7 @@ static void buildUi()
 
     sepA = mkSep();
     sepB = mkSep();
+    bootStep("ui: capsule");
 
     // ---- top row: LUF - MUF  MHz ----
     const lv_coord_t R = UI_W - SIDE_MARGIN;                       // right edge of the content
@@ -2230,7 +2243,9 @@ static void buildUi()
     lblUnit2  = inNormal(mkLabel(FONT_TINY, COL_UNIT, R - 40, 14, 30, LV_TEXT_ALIGN_LEFT, "MHz"));
     placeCaption(lblLufCap, lblUnit,  lblLuf, false);
     placeCaption(lblMufCap, lblUnit2, lblMuf, true);
+    bootStep("ui: top row");
     buildTopMid();
+    bootStep("ui: top middle");
     // an alert blinks over the middle field, on the baseline of the LUF / MUF readings
     const lv_coord_t unitY = 22 + (FONT_VALUE->line_height - FONT_VALUE->base_line) - 2 - (FONT_UNIT->line_height - FONT_UNIT->base_line);
     lblAlert  = mkLabel(FONT_UNIT, ALERT_COLOR, UI_W / 2 - 62, unitY, 124, LV_TEXT_ALIGN_CENTER, "");
@@ -2250,6 +2265,8 @@ static void buildUi()
     mkStat(statsRow, "SN",  &lblSnCap,  &lblSn);
     mkStat(statsRow, "B",   &lblBCap,   &lblB);
     mkStat(statsRow, "X",   &lblXrCap,  &lblXr);
+
+    bootStep("ui: stats row");
 
     // ---- clock ----
     lblTime = mkLabel(FONT_CLOCK, COL_VALUE, 10, 90, 300, LV_TEXT_ALIGN_CENTER, "--:--:--");   // shown until the RTC is set
@@ -2298,6 +2315,7 @@ static void buildUi()
 
     lblTimeCap = mkBold(FONT_SMALL, COL_CLOCK_CAPTION, UI_W / 2 - 80, 144, 160, LV_TEXT_ALIGN_CENTER, "RTC UTC", &lblTimeCap2);
 
+    bootStep("ui: clock");
     // ---- bottom bar: NCDXF band + beacon transmitting now ----
     lblBand   = inNormal(mkBold(FONT_STAT, COL_VALUE, SIDE_MARGIN - 6, 180, 110, LV_TEXT_ALIGN_LEFT, bandName[bandIdx], &lblBand2));
     inNormal(lblBand2);
@@ -2315,6 +2333,7 @@ static void buildUi()
     lv_obj_set_height(lblMaxim, 2 * FONT_MAXIM->line_height);
     lv_obj_add_flag(lblMaxim, LV_OBJ_FLAG_HIDDEN);
 
+    bootStep("ui: bottom bar");
     // ---- diagnostic mode (dark orange) ----
     lblDiagTag   = inDiag(mkLabel(FONT_UNIT,  COL_ORANGE_CAPTION, SIDE_MARGIN - 6, 18, 60, LV_TEXT_ALIGN_LEFT, "DIAG"));
     lblStormInfo = inDiag(mkLabel(FONT_UNIT,  COL_VALUE, R - 190, 14, 190, LV_TEXT_ALIGN_RIGHT, "C=--J LI=--"));   // CAPE / LI of the centre cell
@@ -2327,6 +2346,7 @@ static void buildUi()
     lblBright    = inDiag(mkLabel(FONT_SMALL, COL_ORANGE_CAPTION, R - 100, 202, 100, LV_TEXT_ALIGN_RIGHT, "Brightness 100%"));
     for (int i = 0; i < nDiag; i++) lv_obj_add_flag(diagObjs[i], LV_OBJ_FLAG_HIDDEN);
 
+    bootStep("ui: diag");
     // ---- storm warning (covers the bottom NCDXF field, hidden most of the time) ----
     cardStorm = lv_obj_create(lv_scr_act());
     lv_obj_remove_style_all(cardStorm);
@@ -4264,13 +4284,6 @@ static void handleTouch()
 }
 
 // ----------------------------------------------------------------------------
-// Boot trace on the serial monitor (115200): the last "[BOOT]" line before a reset shows the step that hangs or crashes
-#define DEBUG_NO_NET   0                        // 1 = do not start the network task (to find out whether it causes a reset loop)
-static void bootStep(const char *what)
-{
-    Serial.printf("[BOOT] %-14s t=%lu ms  free heap=%u\n", what, (unsigned long)millis(), (unsigned)ESP.getFreeHeap());
-}
-
 void setup()
 {
     Serial.begin(115200);
