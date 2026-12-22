@@ -71,6 +71,8 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 3. TFT_eSPI: in `User_Setup_Select.h` enable only the Freenove setup `FNK0104AB_2.8_240x320_ILI9341.h`.
 4. **lv_conf.h:** overwrite `libraries/lvgl/src/lv_conf.h` with `lvgl_config/lv_conf.h` (Freenove's lvgl zip ships its own
    file there, which overrides everything else). If there is no such file, copy it next to the `lvgl` folder.
+   Without it the build stops with `lv_font_montserrat_20 was not declared` or `lv_keyboard_create was not declared`: the Montserrat
+   fonts and the keyboard come from LVGL itself, but only if this `lv_conf.h` switches them on (the sketch has `#error` checks for it).
 5. WiFi, QTH, time zone, ionosondes and the other options are set in the on-screen settings menu (below); `WIFI_SSID` / `WIFI_PASSWORD`
    in the source are only defaults for a fresh board. Check the NTP servers in the source.
 6. Pins: touch SDA 16, SCL 15, RST 18, INT 17; backlight 45; RGB LED 42. If the touch coordinates are wrong in landscape,

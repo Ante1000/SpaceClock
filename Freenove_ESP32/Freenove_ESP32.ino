@@ -81,6 +81,17 @@
 #include <Wire.h>
 #include <TFT_eSPI.h>      // ILI9341 driver (Freenove setup selected in User_Setup_Select.h)
 #include <lvgl.h>
+
+// The sketch needs these LVGL fonts and widgets. If one is missing, the lv_conf.h that LVGL really uses is not the one
+// from lvgl_config/ (see the README, "lv_conf.h": it must replace libraries/lvgl/src/lv_conf.h).
+#if !(LV_FONT_MONTSERRAT_8 && LV_FONT_MONTSERRAT_10 && LV_FONT_MONTSERRAT_12 && LV_FONT_MONTSERRAT_14 && LV_FONT_MONTSERRAT_16 && \
+      LV_FONT_MONTSERRAT_20 && LV_FONT_MONTSERRAT_22 && LV_FONT_MONTSERRAT_24 && LV_FONT_MONTSERRAT_26 && LV_FONT_MONTSERRAT_28 && \
+      LV_FONT_MONTSERRAT_32 && LV_FONT_MONTSERRAT_36 && LV_FONT_MONTSERRAT_40 && LV_FONT_MONTSERRAT_48)
+#error "Missing Montserrat fonts: copy lvgl_config/lv_conf.h over libraries/lvgl/src/lv_conf.h (sizes 8 10 12 14 16 20 22 24 26 28 32 36 40 48 are needed)."
+#endif
+#if !(LV_USE_KEYBOARD && LV_USE_TEXTAREA && LV_USE_ROLLER && LV_USE_SLIDER && LV_USE_CHART && LV_USE_CANVAS)
+#error "Missing LVGL widgets: copy lvgl_config/lv_conf.h over libraries/lvgl/src/lv_conf.h (keyboard, textarea, roller, slider, chart, canvas are needed)."
+#endif
 #include "logo.h"          // SpaceClock logo (About screen)
 #include "ham_maxims.h"   // 180 ham radio maxims (long press on the bottom bar)
 
