@@ -1614,7 +1614,7 @@ static bool connectToWiFi()
     Serial.printf("[WIFI] SSID [%s] (%d chars), password %d chars\n", cfg.ssid, (int)strlen(cfg.ssid), (int)strlen(cfg.pass));
     if (!cfg.ssid[0] || strcmp(cfg.ssid, "YOUR_WIFI_SSID") == 0) {
         Serial.println("[WIFI] the SSID is still the placeholder YOUR_WIFI_SSID: enter your network in Settings (gear, bottom left)");
-        Serial.println("[WIFI] or put it in WIFI_SSID / WIFI_PASSWORD at the top of the sketch (a value saved in the flash wins over the sketch)");
+        Serial.println("[WIFI] or put it in WIFI_SSID / WIFI_PASSWORD at the top of the sketch (used until you type a name in Settings)");
         return false;
     }
     WiFi.persistent(false);                          // do not write the credentials to the flash on every connect
@@ -3546,13 +3546,19 @@ static void stormTextUpdate()
 //  Settings (kept in flash) and the settings menu
 // ----------------------------------------------------------------------------
 // Loads the settings from flash (the defaults of cfg stay for everything that was never saved)
+static bool wifiFromMenu = false;                  // the WiFi name / password were typed in Settings (they win over the sketch)
+
 static void settingsLoad()
 {
     prefs.begin("spaceclock", true);
-    String t = prefs.getString("ssid", cfg.ssid);
-    snprintf(cfg.ssid, sizeof(cfg.ssid), "%s", t.c_str());
-    t = prefs.getString("pass", cfg.pass);
-    snprintf(cfg.pass, sizeof(cfg.pass), "%s", t.c_str());
+    wifiFromMenu = prefs.getUChar("wifiUser", 0) != 0;
+    String t;
+    if (wifiFromMenu) {                              // otherwise WIFI_SSID / WIFI_PASSWORD from the sketch are used (and a placeholder
+        t = prefs.getString("ssid", cfg.ssid);       // saved by an older version cannot hide the values typed into the sketch)
+        snprintf(cfg.ssid, sizeof(cfg.ssid), "%s", t.c_str());
+        t = prefs.getString("pass", cfg.pass);
+        snprintf(cfg.pass, sizeof(cfg.pass), "%s", t.c_str());
+    }
     cfg.lat = prefs.getFloat("qthLat", cfg.lat);
     cfg.lon = prefs.getFloat("qthLon", cfg.lon);
     cfg.tz  = prefs.getUChar("tz", cfg.tz);
@@ -3612,6 +3618,7 @@ static void saveDisplayFlags()                       // the three long-press tog
 static void settingsSave()
 {
     prefs.begin("spaceclock", false);
+    prefs.putUChar("wifiUser", wifiFromMenu ? 1 : 0);
     prefs.putString("ssid", cfg.ssid);
     prefs.putString("pass", cfg.pass);
     prefs.putFloat("qthLat", cfg.lat);
@@ -3877,8 +3884,8 @@ static void editorKeyboardOkCb(lv_event_t *)
         settingsChanged |= CH_VOACAP;
         break;
     }
-    case SI_SSID: snprintf(cfg.ssid, sizeof(cfg.ssid), "%s", t); settingsChanged |= CH_WIFI; break;
-    case SI_PASS: snprintf(cfg.pass, sizeof(cfg.pass), "%s", t); settingsChanged |= CH_WIFI; break;
+    case SI_SSID: snprintf(cfg.ssid, sizeof(cfg.ssid), "%s", t); wifiFromMenu = true; settingsChanged |= CH_WIFI; break;
+    case SI_PASS: snprintf(cfg.pass, sizeof(cfg.pass), "%s", t); wifiFromMenu = true; settingsChanged |= CH_WIFI; break;
     case SI_LAT:
     case SI_LON: {
         float v;
