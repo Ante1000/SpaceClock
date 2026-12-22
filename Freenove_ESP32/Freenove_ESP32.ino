@@ -618,7 +618,7 @@ static bool      touchHeld = false;             // a finger is on the glass
 static bool      g_tdown = false;               // last touch sample (shared with the LVGL input device)
 static int       g_tx = 0, g_ty = 0;
 static bool      aboutShown   = false;          // the About screen is on the screen
-static lv_obj_t *aboutObjs[14];
+static lv_obj_t *aboutObjs[20];
 static int       nAbout       = 0;
 static void aboutOpen();
 static void aboutClose();
@@ -4323,6 +4323,46 @@ static void aboutOpen()
     lv_obj_set_pos(img, 30, 22);
     aboutObjs[nAbout++] = img;
 
+    // the hands of the logo (the same look as on the main screen, scaled to 68 px); the time of the moment the screen was opened
+    {
+        static lv_point_t pMin[2], pHour[2];
+        const time_t now = time(nullptr);
+        if (timeIsValid(now)) {
+            struct tm t;
+            if (logoLocal) localtime_r(&now, &t); else gmtime_r(&now, &t);
+            const float cx = SC_LOGO_W / 2.0f, cy = SC_LOGO_H / 2.0f, half = SC_LOGO_W / 2.0f;
+            const float aMin  = (float)t.tm_min * (2.0f * (float)M_PI / 60.0f);
+            const float aHour = (float)((t.tm_hour % 12) * 60 + t.tm_min) * (2.0f * (float)M_PI / 720.0f);
+            const float lMin = half * 236.0f / 325.0f, lHour = half * 158.0f * 0.8f / 325.0f;
+            pMin[0]  = { (lv_coord_t)lroundf(cx), (lv_coord_t)lroundf(cy) };
+            pMin[1]  = { (lv_coord_t)lroundf(cx + lMin * sinf(aMin)),   (lv_coord_t)lroundf(cy - lMin * cosf(aMin)) };
+            pHour[0] = { (lv_coord_t)lroundf(cx), (lv_coord_t)lroundf(cy) };
+            pHour[1] = { (lv_coord_t)lroundf(cx + lHour * sinf(aHour)), (lv_coord_t)lroundf(cy - lHour * cosf(aHour)) };
+            struct HandDef { lv_point_t *pts; int w; uint32_t col; lv_opa_t opa; };
+            const HandDef H[] = { { pMin, 5, 0x3C9BE0, LV_OPA_50 }, { pMin, 4, 0x3C9BE0, LV_OPA_COVER }, { pHour, 4, 0xFCF0E1, LV_OPA_COVER } };
+            for (const HandDef &h : H) {
+                lv_obj_t *ln = lv_line_create(lv_scr_act());
+                lv_obj_remove_style_all(ln);
+                lv_obj_set_pos(ln, 30, 22);                       // the points are relative to the logo
+                lv_obj_set_style_line_width(ln, h.w, 0);
+                lv_obj_set_style_line_color(ln, lv_color_hex(h.col), 0);
+                lv_obj_set_style_line_opa(ln, h.opa, 0);
+                lv_obj_set_style_line_rounded(ln, true, 0);
+                lv_line_set_points(ln, h.pts, 2);
+                aboutObjs[nAbout++] = ln;
+            }
+            lv_obj_t *hub = lv_obj_create(lv_scr_act());
+            lv_obj_remove_style_all(hub);
+            lv_obj_set_size(hub, 8, 8);
+            lv_obj_set_pos(hub, 30 + SC_LOGO_W / 2 - 4, 22 + SC_LOGO_H / 2 - 4);
+            lv_obj_set_style_radius(hub, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_bg_opa(hub, LV_OPA_COVER, 0);
+            lv_obj_set_style_bg_color(hub, lv_color_hex(0xFCF0E1), 0);
+            lv_obj_clear_flag(hub, LV_OBJ_FLAG_CLICKABLE);
+            aboutObjs[nAbout++] = hub;
+        }
+    }
+
     struct Line { const lv_font_t *f; uint32_t col; int x; int y; int w; lv_text_align_t al; const char *t; };
     const Line L[] = {
         { FONT_VALUE, COL_VALUE,        118, 22,  186, LV_TEXT_ALIGN_LEFT,   "SpaceClock" },
@@ -4336,7 +4376,7 @@ static void aboutOpen()
         { FONT_SMALL, COL_VALUE,        16,  200, UI_W - 32, LV_TEXT_ALIGN_CENTER, "(openhamclock/voacap-service)" },
     };
     for (const Line &l : L) {
-        if (nAbout >= 14) break;
+        if (nAbout >= 20) break;
         aboutObjs[nAbout++] = mkLabel(l.f, l.col, l.x, l.y, l.w, l.al, l.t);
     }
 }
