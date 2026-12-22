@@ -133,7 +133,7 @@ extern "C" { extern const lv_font_t font_tiny_7; }      // Montserrat Medium 7 p
 // local time (this time zone) and back. Beacons always use UTC.
 // The local time zone is also used for the download window and the display-off hours below.
 // set your local time parameters: default = index of a city in the list tzCity[] below
-// (2 = Paris, Berlin, Warsaw: "CET-1CEST,M3.5.0,M10.5.0/3"); it can be changed in the settings menu
+// (2 = Paris, Warsaw: "CET-1CEST,M3.5.0,M10.5.0/3"); it can be changed in the settings menu
 #define TZ_DEFAULT_INDEX 2
 #define TZ_LOCAL_STRING  (tzCity[cfg.tz].posix)
 
@@ -169,14 +169,14 @@ struct TzCity { const char *name; const char *posix; };
 static const TzCity tzCity[] = {
     { "London",                      "GMT0BST,M3.5.0/1,M10.5.0" },
     { "Lisbon",                      "WET0WEST,M3.5.0/1,M10.5.0" },
-    { "Paris, Berlin, Warsaw",       "CET-1CEST,M3.5.0,M10.5.0/3" },
-    { "Athens, Helsinki, Kyiv",      "EET-2EEST,M3.5.0/3,M10.5.0/4" },
+    { "Paris, Warsaw",       "CET-1CEST,M3.5.0,M10.5.0/3" },
+    { "Athens, Helsinki",      "EET-2EEST,M3.5.0/3,M10.5.0/4" },
     { "Istanbul",                    "<+03>-3" },
     { "Moscow",                      "MSK-3" },
     { "Dubai",                       "<+04>-4" },
     { "Delhi",                       "IST-5:30" },
     { "Bangkok",                     "<+07>-7" },
-    { "Beijing, Singapore",          "CST-8" },
+    { "Singapore",          "CST-8" },
     { "Tokyo, Seoul",                "JST-9" },
     { "Sydney",                      "AEST-10AEDT,M10.1.0,M4.1.0/3" },
     { "Auckland",                    "NZST-12NZDT,M9.5.0,M4.1.0/3" },
