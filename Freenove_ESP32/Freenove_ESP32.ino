@@ -375,12 +375,17 @@ static const char *HTTP_USER_AGENT  = "ESP32-SpaceClock";
 #define TOUCH_RST_PIN  18
 #define I2C_ADDR_FT6336U 0x38
 
+#if DISPLAY_LOVYANGFX
+#define TFT_ROTATION   3                        // landscape; LovyanGFX 3 = the same picture as TFT_eSPI rotation 1 (the Freenove demo)
+#else
 #define TFT_ROTATION   1                        // landscape (3 = the same turned by 180 degrees)
+#endif
 static const lv_coord_t UI_W = 320;
 static const lv_coord_t UI_H = 240;
 
-// Touch -> screen mapping for TFT_ROTATION 1 (as in the Freenove example: x = raw y, y = 240 - raw x).
-// If the touches are mirrored on your board, change these flags (and use TOUCH_DEBUG to see the numbers).
+// Touch -> screen mapping for the picture of TFT_eSPI rotation 1 = LovyanGFX rotation 3 (as in the Freenove example: x = raw y,
+// y = 240 - raw x). If you turn the picture by 180 degrees (TFT_ROTATION 1 with LovyanGFX, 3 with TFT_eSPI), flip both
+// TOUCH_INVERT flags. If the touches are mirrored on your board, change these flags (TOUCH_DEBUG 1 prints the numbers).
 #define TOUCH_SWAP_XY  1
 #define TOUCH_INVERT_X 0
 #define TOUCH_INVERT_Y 1
@@ -534,7 +539,7 @@ enum Zone { Z_NONE, Z_PREV, Z_MID, Z_NEXT, Z_STATS, Z_CLOCK, Z_BAR_LEFT, Z_BAR_R
 #if DISPLAY_LOVYANGFX
 // ILI9341V 240x320 on SPI2: MOSI 11, MISO 13, SCLK 12, CS 10, DC 46 (the same configuration as the Freenove / Random Nerd Tutorials
 // LovyanGFX example). The backlight (pin 45) and the touch controller are handled below, not by LovyanGFX.
-#define LGFX_INVERT      false                  // true when the colours are negated
+#define LGFX_INVERT      true                   // the panel of this board needs inverted colours (false: they come out negated)
 #define LGFX_RGB_ORDER   false                  // true when red and blue are swapped
 class LGFX : public lgfx::LGFX_Device {
     lgfx::Panel_ILI9341 _panel;
