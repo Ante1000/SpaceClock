@@ -66,7 +66,9 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 
 ## Build
 
-1. Arduino IDE, board **ESP32S3 Dev Module**, Flash 16 MB (ESP32 core 2.0.x or 3.x).
+1. Arduino IDE, board **ESP32S3 Dev Module**, Flash 16 MB, **USB CDC On Boot: Enabled**, **PSRAM: OPI PSRAM** (ESP32 core 2.0.x or 3.x).
+   Serial monitor 115200: the sketch prints `[BOOT] ...` lines at start; if the board resets in a loop, the last `[BOOT]` line before the
+   reset shows the step that fails (`DEBUG_NO_NET 1` in the source starts it without the network task).
 2. Libraries (also zipped in the Freenove repository, `Libraries/FNK0104AB`): **lvgl 8.3.x/8.4.x**, **TFT_eSPI 2.5.43**.
 3. TFT_eSPI: in `User_Setup_Select.h` enable only the Freenove setup `FNK0104AB_2.8_240x320_ILI9341.h`.
 4. **lv_conf.h:** overwrite `libraries/lvgl/src/lv_conf.h` with `lvgl_config/lv_conf.h` (Freenove's lvgl zip ships its own

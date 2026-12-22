@@ -77,6 +77,7 @@
 #include <esp_timer.h>
 #include <esp_sntp.h>
 #include <esp_sleep.h>
+#include <esp_system.h>
 #include <Preferences.h>
 #include <Wire.h>
 #include <TFT_eSPI.h>      // ILI9341 driver (Freenove setup selected in User_Setup_Select.h)
@@ -4263,11 +4264,22 @@ static void handleTouch()
 }
 
 // ----------------------------------------------------------------------------
+// Boot trace on the serial monitor (115200): the last "[BOOT]" line before a reset shows the step that hangs or crashes
+#define DEBUG_NO_NET   0                        // 1 = do not start the network task (to find out whether it causes a reset loop)
+static void bootStep(const char *what)
+{
+    Serial.printf("[BOOT] %-14s t=%lu ms  free heap=%u\n", what, (unsigned long)millis(), (unsigned)ESP.getFreeHeap());
+}
+
 void setup()
 {
     Serial.begin(115200);
+    delay(300);
+    Serial.printf("\n[BOOT] SpaceClock start, reset reason %d, flash %u MB, PSRAM %u KB\n",
+                  (int)esp_reset_reason(), (unsigned)(ESP.getFlashChipSize() >> 20), (unsigned)(ESP.getPsramSize() >> 10));
 
     settingsLoad();                             // WiFi, QTH, time zone, stations, hours ... from flash
+    bootStep("settings");
 
     neopixelWrite(STORM_LED_PIN, 0, 0, 0);      // RGB LED off
 
@@ -4276,18 +4288,25 @@ void setup()
     prefs.end();
     if (backlightLevel < BACKLIGHT_MIN) backlightLevel = BACKLIGHT_MIN;
 
+    bootStep("tft.begin");
     tft.begin();                                // init of the ILI9341
     tft.setRotation(TFT_ROTATION);
     tft.fillScreen(TFT_BLACK);
+    bootStep("tft ready");
     backlightInit();
     backlightWrite(backlightLevel);
     backlightApplied = backlightLevel;
+    bootStep("backlight");
 
     touchInit();
+    bootStep("touch");
 
     lvgl_port_init();
+    bootStep("lvgl");
     buildUi();
+    bootStep("buildUi");
     showSolarData(NAN, NAN, -1, -1, -1, NAN, "", false, 0, false);
+    bootStep("first draw");
 
     // The RTC runs on UTC; the TZ variable only matters for localtime_r() (local clock, download window)
     setenv("TZ", TZ_LOCAL_STRING, 1);
@@ -4304,11 +4323,15 @@ void setup()
     sntp_set_time_sync_notification_cb(ntpSyncCallback);
 
     // Background network task; first session: set the RTC and download all the data
+#if !DEBUG_NO_NET
     xTaskCreatePinnedToCore(netTask, "net", 16384, NULL, 1, &netTaskHandle, 0);
     requestNet(REQ_NTP | REQ_IONO | REQ_INDICES | REQ_STORM);   // the first check also fills CAPE / LI and the weather (VOACAP: only when its page is shown)
+#endif
+    bootStep("net task");
 
     updateClock();
     updateBeacon(true);
+    bootStep("setup done");
 }
 
 // Display off in the night hours (local time), otherwise the stored brightness
