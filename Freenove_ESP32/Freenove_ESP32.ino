@@ -61,7 +61,7 @@
  *   - TFT_eSPI 2.5.43 with the Freenove setup: in TFT_eSPI/User_Setup_Select.h enable only
  *       #include <../TFT_eSPI_Setups/FNK0104AB_2.8_240x320_ILI9341.h>
  *     (the setup files come from Libraries/FNK0104AB/TFT_eSPI_Setups_v1.3.zip)
- *   The touch controller is read directly through Wire (no extra library); the RGB LED needs no library either.
+ *   The touch controller is read by a small software I2C (or through Wire, see TOUCH_SOFT_I2C); the RGB LED needs no library either.
  *
  * Arduino IDE: board "ESP32S3 Dev Module", Flash Size 16MB. Works with ESP32 core 2.0.x and 3.x.
  */
@@ -79,7 +79,12 @@
 #include <esp_sleep.h>
 #include <esp_system.h>
 #include <Preferences.h>
+// The boot trace showed the board resetting (interrupt watchdog) inside Wire.begin() on the Freenove board, so the FT6336U
+// touch controller is read with a small software (bit-banged) I2C by default. 0 = the hardware I2C of the Arduino core (Wire).
+#define TOUCH_SOFT_I2C 1
+#if !TOUCH_SOFT_I2C
 #include <Wire.h>
+#endif
 #include <TFT_eSPI.h>      // ILI9341 driver (Freenove setup selected in User_Setup_Select.h)
 #include <lvgl.h>
 
@@ -1684,17 +1689,99 @@ static void backlightWrite(int v)
 
 // FT6336U: one burst read of TD_STATUS and the first touch point (registers 0x02..0x06).
 // Returns true while a finger is on the glass; x / y are in screen coordinates (landscape).
-static bool readTouch(int *x, int *y)
+#if TOUCH_SOFT_I2C
+// ---- software I2C (open-drain pins with the internal pull-ups, about 100 kHz) ----
+#define SI2C_HALF_US 4
+static inline void siSda(bool v) { digitalWrite(I2C_SDA, v ? HIGH : LOW); }
+static inline void siScl(bool v) { digitalWrite(I2C_SCL, v ? HIGH : LOW); }
+static inline void siWait() { delayMicroseconds(SI2C_HALF_US); }
+static void siInit()
+{
+    pinMode(I2C_SDA, OUTPUT_OPEN_DRAIN | PULLUP);
+    pinMode(I2C_SCL, OUTPUT_OPEN_DRAIN | PULLUP);
+    siSda(true);
+    siScl(true);
+    // free a bus that a slave may hold low (nine clock pulses, then a stop)
+    for (int i = 0; i < 9 && digitalRead(I2C_SDA) == LOW; i++) { siScl(false); siWait(); siScl(true); siWait(); }
+    siSda(false); siWait(); siSda(true); siWait();
+}
+static bool siClockHigh()                                   // SCL high, waits for a slave that stretches the clock
+{
+    siScl(true);
+    for (int i = 0; i < 200 && digitalRead(I2C_SCL) == LOW; i++) delayMicroseconds(5);
+    return digitalRead(I2C_SCL) == HIGH;
+}
+static void siStart() { siSda(true); siClockHigh(); siWait(); siSda(false); siWait(); siScl(false); siWait(); }
+static void siStop()  { siSda(false); siWait(); siClockHigh(); siWait(); siSda(true); siWait(); }
+static bool siWrite(uint8_t b)                              // true = the slave answered with ACK
+{
+    for (int i = 7; i >= 0; i--) {
+        siSda((b >> i) & 1);
+        siWait();
+        siClockHigh();
+        siWait();
+        siScl(false);
+    }
+    siSda(true);                                            // release SDA for the ACK bit
+    siWait();
+    siClockHigh();
+    siWait();
+    const bool ack = (digitalRead(I2C_SDA) == LOW);
+    siScl(false);
+    siWait();
+    return ack;
+}
+static uint8_t siRead(bool ack)
+{
+    uint8_t b = 0;
+    siSda(true);
+    for (int i = 0; i < 8; i++) {
+        siWait();
+        siClockHigh();
+        siWait();
+        b = (uint8_t)((b << 1) | (digitalRead(I2C_SDA) == HIGH ? 1 : 0));
+        siScl(false);
+    }
+    siSda(!ack);                                            // ACK = SDA low
+    siWait();
+    siClockHigh();
+    siWait();
+    siScl(false);
+    siSda(true);
+    return b;
+}
+// reads n registers of the touch controller starting at reg; false when it does not answer
+static bool touchReadRegs(uint8_t reg, uint8_t *buf, int n)
+{
+    siStart();
+    if (!siWrite((uint8_t)(I2C_ADDR_FT6336U << 1)) || !siWrite(reg)) { siStop(); return false; }
+    siStart();                                              // repeated start
+    if (!siWrite((uint8_t)((I2C_ADDR_FT6336U << 1) | 1))) { siStop(); return false; }
+    for (int i = 0; i < n; i++) buf[i] = siRead(i < n - 1);
+    siStop();
+    return true;
+}
+#else
+static bool touchReadRegs(uint8_t reg, uint8_t *buf, int n)
 {
     Wire.beginTransmission(I2C_ADDR_FT6336U);
-    Wire.write(0x02);
+    Wire.write(reg);
     if (Wire.endTransmission(false) != 0) return false;
-    if (Wire.requestFrom(I2C_ADDR_FT6336U, 5) != 5) return false;
-    const uint8_t td = Wire.read() & 0x0F;
-    const uint8_t xh = Wire.read();
-    const uint8_t xl = Wire.read();
-    const uint8_t yh = Wire.read();
-    const uint8_t yl = Wire.read();
+    if (Wire.requestFrom((uint8_t)I2C_ADDR_FT6336U, (uint8_t)n) != n) return false;
+    for (int i = 0; i < n; i++) buf[i] = Wire.read();
+    return true;
+}
+#endif
+
+static bool readTouch(int *x, int *y)
+{
+    uint8_t r[5];
+    if (!touchReadRegs(0x02, r, 5)) return false;
+    const uint8_t td = r[0] & 0x0F;
+    const uint8_t xh = r[1];
+    const uint8_t xl = r[2];
+    const uint8_t yh = r[3];
+    const uint8_t yl = r[4];
     if (td == 0 || td > 2) return false;
     const int rx = ((xh & 0x0F) << 8) | xl;      // raw: 0..239 (short axis)
     const int ry = ((yh & 0x0F) << 8) | yl;      // raw: 0..319 (long axis)
@@ -1716,8 +1803,7 @@ static bool readTouch(int *x, int *y)
 
 static void touchInit()
 {
-    // The touch controller is reset first, so that it cannot hold the I2C lines while the I2C driver is started
-    // (the boot trace showed the board resetting inside Wire.begin()).
+    // The touch controller is reset first, then the I2C bus is started (software I2C by default, see TOUCH_SOFT_I2C)
     bootStep("touch: reset");
     pinMode(TOUCH_INT_PIN, INPUT);
     pinMode(TOUCH_RST_PIN, OUTPUT);
@@ -1725,11 +1811,14 @@ static void touchInit()
     delay(10);
     digitalWrite(TOUCH_RST_PIN, HIGH);
     delay(300);
-    bootStep("touch: wire");
+    bootStep("touch: bus");
+#if TOUCH_SOFT_I2C
+    siInit();
+#else
     Wire.begin(I2C_SDA, I2C_SCL);
-    bootStep("touch: begin");
     Wire.setClock(400000);
-    bootStep("touch: clock");
+#endif
+    bootStep("touch: ready");
 }
 
 // ----------------------------------------------------------------------------
