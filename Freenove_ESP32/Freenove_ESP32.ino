@@ -4038,7 +4038,7 @@ static void openKeyboardEditor(int id)
                "Minimum take-off angle [deg], 0 ... 60";
     }
     edErr = setLabel(ovRoot, FONT_SMALL, COL_SET_TEXT, hint);
-    lv_obj_set_pos(edErr, 10, 73);
+    lv_obj_set_pos(edErr, 10, 70); //Position of comment below imput field
 }
 
 // Roller picker (time zone, ionosonde stations, hours)
