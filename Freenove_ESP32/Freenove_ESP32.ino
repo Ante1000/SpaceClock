@@ -436,7 +436,7 @@ static const lv_coord_t UI_H = 240;
 #define COL_HIGH       0xFF8C00                 // bright orange: a "high" value in the indices row
 #define COL_STORM_BAND 0x6E0000                 // background of a level 3 storm warning
 
-#define UNIT_Y_ADJ    14                        // px: moves the small "MHz" down (+) / up (-) against the LUF / MUF captions
+#define UNIT_Y_ADJ    12                        // px: moves the small "MHz" down (+) / up (-) against the LUF / MUF captions
 #define FONT_TINY     (&lv_font_montserrat_8)   // "MHz" behind the LUF / MUF captions
 #define FONT_CAPTION  (&lv_font_montserrat_10)  // LUF / MUF / K / SFI captions
 #define FONT_SMALL    (&lv_font_montserrat_12)  // clock caption, band frequency, QTH
@@ -3952,8 +3952,8 @@ static void editorSliderCb(lv_event_t *)
     if (edValLbl) lv_label_set_text(edValLbl, b);
 }
 
-#define KB_H_TEXT  58                           // px: height of the text keyboard (was 115)
-#define KB_H_NUM   60                           // px: height of the numeric keyboard (was 120)
+#define KB_H_TEXT  115                           // px: height of the text keyboard (was 115)
+#define KB_H_NUM   120                           // px: height of the numeric keyboard (was 120)
 
 static void styleKeyboard(lv_obj_t *kb)
 {
@@ -4014,7 +4014,7 @@ static void openKeyboardEditor(int id)
 
     edKb = lv_keyboard_create(ovRoot);
     lv_obj_set_size(edKb, UI_W, number ? KB_H_NUM : KB_H_TEXT);   // height of the keyboard (4 rows)
-    lv_obj_set_pos(edKb, 0, 46);
+    lv_obj_set_pos(edKb, 0, 86);
     lv_obj_set_style_pad_all(edKb, 2, 0);
     lv_obj_set_style_pad_gap(edKb, 2, 0);
     lv_keyboard_set_mode(edKb, number ? LV_KEYBOARD_MODE_NUMBER : ((region && edStep == 0) ? LV_KEYBOARD_MODE_TEXT_UPPER : LV_KEYBOARD_MODE_TEXT_LOWER));
