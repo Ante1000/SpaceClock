@@ -1716,16 +1716,20 @@ static bool readTouch(int *x, int *y)
 
 static void touchInit()
 {
-    bootStep("touch: wire");
-    Wire.begin(I2C_SDA, I2C_SCL);
-    Wire.setClock(400000);
-    bootStep("touch: pins");
+    // The touch controller is reset first, so that it cannot hold the I2C lines while the I2C driver is started
+    // (the boot trace showed the board resetting inside Wire.begin()).
+    bootStep("touch: reset");
     pinMode(TOUCH_INT_PIN, INPUT);
     pinMode(TOUCH_RST_PIN, OUTPUT);
     digitalWrite(TOUCH_RST_PIN, LOW);
     delay(10);
     digitalWrite(TOUCH_RST_PIN, HIGH);
     delay(300);
+    bootStep("touch: wire");
+    Wire.begin(I2C_SDA, I2C_SCL);
+    bootStep("touch: begin");
+    Wire.setClock(400000);
+    bootStep("touch: clock");
 }
 
 // ----------------------------------------------------------------------------
