@@ -415,8 +415,8 @@ static const lv_coord_t UI_H = 240;
 //  Look
 // ----------------------------------------------------------------------------
 // normal view - navy
-#define COL_SCREEN_BG      0x00060E             // outside the capsule
-#define COL_CAP_BG         0x000D1C             // dark navy (the logo bitmaps are drawn on this colour)
+#define COL_SCREEN_BG      0x000308             // outside the capsule
+#define COL_CAP_BG         0x00060F             // dark navy (the logo bitmaps are drawn on this colour)
 #define COL_CAP_BORDER     0x4678B4
 #define COL_CAP_LINE       0x28507D             // thin separator lines
 #define COL_BLUE_CAPTION   0x93B8F2             // LUF/MUF/K/SFI captions
@@ -436,7 +436,7 @@ static const lv_coord_t UI_H = 240;
 #define COL_HIGH       0xFF8C00                 // bright orange: a "high" value in the indices row
 #define COL_STORM_BAND 0x6E0000                 // background of a level 3 storm warning
 
-#define UNIT_Y_ADJ    2                         // px: moves the small "MHz" down (+) / up (-) against the LUF / MUF captions
+#define UNIT_Y_ADJ    14                        // px: moves the small "MHz" down (+) / up (-) against the LUF / MUF captions
 #define FONT_TINY     (&lv_font_montserrat_8)   // "MHz" behind the LUF / MUF captions
 #define FONT_CAPTION  (&lv_font_montserrat_10)  // LUF / MUF / K / SFI captions
 #define FONT_SMALL    (&lv_font_montserrat_12)  // clock caption, band frequency, QTH
@@ -3646,11 +3646,11 @@ static void settingsSave()
 }
 
 // ---- the settings menu (green) ----
-#define COL_SET_SCREEN  0x000D05
-#define COL_SET_BG      0x021408
+#define COL_SET_SCREEN  0x000702
+#define COL_SET_BG      0x010A04
 #define COL_SET_BORDER  0x3CC864
 #define COL_SET_TEXT    0x96FFAA
-#define COL_SET_ROW     0x083A1A
+#define COL_SET_ROW     0x052410
 #define SET_LIST_Y      34
 #define SET_LIST_H      156                      // 6 rows of 26 px: one page
 #define SET_ROW_H        26
@@ -3972,8 +3972,8 @@ static void openKeyboardEditor(int id)
     const bool number = region ? (edStep >= 2) : (id == SI_LAT || id == SI_LON || id == SI_VC_POW || id == SI_VC_TOA);
 
     edTa = lv_textarea_create(ovRoot);
-    lv_obj_set_pos(edTa, 8, 4);
-    lv_obj_set_size(edTa, 236, 34);
+    lv_obj_set_pos(edTa, 8, 2);
+    lv_obj_set_size(edTa, 236, 30);
     lv_textarea_set_one_line(edTa, true);
     lv_obj_set_style_text_font(edTa, FONT_UNIT, 0);
     lv_obj_set_style_bg_color(edTa, lv_color_hex(0x000000), 0);
@@ -4004,11 +4004,11 @@ static void openKeyboardEditor(int id)
     }
     lv_textarea_set_text(edTa, cur);
 
-    setButton(ovRoot, "Cancel", 250, 4, 62, 34, editorCancelCb, 0);
+    setButton(ovRoot, "Cancel", 250, 2, 62, 30, editorCancelCb, 0);
 
     edKb = lv_keyboard_create(ovRoot);
-    lv_obj_set_size(edKb, UI_W, UI_H - 66 - 8);       // 8 px free at the bottom: the whole keyboard is visible
-    lv_obj_set_pos(edKb, 0, 64);
+    lv_obj_set_size(edKb, UI_W, 150);                 // 4 rows; ends at y = 194, so the whole keyboard is on the screen
+    lv_obj_set_pos(edKb, 0, 46);
     lv_obj_set_style_pad_all(edKb, 2, 0);
     lv_obj_set_style_pad_gap(edKb, 2, 0);
     lv_keyboard_set_mode(edKb, number ? LV_KEYBOARD_MODE_NUMBER : ((region && edStep == 0) ? LV_KEYBOARD_MODE_TEXT_UPPER : LV_KEYBOARD_MODE_TEXT_LOWER));
@@ -4031,7 +4031,7 @@ static void openKeyboardEditor(int id)
                "Minimum take-off angle [deg], 0 ... 60";
     }
     edErr = setLabel(ovRoot, FONT_SMALL, COL_SET_TEXT, hint);
-    lv_obj_set_pos(edErr, 10, 44);
+    lv_obj_set_pos(edErr, 10, 33);
 }
 
 // Roller picker (time zone, ionosonde stations, hours)
