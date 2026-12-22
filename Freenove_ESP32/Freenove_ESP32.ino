@@ -3961,6 +3961,8 @@ static void styleKeyboard(lv_obj_t *kb)
     lv_obj_set_style_border_width(kb, 1, LV_PART_ITEMS);
     lv_obj_set_style_bg_color(kb, lv_color_hex(COL_SET_BORDER), LV_PART_ITEMS | LV_STATE_PRESSED);
     lv_obj_set_style_bg_color(kb, lv_color_hex(COL_SET_ROW), LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_set_style_text_color(kb, lv_color_hex(0xFFD400), LV_PART_ITEMS | LV_STATE_CHECKED);   // function keys (ABC, 1#, arrows, OK) in yellow
+    lv_obj_set_style_text_color(kb, lv_color_hex(0xFFD400), LV_PART_ITEMS | LV_STATE_CHECKED | LV_STATE_PRESSED);
 }
 
 // Text (SSID, password) or number (QTH) editor with the on-screen keyboard
@@ -3972,8 +3974,8 @@ static void openKeyboardEditor(int id)
     const bool number = region ? (edStep >= 2) : (id == SI_LAT || id == SI_LON || id == SI_VC_POW || id == SI_VC_TOA);
 
     edTa = lv_textarea_create(ovRoot);
-    lv_obj_set_pos(edTa, 8, 2);
-    lv_obj_set_size(edTa, 236, 30);
+    lv_obj_set_pos(edTa, 6, 2);
+    lv_obj_set_size(edTa, 186, 30);
     lv_textarea_set_one_line(edTa, true);
     lv_obj_set_style_text_font(edTa, FONT_UNIT, 0);
     lv_obj_set_style_bg_color(edTa, lv_color_hex(0x000000), 0);
@@ -4004,10 +4006,11 @@ static void openKeyboardEditor(int id)
     }
     lv_textarea_set_text(edTa, cur);
 
-    setButton(ovRoot, "Cancel", 250, 2, 62, 30, editorCancelCb, 0);
+    setButton(ovRoot, "OK", 196, 2, 56, 30, editorKeyboardOkCb, 0);
+    setButton(ovRoot, "Cancel", 256, 2, 58, 30, editorCancelCb, 0);
 
     edKb = lv_keyboard_create(ovRoot);
-    lv_obj_set_size(edKb, UI_W, 150);                 // 4 rows; ends at y = 194, so the whole keyboard is on the screen
+    lv_obj_set_size(edKb, UI_W, number ? 120 : 115);  // 4 rows; the lower part of the screen is not used (the keys were cut off there)
     lv_obj_set_pos(edKb, 0, 46);
     lv_obj_set_style_pad_all(edKb, 2, 0);
     lv_obj_set_style_pad_gap(edKb, 2, 0);
