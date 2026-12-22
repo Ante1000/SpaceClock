@@ -3952,8 +3952,8 @@ static void editorSliderCb(lv_event_t *)
     if (edValLbl) lv_label_set_text(edValLbl, b);
 }
 
-#define KB_H_TEXT  0                           // px: height of the text keyboard (was 115)
-#define KB_H_NUM   0                           // px: height of the numeric keyboard (was 120)
+#define KB_H_TEXT  150                           // px: height of the text keyboard (was 115)
+#define KB_H_NUM   150                           // px: height of the numeric keyboard (was 120)
 
 static void styleKeyboard(lv_obj_t *kb)
 {
@@ -4014,7 +4014,7 @@ static void openKeyboardEditor(int id)
 
     edKb = lv_keyboard_create(ovRoot);
     lv_obj_set_size(edKb, UI_W, number ? KB_H_NUM : KB_H_TEXT);   // height of the keyboard (4 rows)
-    lv_obj_set_pos(edKb, 0, 86);
+    lv_obj_set_pos(edKb, 0, 0); 
     lv_obj_set_style_pad_all(edKb, 2, 0);
     lv_obj_set_style_pad_gap(edKb, 2, 0);
     lv_keyboard_set_mode(edKb, number ? LV_KEYBOARD_MODE_NUMBER : ((region && edStep == 0) ? LV_KEYBOARD_MODE_TEXT_UPPER : LV_KEYBOARD_MODE_TEXT_LOWER));
