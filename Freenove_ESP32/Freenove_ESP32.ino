@@ -98,11 +98,11 @@
 
 // Boot trace on the serial monitor (115200): the last "[BOOT]" line before a reset shows the step that hangs or crashes
 #define DEBUG_NO_NET   0                        // 1 = do not start the network task (to find out whether it causes a reset loop)
-static void bootStep(const char *what)
-{
-    Serial.printf("[BOOT] %-14s t=%lu ms  free heap=%u\n", what, (unsigned long)millis(), (unsigned)ESP.getFreeHeap());
-    Serial.flush();                             // so that the line is not lost when the board resets right after it
-}
+// (a macro, not a function: the Arduino IDE puts the prototypes of the first function of a sketch above the type definitions)
+#define bootStep(what) do { \
+        Serial.printf("[BOOT] %-14s t=%lu ms  free heap=%u\n", (what), (unsigned long)millis(), (unsigned)ESP.getFreeHeap()); \
+        Serial.flush();                         /* so that the line is not lost when the board resets right after it */ \
+    } while (0)
 
 extern "C" { extern const lv_font_t font_italic_12; }   // Montserrat Medium Italic 12 px (font_italic_12.c)
 extern "C" { extern const lv_font_t font_tiny_7; }      // Montserrat Medium 7 px, only L O C U T (font_tiny_7.c): "LOC" / "UTC" on the logo dial
