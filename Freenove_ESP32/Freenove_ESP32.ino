@@ -415,8 +415,8 @@ static const lv_coord_t UI_H = 240;
 //  Look
 // ----------------------------------------------------------------------------
 // normal view - navy
-#define COL_SCREEN_BG      0x000C1A             // outside the capsule
-#define COL_CAP_BG         0x001A33
+#define COL_SCREEN_BG      0x00060E             // outside the capsule
+#define COL_CAP_BG         0x000D1C             // dark navy (the logo bitmaps are drawn on this colour)
 #define COL_CAP_BORDER     0x4678B4
 #define COL_CAP_LINE       0x28507D             // thin separator lines
 #define COL_BLUE_CAPTION   0x93B8F2             // LUF/MUF/K/SFI captions
@@ -436,6 +436,7 @@ static const lv_coord_t UI_H = 240;
 #define COL_HIGH       0xFF8C00                 // bright orange: a "high" value in the indices row
 #define COL_STORM_BAND 0x6E0000                 // background of a level 3 storm warning
 
+#define UNIT_Y_ADJ    2                         // px: moves the small "MHz" down (+) / up (-) against the LUF / MUF captions
 #define FONT_TINY     (&lv_font_montserrat_8)   // "MHz" behind the LUF / MUF captions
 #define FONT_CAPTION  (&lv_font_montserrat_10)  // LUF / MUF / K / SFI captions
 #define FONT_SMALL    (&lv_font_montserrat_12)  // clock caption, band frequency, QTH
@@ -1594,19 +1595,54 @@ static void requestNet(uint32_t req)
     if (netTaskHandle) xTaskNotify(netTaskHandle, req, eSetBits);
 }
 
+static const char *wifiStatusName(wl_status_t st)
+{
+    switch (st) {
+    case WL_IDLE_STATUS:     return "IDLE";
+    case WL_NO_SSID_AVAIL:   return "NO_SSID_AVAIL (the network is not seen: name, 5 GHz?)";
+    case WL_SCAN_COMPLETED:  return "SCAN_COMPLETED";
+    case WL_CONNECTED:       return "CONNECTED";
+    case WL_CONNECT_FAILED:  return "CONNECT_FAILED (wrong password?)";
+    case WL_CONNECTION_LOST: return "CONNECTION_LOST";
+    case WL_DISCONNECTED:    return "DISCONNECTED";
+    default:                 return "?";
+    }
+}
+
 static bool connectToWiFi()
 {
+    Serial.printf("[WIFI] SSID [%s] (%d chars), password %d chars\n", cfg.ssid, (int)strlen(cfg.ssid), (int)strlen(cfg.pass));
+    WiFi.persistent(false);                          // do not write the credentials to the flash on every connect
     WiFi.mode(WIFI_STA);
+    WiFi.setSleep(false);
+    WiFi.disconnect(false, true);                    // forget a previous (failed) attempt
+    vTaskDelay(pdMS_TO_TICKS(100));
     WiFi.begin(cfg.ssid, cfg.pass);
     Serial.print("[WIFI] connecting");
-    uint32_t t0 = millis();
+    uint32_t t0 = millis(), lastRetry = t0;
+    wl_status_t last = WL_IDLE_STATUS;
     while (WiFi.status() != WL_CONNECTED && (uint32_t)(millis() - t0) < WIFI_TIMEOUT_MS) {
         vTaskDelay(pdMS_TO_TICKS(100));
-        Serial.print(".");
+        wl_status_t st = WiFi.status();
+        if (st != last) { Serial.printf("\n[WIFI] status %d %s", (int)st, wifiStatusName(st)); last = st; }
+        else Serial.print(".");
+        if ((uint32_t)(millis() - lastRetry) > 8000 && st != WL_CONNECTED) {      // a second attempt from scratch
+            lastRetry = millis();
+            WiFi.disconnect(false, true);
+            vTaskDelay(pdMS_TO_TICKS(100));
+            WiFi.begin(cfg.ssid, cfg.pass);
+            Serial.print("\n[WIFI] retry");
+        }
     }
     Serial.println();
     if (WiFi.status() != WL_CONNECTED) {
-        Serial.println("[WIFI] connection failed");
+        Serial.printf("[WIFI] connection failed, status %d %s\n", (int)WiFi.status(), wifiStatusName(WiFi.status()));
+        int n = WiFi.scanNetworks();                 // what is on the air (only 2.4 GHz networks are visible to the ESP32)
+        Serial.printf("[WIFI] scan: %d networks\n", n);
+        for (int i = 0; i < n && i < 12; i++)
+            Serial.printf("[WIFI]   [%s] ch %d  %d dBm%s\n", WiFi.SSID(i).c_str(), (int)WiFi.channel(i), (int)WiFi.RSSI(i),
+                          WiFi.SSID(i) == String(cfg.ssid) ? "   <== the configured network" : "");
+        WiFi.scanDelete();
         WiFi.disconnect(true);
         WiFi.mode(WIFI_OFF);
         return false;
@@ -1948,7 +1984,7 @@ static void placeCaption(lv_obj_t *cap, lv_obj_t *unit, lv_obj_t *val, bool righ
     lv_obj_set_width(unit, u.x + 2);
     lv_obj_set_x(unit, x0 + c.x + gap);
     const lv_coord_t capBase = lv_obj_get_y(cap) + FONT_CAPTION->line_height - FONT_CAPTION->base_line;
-    lv_obj_set_y(unit, capBase - (FONT_TINY->line_height - FONT_TINY->base_line));      // same baseline as the caption
+    lv_obj_set_y(unit, capBase - (FONT_TINY->line_height - FONT_TINY->base_line) + UNIT_Y_ADJ);   // same baseline as the caption (+ fine tuning)
 }
 
 // One item of the K / SFI / SN / B / X-ray row: a blue caption and its value side by side (a half-space apart)
@@ -3594,11 +3630,11 @@ static void settingsSave()
 }
 
 // ---- the settings menu (green) ----
-#define COL_SET_SCREEN  0x001A0A
-#define COL_SET_BG      0x03280F
+#define COL_SET_SCREEN  0x000D05
+#define COL_SET_BG      0x021408
 #define COL_SET_BORDER  0x3CC864
 #define COL_SET_TEXT    0x96FFAA
-#define COL_SET_ROW     0x0C5A28
+#define COL_SET_ROW     0x083A1A
 #define SET_LIST_Y      34
 #define SET_LIST_H      156                      // 6 rows of 26 px: one page
 #define SET_ROW_H        26
@@ -3920,8 +3956,8 @@ static void openKeyboardEditor(int id)
     const bool number = region ? (edStep >= 2) : (id == SI_LAT || id == SI_LON || id == SI_VC_POW || id == SI_VC_TOA);
 
     edTa = lv_textarea_create(ovRoot);
-    lv_obj_set_pos(edTa, 8, 6);
-    lv_obj_set_size(edTa, 236, 38);
+    lv_obj_set_pos(edTa, 8, 4);
+    lv_obj_set_size(edTa, 236, 34);
     lv_textarea_set_one_line(edTa, true);
     lv_obj_set_style_text_font(edTa, FONT_UNIT, 0);
     lv_obj_set_style_bg_color(edTa, lv_color_hex(0x000000), 0);
@@ -3952,11 +3988,13 @@ static void openKeyboardEditor(int id)
     }
     lv_textarea_set_text(edTa, cur);
 
-    setButton(ovRoot, "Cancel", 250, 6, 62, 38, editorCancelCb, 0);
+    setButton(ovRoot, "Cancel", 250, 4, 62, 34, editorCancelCb, 0);
 
     edKb = lv_keyboard_create(ovRoot);
-    lv_obj_set_size(edKb, UI_W, UI_H - 66);
-    lv_obj_set_pos(edKb, 0, 66);
+    lv_obj_set_size(edKb, UI_W, UI_H - 66 - 8);       // 8 px free at the bottom: the whole keyboard is visible
+    lv_obj_set_pos(edKb, 0, 64);
+    lv_obj_set_style_pad_all(edKb, 2, 0);
+    lv_obj_set_style_pad_gap(edKb, 2, 0);
     lv_keyboard_set_mode(edKb, number ? LV_KEYBOARD_MODE_NUMBER : ((region && edStep == 0) ? LV_KEYBOARD_MODE_TEXT_UPPER : LV_KEYBOARD_MODE_TEXT_LOWER));
     lv_keyboard_set_textarea(edKb, edTa);
     styleKeyboard(edKb);
@@ -3977,7 +4015,7 @@ static void openKeyboardEditor(int id)
                "Minimum take-off angle [deg], 0 ... 60";
     }
     edErr = setLabel(ovRoot, FONT_SMALL, COL_SET_TEXT, hint);
-    lv_obj_set_pos(edErr, 10, 48);
+    lv_obj_set_pos(edErr, 10, 44);
 }
 
 // Roller picker (time zone, ionosonde stations, hours)
@@ -4250,17 +4288,7 @@ static void aboutOpen()
     lv_obj_clear_flag(cap, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(cap, LV_OBJ_FLAG_CLICKABLE);
 
-    // logo on a cream rounded badge (the dark clock ticks would vanish on the navy background)
-    lv_obj_t *badge = lv_obj_create(lv_scr_act());
-    lv_obj_remove_style_all(badge);
-    lv_obj_set_size(badge, 76, 76);
-    lv_obj_set_pos(badge, 26, 18);
-    lv_obj_set_style_radius(badge, 12, 0);
-    lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(badge, lv_color_hex(0xFCF0E1), 0);
-    lv_obj_clear_flag(badge, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_clear_flag(badge, LV_OBJ_FLAG_CLICKABLE);
-    aboutObjs[nAbout++] = badge;
+    // the logo is drawn straight on the capsule (no badge): its background has the colour of the capsule
     static lv_img_dsc_t logoDsc;
     logoDsc.header.cf = LV_IMG_CF_TRUE_COLOR;
     logoDsc.header.always_zero = 0;
