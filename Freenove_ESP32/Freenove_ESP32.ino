@@ -3980,6 +3980,7 @@ static void openKeyboardEditor(int id)
     lv_obj_set_pos(edTa, 6, 22);
     lv_obj_set_size(edTa, 186, 40);
     lv_textarea_set_one_line(edTa, true);
+    lv_obj_set_height(edTa, 40);                       // one-line mode resets the height to the content (30 px): set it again
     lv_obj_set_style_text_font(edTa, FONT_UNIT, 0);
     lv_obj_set_style_bg_color(edTa, lv_color_hex(0x000000), 0);
     lv_obj_set_style_text_color(edTa, lv_color_hex(0xFFFFFF), 0);
