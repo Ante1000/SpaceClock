@@ -1612,6 +1612,11 @@ static const char *wifiStatusName(wl_status_t st)
 static bool connectToWiFi()
 {
     Serial.printf("[WIFI] SSID [%s] (%d chars), password %d chars\n", cfg.ssid, (int)strlen(cfg.ssid), (int)strlen(cfg.pass));
+    if (!cfg.ssid[0] || strcmp(cfg.ssid, "YOUR_WIFI_SSID") == 0) {
+        Serial.println("[WIFI] the SSID is still the placeholder YOUR_WIFI_SSID: enter your network in Settings (gear, bottom left)");
+        Serial.println("[WIFI] or put it in WIFI_SSID / WIFI_PASSWORD at the top of the sketch (a value saved in the flash wins over the sketch)");
+        return false;
+    }
     WiFi.persistent(false);                          // do not write the credentials to the flash on every connect
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);
@@ -1628,8 +1633,9 @@ static bool connectToWiFi()
         else Serial.print(".");
         if ((uint32_t)(millis() - lastRetry) > 8000 && st != WL_CONNECTED) {      // a second attempt from scratch
             lastRetry = millis();
-            WiFi.disconnect(false, true);
-            vTaskDelay(pdMS_TO_TICKS(100));
+            WiFi.disconnect(true, true);             // the radio off, so that the new begin() is not refused ("sta is connecting")
+            vTaskDelay(pdMS_TO_TICKS(300));
+            WiFi.mode(WIFI_STA);
             WiFi.begin(cfg.ssid, cfg.pass);
             Serial.print("\n[WIFI] retry");
         }
@@ -1637,11 +1643,14 @@ static bool connectToWiFi()
     Serial.println();
     if (WiFi.status() != WL_CONNECTED) {
         Serial.printf("[WIFI] connection failed, status %d %s\n", (int)WiFi.status(), wifiStatusName(WiFi.status()));
+        WiFi.disconnect(true, true);                 // a scan is refused while a connection attempt is running (-2)
+        vTaskDelay(pdMS_TO_TICKS(300));
+        WiFi.mode(WIFI_STA);
         int n = WiFi.scanNetworks();                 // what is on the air (only 2.4 GHz networks are visible to the ESP32)
         Serial.printf("[WIFI] scan: %d networks\n", n);
         for (int i = 0; i < n && i < 12; i++)
             Serial.printf("[WIFI]   [%s] ch %d  %d dBm%s\n", WiFi.SSID(i).c_str(), (int)WiFi.channel(i), (int)WiFi.RSSI(i),
-                          WiFi.SSID(i) == String(cfg.ssid) ? "   <== the configured network" : "");
+                          strcmp(WiFi.SSID(i).c_str(), cfg.ssid) == 0 ? "   <== the configured network" : "");
         WiFi.scanDelete();
         WiFi.disconnect(true);
         WiFi.mode(WIFI_OFF);
