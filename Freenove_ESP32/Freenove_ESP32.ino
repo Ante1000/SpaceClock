@@ -3977,8 +3977,8 @@ static void openKeyboardEditor(int id)
     const bool number = region ? (edStep >= 2) : (id == SI_LAT || id == SI_LON || id == SI_VC_POW || id == SI_VC_TOA);
 
     edTa = lv_textarea_create(ovRoot);
-    lv_obj_set_pos(edTa, 6, 2);
-    lv_obj_set_size(edTa, 186, 30);
+    lv_obj_set_pos(edTa, 6, 22);
+    lv_obj_set_size(edTa, 186, 40);
     lv_textarea_set_one_line(edTa, true);
     lv_obj_set_style_text_font(edTa, FONT_UNIT, 0);
     lv_obj_set_style_bg_color(edTa, lv_color_hex(0x000000), 0);
@@ -4009,8 +4009,8 @@ static void openKeyboardEditor(int id)
     }
     lv_textarea_set_text(edTa, cur);
 
-    setButton(ovRoot, "OK", 196, 2, 56, 30, editorKeyboardOkCb, 0);
-    setButton(ovRoot, "Cancel", 256, 2, 58, 30, editorCancelCb, 0);
+    setButton(ovRoot, "OK", 196, 22, 56, 40, editorKeyboardOkCb, 0);
+    setButton(ovRoot, "Cancel", 256, 22, 58, 40, editorCancelCb, 0);
 
     edKb = lv_keyboard_create(ovRoot);
     lv_obj_set_size(edKb, UI_W, number ? KB_H_NUM : KB_H_TEXT);   // height of the keyboard (4 rows)
@@ -4037,7 +4037,7 @@ static void openKeyboardEditor(int id)
                "Minimum take-off angle [deg], 0 ... 60";
     }
     edErr = setLabel(ovRoot, FONT_SMALL, COL_SET_TEXT, hint);
-    lv_obj_set_pos(edErr, 10, 33);
+    lv_obj_set_pos(edErr, 10, 73);
 }
 
 // Roller picker (time zone, ionosonde stations, hours)
