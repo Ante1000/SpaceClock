@@ -3952,8 +3952,8 @@ static void editorSliderCb(lv_event_t *)
     if (edValLbl) lv_label_set_text(edValLbl, b);
 }
 
-#define KB_H_TEXT  115                           // px: height of the text keyboard (was 115)
-#define KB_H_NUM   120                           // px: height of the numeric keyboard (was 120)
+#define KB_H_TEXT  0                           // px: height of the text keyboard (was 115)
+#define KB_H_NUM   0                           // px: height of the numeric keyboard (was 120)
 
 static void styleKeyboard(lv_obj_t *kb)
 {
