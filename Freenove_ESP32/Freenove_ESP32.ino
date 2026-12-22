@@ -3952,6 +3952,9 @@ static void editorSliderCb(lv_event_t *)
     if (edValLbl) lv_label_set_text(edValLbl, b);
 }
 
+#define KB_H_TEXT  58                           // px: height of the text keyboard (was 115)
+#define KB_H_NUM   60                           // px: height of the numeric keyboard (was 120)
+
 static void styleKeyboard(lv_obj_t *kb)
 {
     lv_obj_set_style_bg_color(kb, lv_color_hex(COL_SET_SCREEN), 0);
@@ -4010,7 +4013,7 @@ static void openKeyboardEditor(int id)
     setButton(ovRoot, "Cancel", 256, 2, 58, 30, editorCancelCb, 0);
 
     edKb = lv_keyboard_create(ovRoot);
-    lv_obj_set_size(edKb, UI_W, number ? 120 : 115);  // 4 rows; the lower part of the screen is not used (the keys were cut off there)
+    lv_obj_set_size(edKb, UI_W, number ? KB_H_NUM : KB_H_TEXT);   // height of the keyboard (4 rows)
     lv_obj_set_pos(edKb, 0, 46);
     lv_obj_set_style_pad_all(edKb, 2, 0);
     lv_obj_set_style_pad_gap(edKb, 2, 0);
