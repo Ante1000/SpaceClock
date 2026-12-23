@@ -73,7 +73,7 @@ public class PreviewHelper {
             m.bottomPage = 2; m.dxState = 2;
             String[][] d = { { "14025.0", "DL1ABC", "SP1XYZ" }, { "7155.0", "K1ABC", "W3LPL" }, { "28480.0", "PY2ZZ", "OK1ABC" }, { "10136.0", "EA8XX", "DL1A" } };
             int[] md = { 0, 1, 1, 2 }, bd = { 5, 3, 9, 4 };
-            for (int i = 0; i < 4; i++) { Model.Spot sp = new Model.Spot(); sp.khz = Float.parseFloat(d[i][0]); sp.call = d[i][1]; sp.by = d[i][2]; sp.hhmm = 1005 - i * 3; sp.band = bd[i]; sp.mode = md[i]; m.spots.add(sp); }
+            for (int i = 0; i < 4; i++) { Model.Spot sp = new Model.Spot(); sp.khz = Float.parseFloat(d[i][0]); sp.call = d[i][1]; sp.by = d[i][2]; sp.hhmm = new int[] { 1005, 1002, 959, 956 }[i]; sp.band = bd[i]; sp.mode = md[i]; m.spots.add(sp); }
         }
         return m;
     }

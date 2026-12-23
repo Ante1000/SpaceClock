@@ -428,11 +428,12 @@ final class Renderer {
             int spMin = (s.hhmm / 100) * 60 + s.hhmm % 100;
             if ((nowMin - spMin + 1440) % 1440 > Config.dxAge) continue;
             float y = 172 + shown * 14;
-            text(c, String.format(Locale.ENGLISH, "%.1f", s.khz), 24, y, 12, VALUE, 2, 54);
-            text(c, s.call, 86, y, 12, OK, 0, 80);
-            text(c, modeShort[s.mode], 170, y, 12, BLUE_CAP, 0, 30);
-            text(c, String.format(Locale.ENGLISH, "%02d:%02dZ", s.hhmm / 100, s.hhmm % 100), 204, y, 12, VALUE, 0, 44);
-            text(c, s.by, 252, y, 12, UNIT, 0, 46);
+            String country = DxCountry.of(s.call);
+            while (country.length() > 1 && width(country, 12) > 92) country = country.substring(0, country.length() - 1);   // cut off at the edge
+            text(c, String.format(Locale.ENGLISH, "%.1f", s.khz), 26, y, 12, BLUE_CAP, 0, 56);      // QRG (blue), the columns are left aligned
+            text(c, s.call, 86, y, 12, VALUE, 0, 84);                                               // callsign (white)
+            text(c, modeShort[s.mode], 172, y, 12, MAXIM, 0, 32);                                   // mode (yellow)
+            text(c, country, 206, y, 12, UNIT, 0, 92);                                              // country (orange)
             shown++;
         }
         if (shown == 0) {
@@ -477,7 +478,7 @@ final class Renderer {
             else cur = t;
         }
         if (!cur.isEmpty()) rows.add(cur);
-        final int lh = lineH(16);
+        final int lh = lineH(16) + 2;                                                  // a little more room between the rows
         float y = 172 + (56 - rows.size() * lh) / 2f;
         for (String row : rows) { text(c, row, 26, y, 16, MAXIM, 1, boxW); y += lh; }
         p.setTypeface(tf);
