@@ -880,15 +880,13 @@ static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, int k, float fof
     return lufCeiling(luf, mufd, fof2);                       // never above the propagation ceiling
 }
 
-// ---- Estimated MUF without any ionosonde ("*MUF"): the highest frequency that is open in ANY direction ----
-// Method: scan 24 azimuths (15 deg) x distances 1000 ... 3500 km (250 km); for every path the foF2 model is evaluated at the
-// middle of the path (solar zenith angle there) and turned into a MUF by the geometry of one hop at a 300 km layer,
-// MUF = foF2 * k / cos(i). The maximum over all paths is the MUF of the best direction ("the band is open up to nn MHz"),
-// which is what "*MUF" shows. The structure is the one of the "MUFany" algorithm; the constants were fitted to KC2G data:
+// ---- Estimated MUF without any ionosonde ("*MUF"): MUF(3000 km) at the QTH, the same quantity that KC2G shows for a point ----
+// foF2 comes from a model and is turned into a MUF by the geometry of one 3000 km hop at a 300 km layer: MUF = K * foF2 / cos(i).
 //   foF2 = Fn + (Fd - Fn) * ((c + 0.05) / 1.05)^0.25,   c = cos(solar zenith) clipped at 0
-//   Fd = 7.25 + 0.060 * (SFI - 70)   (day),   Fn = 2.5 + 0.018 * (SFI - 70)   (night),   k = 1.075 (measured MUF(3000) / geometry)
-// (23 ionosonde records of two winter days, SFI about 90: RMS error of foF2 0.7 MHz; the SFI slopes were taken from literature,
-//  they are not fitted - the estimate is a rough one and is shown with "*").
+//   Fd = 7.25 + 0.060 * (SFI - 70)   (day),   Fn = 2.5 + 0.018 * (SFI - 70)   (night),   K = 1.075
+// Checked against KC2G (Dec 14 14:50 and Dec 23 06:00 UTC, SFI about 90): Central Europe 20.0 vs 20.2-22.9 MHz at noon and
+// 9.9 vs 9.4-10.0 MHz at dawn. (A "best of all azimuths" value was 25 / 24 MHz and the median of the azimuths 15 / 10 MHz: both
+// were further from KC2G.) The SFI slopes were taken from literature, not fitted - it is a rough estimate, shown with "*".
 static float foF2Model(float cosZ, float sfi)
 {
     const float x  = fminf(fmaxf((cosZ + 0.05f) / 1.05f, 0.0f), 1.0f);
@@ -900,28 +898,12 @@ static float foF2Model(float cosZ, float sfi)
 static float mufAnyModel(float latDeg, float lonDeg, float sfi, time_t now)
 {
     if (isnan(sfi) || sfi <= 0.0f || isnan(latDeg) || isnan(lonDeg) || !timeIsValid(now)) return NAN;
-    const float R = 6371.0f, H = 300.0f, K = 1.075f;
-    const float la1 = latDeg * (float)M_PI / 180.0f, lo1 = lonDeg * (float)M_PI / 180.0f;
-    float best = 0.0f;
-    for (int az = 0; az < 360; az += 15) {
-        const float a = (float)az * (float)M_PI / 180.0f;
-        for (int d = 1000; d <= 3500; d += 250) {
-            const float delta = (float)d * 0.5f / R;                                        // the middle of the path
-            const float la2 = asinf(sinf(la1) * cosf(delta) + cosf(la1) * sinf(delta) * cosf(a));
-            const float lo2 = lo1 + atan2f(sinf(a) * sinf(delta) * cosf(la1), cosf(delta) - sinf(la1) * sinf(la2));
-            float lonM = lo2 * 180.0f / (float)M_PI;
-            while (lonM > 180.0f) lonM -= 360.0f;
-            while (lonM < -180.0f) lonM += 360.0f;
-            const float cz   = cosf(solarZenithRad(la2 * 180.0f / (float)M_PI, lonM, now));
-            const float f2   = foF2Model(cz, sfi);
-            const float alfa = (float)d / (2.0f * R);                                       // half of the path as an angle at the Earth centre
-            const float ch   = sqrtf(R * R + (R + H) * (R + H) - 2.0f * R * (R + H) * cosf(alfa));
-            const float si   = fminf(R * sinf(alfa) / ch, 0.999999f);
-            const float muf  = K * f2 / sqrtf(1.0f - si * si);                              // 1 / cos(i)
-            if (muf > best) best = muf;
-        }
-    }
-    return best;
+    const float R = 6371.0f, H = 300.0f, K = 1.075f, D = 3000.0f;
+    const float f2   = foF2Model(cosf(solarZenithRad(latDeg, lonDeg, now)), sfi);
+    const float alfa = D / (2.0f * R);                                       // half of the hop as an angle at the Earth centre
+    const float ch   = sqrtf(R * R + (R + H) * (R + H) - 2.0f * R * (R + H) * cosf(alfa));
+    const float si   = fminf(R * sinf(alfa) / ch, 0.999999f);
+    return K * f2 / sqrtf(1.0f - si * si);                                   // 1 / cos(i)
 }
 
 // Several NTP measurements, drift = average offset. Only the daily sync (~24 h after the
@@ -2828,7 +2810,7 @@ static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, int s
     fmtFreq(buf, sizeof(buf), lufMHz, 1);
     lv_label_set_text(lblLuf, buf);
     lv_label_set_text(lblLufCap, lufStar ? "*LUF" : "LUF");        // "*" = estimated without foE
-    lv_label_set_text(lblMufCap, mufStar ? "*MUF" : "MUF");        // "*" = estimated without any ionosonde (best direction)
+    lv_label_set_text(lblMufCap, mufStar ? "*MUF" : "MUF");        // "*" = estimated without any ionosonde (MUF(3000) at the QTH)
 
     fmtFreq(buf, sizeof(buf), mufMHz, 1);
     lv_label_set_text(lblMuf, buf);

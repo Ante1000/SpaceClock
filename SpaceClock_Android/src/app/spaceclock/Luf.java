@@ -133,12 +133,12 @@ final class Luf {
     // foE model for "*LUF": foE = 1.70 * (cos z + 0.04)^0.25 * SFI^0.140 (fitted to Pruhonice and Sopron, mean error 0.16-0.18 MHz)
     static final float FOE_K = 1.70f, FOE_COS_OFF = 0.04f, FOE_SFI_EXP = 0.140f;
 
-    // ---- "*MUF": estimate without any ionosonde = the highest frequency open in ANY direction ----
-    // 24 azimuths (15 deg) x distances 1000..3500 km (250 km); foF2 from a model is taken at the middle of every path and turned into
-    // a MUF by the geometry of one hop at 300 km: MUF = K * foF2 / cos(i). The maximum over all paths is shown.
+    // ---- "*MUF": estimate without any ionosonde = MUF(3000 km) at the QTH, the quantity KC2G shows for a point ----
+    // foF2 from a model, turned into a MUF by the geometry of one 3000 km hop at 300 km: MUF = K * foF2 / cos(i).
     //   foF2 = Fn + (Fd - Fn) * ((c + 0.05) / 1.05)^0.25,  c = cos(solar zenith) clipped at 0,
     //   Fd = 7.25 + 0.060 (SFI - 70) (day), Fn = 2.5 + 0.018 (SFI - 70) (night), K = 1.075
-    // (fitted to 23 KC2G records, SFI about 90, RMS error of foF2 0.7 MHz; the SFI slopes are from literature - a rough estimate).
+    // Checked against KC2G (Dec 14 14:50 and Dec 23 06:00 UTC, SFI about 90): Central Europe 20.0 vs 20.2-22.9 MHz at noon and
+    // 9.9 vs 9.4-10.0 MHz at dawn. The SFI slopes are from literature - a rough estimate.
     static float foF2Model(float cosZ, float sfi) {
         float x = Math.min(Math.max((cosZ + 0.05f) / 1.05f, 0.0f), 1.0f);
         float sf = Math.min(Math.max(sfi, 60.0f), 300.0f) - 70.0f;
@@ -148,28 +148,12 @@ final class Luf {
 
     static float mufAny(float latDeg, float lonDeg, float sfi, Calendar u) {
         if (Float.isNaN(sfi) || sfi <= 0.0f || Float.isNaN(latDeg) || Float.isNaN(lonDeg)) return Float.NaN;
-        final double R = 6371.0, H = 300.0, K = 1.075;
-        final double la1 = Math.toRadians(latDeg), lo1 = Math.toRadians(lonDeg);
-        double best = 0.0;
-        for (int az = 0; az < 360; az += 15) {
-            double a = Math.toRadians(az);
-            for (int d = 1000; d <= 3500; d += 250) {
-                double delta = d * 0.5 / R;                                                  // the middle of the path
-                double la2 = Math.asin(Math.sin(la1) * Math.cos(delta) + Math.cos(la1) * Math.sin(delta) * Math.cos(a));
-                double lo2 = lo1 + Math.atan2(Math.sin(a) * Math.sin(delta) * Math.cos(la1), Math.cos(delta) - Math.sin(la1) * Math.sin(la2));
-                double lonM = Math.toDegrees(lo2);
-                while (lonM > 180.0) lonM -= 360.0;
-                while (lonM < -180.0) lonM += 360.0;
-                float cz = (float) Math.cos(zenithRad((float) Math.toDegrees(la2), (float) lonM, u));
-                double f2 = foF2Model(cz, sfi);
-                double alfa = d / (2.0 * R);
-                double ch = Math.sqrt(R * R + (R + H) * (R + H) - 2.0 * R * (R + H) * Math.cos(alfa));
-                double si = Math.min(R * Math.sin(alfa) / ch, 0.999999);
-                double muf = K * f2 / Math.sqrt(1.0 - si * si);
-                if (muf > best) best = muf;
-            }
-        }
-        return (float) best;
+        final double R = 6371.0, H = 300.0, K = 1.075, D = 3000.0;
+        double f2 = foF2Model((float) Math.cos(zenithRad(latDeg, lonDeg, u)), sfi);
+        double alfa = D / (2.0 * R);
+        double ch = Math.sqrt(R * R + (R + H) * (R + H) - 2.0 * R * (R + H) * Math.cos(alfa));
+        double si = Math.min(R * Math.sin(alfa) / ch, 0.999999);
+        return (float) (K * f2 / Math.sqrt(1.0 - si * si));
     }
 
     /** LUF without foE ("*LUF"). Daytime without any SFI gives NaN; NaN also without a position. */
