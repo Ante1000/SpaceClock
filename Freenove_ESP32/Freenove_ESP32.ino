@@ -250,6 +250,7 @@ struct Settings {
     char     dxHost[40];          // DX cluster (telnet): host, port, the callsign used to log in, poll period [s], max spot age [min]
     uint16_t dxPort;
     char     dxCall[12];
+    char     dxFlt[40];           // callsign filter: spots of these callsigns only (prefixes or patterns with * ?, separated by spaces / commas), "" = all
     uint16_t dxInt;
     uint16_t dxAge;
     uint32_t dxBands;             // bit i = band i is shown (<160 160 80 60 40 30 20 17 15 12 10 6 4 2 1.25 m, 70 cm, 33 cm+)
@@ -1442,7 +1443,7 @@ static bool readPressureHistory()
     if (!http.begin(sslClient, url)) return false;
     http.addHeader("User-Agent", HTTP_USER_AGENT);
     const int code = http.GET();
-    if (code != HTTP_CODE_OK) { http.end(); return false; }
+    if (code != HTTP_CODE_OK) { Serial.printf("[WX] pressure history: HTTP %d\n", code); http.end(); return false; }
     const String body = http.getString();
     http.end();
     const int h = body.indexOf("\"hourly\":");                  // not "hourly_units"
@@ -1469,12 +1470,11 @@ static bool readPressureHistory()
         const time_t ts = (time_t)(daysFromCivil(Y, M, D) * 86400L + hh * 3600L + mm * 60L);
         if (ts <= now) { t[n] = ts; v[n] = (int)lround(hp); n++; }
     }
-    if (n < 2) return false;
+    if (n < 2) { Serial.printf("[WX] pressure history: only %d usable samples\n", n); return false; }
     portENTER_CRITICAL(&g_mux);
     for (int i = 0; i < n; i++) { g_pressSeedT[i] = t[i]; g_pressSeedV[i] = v[i]; }
     g_pressSeedN = n;
     portEXIT_CRITICAL(&g_mux);
-    Serial.printf("[WX] pressure history: %d hourly samples\n", n);
     return true;
 }
 
@@ -1559,8 +1559,6 @@ static bool readStorm()
         return false;
     }
     Serial.printf("[STORM] C%d N%d E%d S%d W%d\n", level[0], level[1], level[2], level[3], level[4]);
-
-    if (!pressSeeded && readPressureHistory()) pressSeeded = true;      // the trend arrow at once after a start
 
     portENTER_CRITICAL(&g_mux);
     g_storm = { level[0], level[1], level[2], level[3], level[4], true, capeC, liC, tempC, pressC, wmoC };
@@ -1796,6 +1794,7 @@ static void runNetSession(uint32_t req)
                 ok = readStorm();
                 if (!ok && i < 1) vTaskDelay(pdMS_TO_TICKS(1000));
             }
+            if (ok && !pressSeeded && readPressureHistory()) pressSeeded = true;     // the trend arrow at once after a start (a second, small request)
             if (!ok) {                           // tell the UI that the check failed (the mode stays as it is)
                 netErrors |= NE_METEO;
                 portENTER_CRITICAL(&g_mux);
@@ -3278,6 +3277,26 @@ static int pressureTrend()
     return (d >= 1) ? 1 : (d <= -1) ? -1 : 0;
 }
 
+// The hourly history read after the start goes in front of the samples that are already there
+static void pressSeedApply()
+{
+    if (g_pressSeedN <= 0) return;
+    time_t st[PRESS_SEED_N]; int sv[PRESS_SEED_N], sn;
+    portENTER_CRITICAL(&g_mux);
+    sn = g_pressSeedN;
+    for (int i = 0; i < sn; i++) { st[i] = g_pressSeedT[i]; sv[i] = g_pressSeedV[i]; }
+    g_pressSeedN = 0;
+    portEXIT_CRITICAL(&g_mux);
+    time_t nt[PRESS_HIST_N]; int nv[PRESS_HIST_N], m = 0;
+    for (int i = 0; i < sn && m < PRESS_HIST_N; i++) if (pressN == 0 || st[i] < pressT[0]) { nt[m] = st[i]; nv[m] = sv[i]; m++; }
+    for (int i = 0; i < pressN && m < PRESS_HIST_N; i++) { nt[m] = pressT[i]; nv[m] = pressV[i]; m++; }
+    if (m == 0) return;
+    int j = 0;
+    for (int i = 0; i < m; i++) if (nt[m - 1] - nt[i] <= 190 * 60) { pressT[j] = nt[i]; pressV[j] = nv[i]; j++; }
+    pressN = j;
+    Serial.printf("[WX] pressure history: %d samples\n", pressN);
+}
+
 static void weatherUpdate(const StormData &d)
 {
     if (!isnan(d.tempC) || !isnan(d.pressHpa) || d.wmo >= 0) {
@@ -3305,15 +3324,6 @@ static void stormProcessResult()
     g_stormNew = false;
     portEXIT_CRITICAL(&g_mux);
     if (!d.valid) return;                       // failed check: nothing changes
-    if (g_pressSeedN > 0) {                     // the hourly history read after the start: before the newest sample
-        time_t st[PRESS_SEED_N]; int sv[PRESS_SEED_N], sn;
-        portENTER_CRITICAL(&g_mux);
-        sn = g_pressSeedN;
-        for (int i = 0; i < sn; i++) { st[i] = g_pressSeedT[i]; sv[i] = g_pressSeedV[i]; }
-        g_pressSeedN = 0;
-        portEXIT_CRITICAL(&g_mux);
-        for (int i = 0; i < sn; i++) pressureAdd(st[i], sv[i]);
-    }
     weatherUpdate(d);                           // weather of the top field (temperature, pressure + trend, sky)
     if (!cfg.stormOn) return;                   // storm alert off: the weather was the only purpose of this check
 
@@ -3793,9 +3803,10 @@ static void settingsLoad()
     cfg.dxPort  = prefs.getUShort("dxPort", 7300);
     if (!strcmp(cfg.dxHost, "dxc.ve7cc.net") && cfg.dxPort == 23) { snprintf(cfg.dxHost, sizeof(cfg.dxHost), "hamqth.com"); cfg.dxPort = 7300; }   // the former default, never chosen by hand
     t = prefs.getString("dxCall", "");                snprintf(cfg.dxCall, sizeof(cfg.dxCall), "%s", t.c_str());
+    t = prefs.getString("dxFlt", "");                 snprintf(cfg.dxFlt, sizeof(cfg.dxFlt), "%s", t.c_str());
     cfg.dxInt   = prefs.getUShort("dxInt", 120);
     cfg.dxAge   = prefs.getUShort("dxAge", 30);
-    cfg.dxBands = prefs.getUInt("dxBnd17", 0x1FFFF);
+    cfg.dxBands = prefs.getUInt("dxBnd2", 0x40);                // 20 m only, until the user chooses
     cfg.dxModes = prefs.getUChar("dxModes", 7);
     t = prefs.getString("vcUrl", cfg.vcUrl);
     if (t.length() > 0) snprintf(cfg.vcUrl, sizeof(cfg.vcUrl), "%s", t.c_str());   // an empty value (older versions) keeps the default
@@ -3872,9 +3883,10 @@ static void settingsSave()
     prefs.putString("dxHost", cfg.dxHost);
     prefs.putUShort("dxPort", cfg.dxPort);
     prefs.putString("dxCall", cfg.dxCall);
+    prefs.putString("dxFlt", cfg.dxFlt);
     prefs.putUShort("dxInt", cfg.dxInt);
     prefs.putUShort("dxAge", cfg.dxAge);
-    prefs.putUInt("dxBnd17", cfg.dxBands);
+    prefs.putUInt("dxBnd2", cfg.dxBands);
     prefs.putUChar("dxModes", cfg.dxModes);
     prefs.putString("vcUrl", cfg.vcUrl);
     prefs.putUShort("vcPow", cfg.vcPower);
@@ -3906,7 +3918,7 @@ static void settingsSave()
 // Main menu: SI_SSID ... SI_STORM (2 pages). VOACAP menu: SI_VC_URL ... SI_VC_TOA (page 1) and the 6 regions (page 2).
 enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_ST2, SI_ON, SI_OFF, SI_ES, SI_STORM, SI_DXC,
                  SI_VC_URL, SI_VC_POW, SI_VC_MODE, SI_VC_TOA, SI_VC_R0, SI_VC_R1, SI_VC_R2, SI_VC_R3, SI_VC_R4, SI_VC_R5,
-                 SI_DX_HOST, SI_DX_PORT, SI_DX_CALL, SI_DX_INT, SI_DX_AGE,
+                 SI_DX_HOST, SI_DX_PORT, SI_DX_CALL, SI_DX_INT, SI_DX_AGE, SI_DX_FLT,
                  SI_DX_B0, SI_DX_B1, SI_DX_B2, SI_DX_B3, SI_DX_B4, SI_DX_B5, SI_DX_B6, SI_DX_B7, SI_DX_B8, SI_DX_B9, SI_DX_B10,
                  SI_DX_B11, SI_DX_B12, SI_DX_B13, SI_DX_B14, SI_DX_B15, SI_DX_B16,
                  SI_DX_M0, SI_DX_M1, SI_DX_M2, SI_COUNT };
@@ -3918,7 +3930,7 @@ static const char *const settingName[SI_COUNT] = {
     "WiFi SSID", "WiFi password", "Background brightness", "QTH latitude", "QTH longitude", "Local time zone",
     "Ionosonde", "Backup ionosonde", "Screen / data ON from", "Screen OFF from", "E sporadic alert", "Storm alert", "DX spots page",
     "Server", "Power", "Emission", "Min. take-off angle", "", "", "", "", "", "",
-    "Cluster host", "Port", "Your callsign", "Update every", "Max. spot age",
+    "Cluster host", "Port", "Your callsign", "Update every", "Max. spot age", "Callsign filter",
     "Band <160 m", "Band 160 m", "Band 80 m", "Band 60 m", "Band 40 m", "Band 30 m", "Band 20 m", "Band 17 m", "Band 15 m", "Band 12 m", "Band 10 m",
     "Band 6 m", "Band 4 m", "Band 2 m", "Band 1.25 m", "Band 70 cm", "Band 33 cm+",
     "Mode CW", "Mode SSB", "Mode Digital"
@@ -3989,6 +4001,7 @@ static void settingValueText(int id, char *out, size_t n)
     case SI_DX_CALL: snprintf(out, n, "%s", cfg.dxCall[0] ? cfg.dxCall : "(not set)"); break;
     case SI_DX_INT:  snprintf(out, n, "%d s", (int)cfg.dxInt); break;
     case SI_DX_AGE:  snprintf(out, n, "%d min", (int)cfg.dxAge); break;
+    case SI_DX_FLT:  snprintf(out, n, "%s", cfg.dxFlt[0] ? cfg.dxFlt : "(all)"); break;
     case SI_DX_B0: case SI_DX_B1: case SI_DX_B2: case SI_DX_B3: case SI_DX_B4: case SI_DX_B5:
     case SI_DX_B6: case SI_DX_B7: case SI_DX_B8: case SI_DX_B9: case SI_DX_B10: case SI_DX_B11: case SI_DX_B12: case SI_DX_B13:
     case SI_DX_B14: case SI_DX_B15: case SI_DX_B16:
@@ -4188,16 +4201,18 @@ static void editorKeyboardOkCb(lv_event_t *)
     case SI_SSID: snprintf(cfg.ssid, sizeof(cfg.ssid), "%s", t); wifiSsidMenu = true; wifiReconnect = true; settingsChanged |= CH_WIFI; break;
     case SI_PASS: snprintf(cfg.pass, sizeof(cfg.pass), "%s", t); wifiPassMenu = true; wifiReconnect = true; settingsChanged |= CH_WIFI; break;
     case SI_DX_HOST:
+    case SI_DX_FLT:
     case SI_DX_CALL: {
         char buf[40];
         snprintf(buf, sizeof(buf), "%s", t);
         size_t len = strlen(buf);
         while (len > 0 && buf[len - 1] == ' ') buf[--len] = '\0';
-        if (editItem == SI_DX_CALL) for (size_t i = 0; i < len; i++) buf[i] = (char)toupper((unsigned char)buf[i]);
+        if (editItem == SI_DX_CALL || editItem == SI_DX_FLT) for (size_t i = 0; i < len; i++) buf[i] = (char)toupper((unsigned char)buf[i]);
         if (editItem == SI_DX_HOST) {
             if (len == 0) { editorError("Invalid: the host must not be empty"); return; }
             snprintf(cfg.dxHost, sizeof(cfg.dxHost), "%s", buf);
-        } else snprintf(cfg.dxCall, sizeof(cfg.dxCall), "%s", buf);
+        } else if (editItem == SI_DX_FLT) snprintf(cfg.dxFlt, sizeof(cfg.dxFlt), "%s", buf);
+        else snprintf(cfg.dxCall, sizeof(cfg.dxCall), "%s", buf);
         dxcRestart = true;
         break;
     }
@@ -4330,6 +4345,7 @@ static void openKeyboardEditor(int id)
     case SI_VC_URL: snprintf(cur, sizeof(cur), "%.69s", cfg.vcUrl); lv_textarea_set_max_length(edTa, sizeof(cfg.vcUrl) - 1); break;
     case SI_DX_HOST: snprintf(cur, sizeof(cur), "%s", cfg.dxHost); lv_textarea_set_max_length(edTa, sizeof(cfg.dxHost) - 1); break;
     case SI_DX_CALL: snprintf(cur, sizeof(cur), "%s", cfg.dxCall); lv_textarea_set_max_length(edTa, sizeof(cfg.dxCall) - 1); break;
+    case SI_DX_FLT:  snprintf(cur, sizeof(cur), "%s", cfg.dxFlt);  lv_textarea_set_max_length(edTa, sizeof(cfg.dxFlt) - 1); break;
     case SI_DX_PORT: snprintf(cur, sizeof(cur), "%d", (int)cfg.dxPort); lv_textarea_set_max_length(edTa, 5); break;
     case SI_DX_INT:  snprintf(cur, sizeof(cur), "%d", (int)cfg.dxInt);  lv_textarea_set_max_length(edTa, 4); break;
     case SI_DX_AGE:  snprintf(cur, sizeof(cur), "%d", (int)cfg.dxAge);  lv_textarea_set_max_length(edTa, 3); break;
@@ -4360,7 +4376,7 @@ static void openKeyboardEditor(int id)
     lv_obj_set_pos(edKb, 0, 0); 
     lv_obj_set_style_pad_all(edKb, 2, 0);
     lv_obj_set_style_pad_gap(edKb, 2, 0);
-    lv_keyboard_set_mode(edKb, number ? LV_KEYBOARD_MODE_NUMBER : ((region && edStep == 0) || id == SI_DX_CALL ? LV_KEYBOARD_MODE_TEXT_UPPER : LV_KEYBOARD_MODE_TEXT_LOWER));
+    lv_keyboard_set_mode(edKb, number ? LV_KEYBOARD_MODE_NUMBER : ((region && edStep == 0) || id == SI_DX_CALL || id == SI_DX_FLT ? LV_KEYBOARD_MODE_TEXT_UPPER : LV_KEYBOARD_MODE_TEXT_LOWER));
     lv_keyboard_set_textarea(edKb, edTa);
     styleKeyboard(edKb);
     lv_obj_add_event_cb(edKb, editorKeyboardOkCb, LV_EVENT_READY, nullptr);
@@ -4380,6 +4396,7 @@ static void openKeyboardEditor(int id)
                (id == SI_DX_HOST) ? "DX cluster host (telnet), e.g. hamqth.com" : (id == SI_DX_PORT) ? "DX cluster port, 1 ... 65535" :
                (id == SI_DX_CALL) ? "Your callsign (the cluster asks for it to log in)" : (id == SI_DX_INT) ? "Update every [s], 30 ... 3600" :
                (id == SI_DX_AGE) ? "Show spots not older than [min], 1 ... 720" :
+               (id == SI_DX_FLT) ? "Only these calls: P6 or P6* or 3Y0?, separated by spaces; empty = all" :
                "Minimum take-off angle [deg], 0 ... 60";
     }
     edErr = setLabel(ovRoot, FONT_SMALL, COL_SET_TEXT, hint);
@@ -4473,7 +4490,7 @@ static void settingActivate(int id)
 {
     switch (id) {
     case SI_SSID: case SI_PASS: case SI_LAT: case SI_LON: case SI_VC_URL: case SI_VC_POW: case SI_VC_TOA:
-    case SI_DX_HOST: case SI_DX_PORT: case SI_DX_CALL: case SI_DX_INT: case SI_DX_AGE:
+    case SI_DX_HOST: case SI_DX_PORT: case SI_DX_CALL: case SI_DX_INT: case SI_DX_AGE: case SI_DX_FLT:
         edStep = 0; openKeyboardEditor(id); break;
     case SI_DX_B0: case SI_DX_B1: case SI_DX_B2: case SI_DX_B3: case SI_DX_B4: case SI_DX_B5:
     case SI_DX_B6: case SI_DX_B7: case SI_DX_B8: case SI_DX_B9: case SI_DX_B10: case SI_DX_B11: case SI_DX_B12: case SI_DX_B13:
@@ -4628,7 +4645,7 @@ static void settingsBuildPage()
     const bool firstPage = (setPage == 0), lastPage = (setPage + 1 >= setPages());
     setButton(setPageBox, firstPage ? "OK" : "< prev", 40, 194, 110, 32, firstPage ? settingsBackCb : settingsPrevCb, 0);
     setHitArea(setPageBox, 40, 190, 110, 4, firstPage ? settingsBackCb : settingsPrevCb);
-    setButton(setPageBox, lastPage ? "OK" : "next page  >", 170, 194, 110, 32, lastPage ? settingsBackCb : settingsPageCb, 0);
+    setButton(setPageBox, lastPage ? "OK" : "next  >", 170, 194, 110, 32, lastPage ? settingsBackCb : settingsPageCb, 0);
     setHitArea(setPageBox, 170, 190, 110, 4, lastPage ? settingsBackCb : settingsPageCb);
 }
 
@@ -5159,6 +5176,32 @@ static const char *dxCountryOf(const char *call)
     return best;
 }
 
+// The callsign filter: patterns separated by spaces / commas. "P6" = a prefix, a pattern with * (any text) or ? (one character) must match the whole call.
+static bool dxGlob(const char *p, const char *s)
+{
+    if (!*p) return !*s;
+    if (*p == '*') return dxGlob(p + 1, s) || (*s && dxGlob(p, s + 1));
+    return *s && (*p == '?' || toupper((unsigned char)*p) == toupper((unsigned char)*s)) && dxGlob(p + 1, s + 1);
+}
+
+static bool dxFilterOk(const char *call)
+{
+    const char *f = cfg.dxFlt;
+    bool any = false;
+    while (*f) {
+        while (*f == ' ' || *f == ',' || *f == ';') f++;
+        char tok[20];
+        int n = 0;
+        while (*f && *f != ' ' && *f != ',' && *f != ';') { if (n < (int)sizeof(tok) - 1) tok[n++] = *f; f++; }
+        tok[n] = '\0';
+        if (!n) continue;
+        any = true;
+        if (strpbrk(tok, "*?")) { if (dxGlob(tok, call)) return true; }
+        else if (strncasecmp(call, tok, n) == 0) return true;                 // a plain text is a prefix
+    }
+    return !any;                                                              // an empty filter lets everything pass
+}
+
 static DxSpot dxPend[DX_KEEP];                 // the spots of the last answer (newest first), moved to the list when it is complete
 static int    dxNPend = 0;
 
@@ -5320,6 +5363,7 @@ static void dxcUiTick()
     for (int i = 0; i < n; i++) {
         const DxSpot &sp = loc[i];
         if (!((cfg.dxBands >> sp.band) & 1) || !((cfg.dxModes >> sp.mode) & 1)) continue;
+        if (!dxFilterOk(sp.call)) continue;
         const int spMin = (sp.hhmm / 100) * 60 + sp.hhmm % 100;
         if (timeOk && (nowMin - spMin + 1440) % 1440 > (int)cfg.dxAge) continue;
         pick[np++] = i;
@@ -5485,6 +5529,7 @@ void loop()
     maximTick();
     dxcUiTick();
     updateDiag();
+    pressSeedApply();
     stormProcessResult();
     topMidTick();
     netStatusTick();

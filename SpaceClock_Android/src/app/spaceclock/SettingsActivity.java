@@ -38,7 +38,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     private Spinner sSt1, sSt2, sEs, sMode, sOn, sOff, sTz;
     private CheckBox cStorm, cBlank, cDxc;
     private TextView dxHeader;
-    private EditText eDxHost, eDxPort, eDxCall, eDxInt, eDxAge;
+    private EditText eDxHost, eDxPort, eDxCall, eDxInt, eDxAge, eDxFlt;
     private final CheckBox[] cDxBand = new CheckBox[Config.DX_BAND.length], cDxMode = new CheckBox[Config.DX_MODE.length];
     private SeekBar sbBright;
     private final EditText[] eAbbr = new EditText[Config.VC_REGIONS], eName = new EditText[Config.VC_REGIONS];
@@ -190,6 +190,9 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         box.addView(label("Show spots not older than [min], 1 ... 720", 14, false));
         eDxAge = edit(String.valueOf(Config.dxAge), InputType.TYPE_CLASS_NUMBER);
         box.addView(eDxAge);
+        box.addView(label("Only these callsigns: P6 or P6* or 3Y0?, separated by spaces; empty = all", 14, false));
+        eDxFlt = edit(Config.dxFlt, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        box.addView(eDxFlt);
         box.addView(label("Bands", 14, false));
         for (int i = 0; i < cDxBand.length; i++) {
             cDxBand[i] = new CheckBox(this);
@@ -355,6 +358,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         String host = eDxHost.getText().toString().trim();
         if (!host.isEmpty()) Config.dxHost = host;
         Config.dxCall = eDxCall.getText().toString().trim().toUpperCase(java.util.Locale.ENGLISH);
+        Config.dxFlt = eDxFlt.getText().toString().trim().toUpperCase(java.util.Locale.ENGLISH);
         Config.dxPort = (int) num(eDxPort, Config.dxPort, 1, 65535);
         Config.dxInt = (int) num(eDxInt, Config.dxInt, 30, 3600);
         Config.dxAge = (int) num(eDxAge, Config.dxAge, 1, 720);

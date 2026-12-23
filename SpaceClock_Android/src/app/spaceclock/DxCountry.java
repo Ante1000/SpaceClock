@@ -122,6 +122,20 @@ final class DxCountry {
         {"ZU","South Africa"},{"ZV","Brazil"},{"ZW","Brazil"},{"ZX","Brazil"},{"ZY","Brazil"},{"ZZ","Brazil"},
     };
 
+    /** The callsign filter: patterns separated by spaces / commas. "P6" = a prefix, a pattern with * or ? must match the whole call. */
+    static boolean filterOk(String call, String filter) {
+        boolean any = false;
+        for (String tok : filter.trim().split("[ ,;]+")) {
+            if (tok.isEmpty()) continue;
+            any = true;
+            if (tok.contains("*") || tok.contains("?")) {
+                String re = tok.toUpperCase(java.util.Locale.ENGLISH).replace(".", "\\.").replace("*", ".*").replace("?", ".");
+                if (call.toUpperCase(java.util.Locale.ENGLISH).matches(re)) return true;
+            } else if (call.regionMatches(true, 0, tok, 0, tok.length())) return true;
+        }
+        return !any;
+    }
+
     static String of(String call) {
         String use = call;
         int sl = call.indexOf('/');

@@ -104,13 +104,15 @@ everything is stored in flash and survives a restart. Leaving the menu repeats t
 | Storm alert | ON / OFF (OFF switches off the storm mode and warnings; the weather is still downloaded from the same request) |
 | DX spots page | ON / OFF: adds the DX spots page (the 4 newest spots) to the loop of the bottom field. In this mode the WiFi stays connected for good (a small orange WiFi mark appears right of the gear) and the cluster is read over telnet; a warning is shown under the row |
 
-In every settings menu the buttons are: first page `OK` + `next page >`, pages between `< prev` + `next page >`, last page `< prev` + `OK`.
+In every settings menu the buttons are: first page `OK` + `next >`, pages between `< prev` + `next >`, last page `< prev` + `OK`.
 
 On the DX spots page the last 40 spots are kept: tap quarter 1 (left) of the bottom field to go back in the history, quarter 4 (right) to return towards the present (page 0). A small blue page number (0 = the newest, up to 9) is shown left of the WiFi mark; the page returns to 0 after 60 s.
 
 After a start the hourly pressure of the last hours is read once (Open-Meteo `past_hours`), so the pressure trend arrow shows up at once instead of after ~2 h.
 
 ### DX spots settings
+**Callsign filter** (first page): shows only the spots of the callsigns you wait for, e.g. `P6` (a prefix), `P6*` or `3Y0?` (`*` = any text, `?` = one character), several patterns separated by spaces or commas; empty = all. Bands: only 20 m is on at first, the others are switched on in the settings.
+
 Long press on the middle of the bottom field while the DX spots page is shown. Five pages: cluster host (default `hamqth.com`), port (7300), **your callsign** (needed to log in; the page asks for it while it is empty),
 update period (default 120 s, at least 30 s: the board sends `sh/dx 30` and also reads the spots the cluster sends by itself), maximum spot age, then ON / OFF for each band (<160 m, 160 ... 6 m, 4 m, 2 m, 1.25 m, 70 cm, 33 cm+) and mode (CW, SSB, digital;
 the mode is read from the comment of the spot, otherwise guessed from the place in the band). The telnet link is read only while the screen is on, and the WiFi is switched off while the screen is dark (outside the active hours). Not tested against every cluster software (DXSpider / CC Cluster / AR-Cluster).

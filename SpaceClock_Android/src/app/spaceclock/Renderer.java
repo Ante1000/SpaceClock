@@ -424,6 +424,7 @@ final class Renderer {
         java.util.ArrayList<Model.Spot> pick = new java.util.ArrayList<>();        // the spots that pass the band / mode / age filters, newest first
         for (Model.Spot s : list) {
             if (((Config.dxBands >> s.band) & 1) == 0 || ((Config.dxModes >> s.mode) & 1) == 0) continue;
+            if (!DxCountry.filterOk(s.call, Config.dxFlt)) continue;
             int spMin = (s.hhmm / 100) * 60 + s.hhmm % 100;
             if ((nowMin - spMin + 1440) % 1440 > Config.dxAge) continue;
             pick.add(s);

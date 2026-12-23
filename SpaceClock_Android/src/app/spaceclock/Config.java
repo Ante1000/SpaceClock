@@ -54,8 +54,8 @@ final class Config {
     /** true: the (still empty) DX spots page joins the loop of the bottom field pages (Settings; needs a permanent internet connection). */
     static volatile boolean dxcOn = false;
     // DX cluster (telnet): host, port, the callsign used to log in, poll period [s], max spot age [min], bands (bit i: <160 160 80 60 40 30 20 17 15 12 10 6 4 2 1.25 m, 70 cm, 33 cm+), modes (bit 0 CW, 1 SSB, 2 digital)
-    static volatile String dxHost = "hamqth.com", dxCall = "";
-    static volatile int dxPort = 7300, dxInt = 120, dxAge = 30, dxBands = 0x1FFFF, dxModes = 7;
+    static volatile String dxHost = "hamqth.com", dxCall = "", dxFlt = "";   // dxFlt: only these callsigns (prefixes / patterns with * ?), "" = all
+    static volatile int dxPort = 7300, dxInt = 120, dxAge = 30, dxBands = 0x40, dxModes = 7;
     static final String[] DX_BAND = { "<160 m", "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m", "4 m", "2 m", "1.25 m", "70 cm", "33 cm+" };
     static final String[] DX_MODE = { "CW", "SSB", "Digital" };
 
@@ -104,10 +104,11 @@ final class Config {
         dxcOn = p.getBoolean("dxcOn", dxcOn);
         dxHost = p.getString("dxHost", dxHost);
         dxCall = p.getString("dxCall", dxCall);
+        dxFlt = p.getString("dxFlt", dxFlt);
         dxPort = p.getInt("dxPort", dxPort);
         dxInt = p.getInt("dxInt", dxInt);
         dxAge = p.getInt("dxAge", dxAge);
-        dxBands = p.getInt("dxBnd17", dxBands);
+        dxBands = p.getInt("dxBnd2", dxBands);
         dxModes = p.getInt("dxModes", dxModes);
         if (dxHost.equals("dxc.ve7cc.net") && dxPort == 23) { dxHost = "hamqth.com"; dxPort = 7300; }   // the former default, never chosen by hand
         onHour = p.getInt("onHour", onHour);
@@ -130,7 +131,7 @@ final class Config {
         SharedPreferences.Editor e = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit();
         e.putFloat("lat", (float) lat).putFloat("lon", (float) lon).putBoolean("posSet", posSet).putBoolean("tzCustom", tzCustom).putInt("tzOff", tzOffsetMin).putString("st1", stPrimary).putString("st2", stBackup);
         e.putBoolean("esNA", esNA).putBoolean("stormOn", stormOn).putBoolean("dxcOn", dxcOn);
-        e.putString("dxHost", dxHost).putString("dxCall", dxCall).putInt("dxPort", dxPort).putInt("dxInt", dxInt).putInt("dxAge", dxAge).putInt("dxBnd17", dxBands).putInt("dxModes", dxModes);
+        e.putString("dxHost", dxHost).putString("dxCall", dxCall).putString("dxFlt", dxFlt).putInt("dxPort", dxPort).putInt("dxInt", dxInt).putInt("dxAge", dxAge).putInt("dxBnd2", dxBands).putInt("dxModes", dxModes);
         e.putInt("onHour", onHour).putInt("offHour", offHour).putBoolean("nightBlank", nightBlank).putInt("brightness", brightness);
         e.putString("vcUrl", vcUrl).putInt("vcPower", vcPower).putInt("vcMode", vcMode).putFloat("vcToa", vcToa);
         for (int i = 0; i < VC_REGIONS; i++)
