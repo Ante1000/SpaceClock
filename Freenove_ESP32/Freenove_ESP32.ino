@@ -2293,7 +2293,8 @@ static bool     midCovered = false;              // an alert is blinking over th
 static int      vcShown   = 0;                   // region now in the chart
 static uint32_t vcSwitchMs = 0;
 static float    topLuf = NAN, topMuf = NAN;      // the LUF / MUF now on the screen (for the band colours)
-static lv_obj_t *lblDate, *wxRow, *lblWxT, *lblWxP, *lblWxTr, *lblWxSky;
+static lv_obj_t *lblDate, *wxRow, *lblWxT, *lblWxP, *lblWxTr, *lblWxSky, *wxTri;
+static int       wxTriDir = 1;                  // the pressure trend triangle: 1 = apex up (rising), -1 = apex down (falling)
 static lv_obj_t *logoBadge, *logoHour, *logoMin, *logoMinEdge, *logoHub, *logoZone;
 static bool      logoLocal = true;           // the logo clock: local time (true) or UTC; a tap on the logo page toggles it
 static bool      logoDigital = false;        // the logo page shows a digital clock instead of the dial; a long press toggles it
@@ -2419,6 +2420,23 @@ static lv_obj_t *mkRowLabel(lv_obj_t *row, const lv_font_t *font, uint32_t color
     return l;
 }
 
+// The pressure trend: a small filled triangle (up = rising, down = falling); "-" (a label) means no change
+static void wxTriDrawCb(lv_event_t *e)
+{
+    lv_obj_t *obj = lv_event_get_target(e);
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    const int cx = (a.x1 + a.x2) / 2, cy = (a.y1 + a.y2) / 2;
+    lv_point_t pts[3];
+    if (wxTriDir > 0) { pts[0] = { (lv_coord_t)(cx - 4), (lv_coord_t)(cy + 3) }; pts[1] = { (lv_coord_t)(cx + 4), (lv_coord_t)(cy + 3) }; pts[2] = { (lv_coord_t)cx, (lv_coord_t)(cy - 4) }; }
+    else              { pts[0] = { (lv_coord_t)(cx - 4), (lv_coord_t)(cy - 3) }; pts[1] = { (lv_coord_t)(cx + 4), (lv_coord_t)(cy - 3) }; pts[2] = { (lv_coord_t)cx, (lv_coord_t)(cy + 4) }; }
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_color = lv_obj_get_style_bg_color(obj, LV_PART_MAIN);
+    d.bg_opa = LV_OPA_COVER;
+    lv_draw_polygon(lv_event_get_draw_ctx(e), &d, pts, 3);
+}
+
 static void buildTopMid()
 {
     // 0. logo only: no frame, the image itself is drawn on the capsule colour (light ticks and hands), centred in the middle field
@@ -2504,7 +2522,13 @@ static void buildTopMid()
     wxRow   = mkRow(MID_X, 36, MID_W, 16, 5);
     lblWxT   = mkRowLabel(wxRow, FONT_SMALL, COL_VALUE, "--");
     lblWxP   = mkRowLabel(wxRow, FONT_SMALL, COL_VALUE, "----");
-    lblWxTr  = mkRowLabel(wxRow, FONT_SMALL, COL_OK, "");
+    wxTri = lv_obj_create(wxRow);                                       // the trend triangle (drawn, see wxTriDrawCb)
+    lv_obj_remove_style_all(wxTri);
+    lv_obj_set_size(wxTri, 9, 12);
+    lv_obj_clear_flag(wxTri, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(wxTri, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(wxTri, wxTriDrawCb, LV_EVENT_DRAW_MAIN, NULL);
+    lblWxTr  = mkRowLabel(wxRow, FONT_SMALL, COL_VALUE, "");             // "-" = no change
     lblWxSky = mkRowLabel(wxRow, FONT_SMALL, 0xB4E1FF, "");
     // 2. the bands (each label has its own colour)
     static const char *const topBands[5] = { "20", "17", "15", "12", "10" };
@@ -3544,8 +3568,13 @@ static void topMidTick()
     const int tr = (fresh && wxPress > 0) ? pressureTrend() : 2;
     if (tr != lastTr) {
         lastTr = tr;
-        lv_label_set_text(lblWxTr, tr == 1 ? LV_SYMBOL_UP : tr == -1 ? LV_SYMBOL_DOWN : tr == 0 ? "-" : "");
-        lv_obj_set_style_text_color(lblWxTr, lv_color_hex(tr == 1 ? COL_OK : tr == -1 ? COL_WARN : COL_VALUE), 0);
+        lv_label_set_text(lblWxTr, tr == 0 ? "-" : "");
+        if (tr == 1 || tr == -1) {
+            wxTriDir = tr;
+            lv_obj_set_style_bg_color(wxTri, lv_color_hex(tr == 1 ? COL_OK : COL_WARN), LV_PART_MAIN);
+            lv_obj_clear_flag(wxTri, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_invalidate(wxTri);
+        } else lv_obj_add_flag(wxTri, LV_OBJ_FLAG_HIDDEN);
     }
     if (topMode == TM_CHART && vcValid(vcShown) && !midCovered) lv_obj_invalidate(chartBox);   // moves the "now" tick
 }
@@ -4317,6 +4346,13 @@ static void styleKeyboard(lv_obj_t *kb)
     lv_obj_set_style_text_color(kb, lv_color_hex(0xFFD400), LV_PART_ITEMS | LV_STATE_CHECKED | LV_STATE_PRESSED);
 }
 
+// The callsign filter: capital letters only (the lower case page is switched back at once; "1#" still gives * and ?)
+static void kbUpperOnlyCb(lv_event_t *e)
+{
+    lv_obj_t *kb = lv_event_get_target(e);
+    if (lv_keyboard_get_mode(kb) == LV_KEYBOARD_MODE_TEXT_LOWER) lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_TEXT_UPPER);
+}
+
 // Text (SSID, password) or number (QTH) editor with the on-screen keyboard
 static void openKeyboardEditor(int id)
 {
@@ -4379,6 +4415,7 @@ static void openKeyboardEditor(int id)
     lv_keyboard_set_mode(edKb, number ? LV_KEYBOARD_MODE_NUMBER : ((region && edStep == 0) || id == SI_DX_CALL || id == SI_DX_FLT ? LV_KEYBOARD_MODE_TEXT_UPPER : LV_KEYBOARD_MODE_TEXT_LOWER));
     lv_keyboard_set_textarea(edKb, edTa);
     styleKeyboard(edKb);
+    if (id == SI_DX_FLT) lv_obj_add_event_cb(edKb, kbUpperOnlyCb, LV_EVENT_VALUE_CHANGED, nullptr);   // after the default handler of the keyboard
     lv_obj_add_event_cb(edKb, editorKeyboardOkCb, LV_EVENT_READY, nullptr);
 
     // one line under the text box: what is edited (turns red when a number is invalid)
