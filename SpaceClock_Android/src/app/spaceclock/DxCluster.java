@@ -54,7 +54,7 @@ final class DxCluster {
 
     /** 0 = CW, 1 = SSB, 2 = digital: a mode word in the comment, otherwise the place in the band. */
     private static int modeOf(String[] t, int from, float khz, int band, int[] sub) {
-        sub[0] = 7;                                                                    // digital submode: 0 FT4, 1 FT8, 2 RTTY, 3 MFSK, 4 SSTV, 5 HELL, 6 PSK, 7 other
+        sub[0] = 8;                                                                    // digital submode: 0 FT4, 1 FT8, 2 RTTY, 3 MFSK, 4 SSTV, 5 HELL, 6 PSK, 7 other (a digital mode not in the list), 8 unknown (no mode word: shown only with "all")
         for (int i = from; i < t.length; i++) {
             String w = t[i].toUpperCase(Locale.ENGLISH);
             if (w.equals("CW")) return 0;
@@ -66,7 +66,7 @@ final class DxCluster {
             if (w.equals("SSTV")) { sub[0] = 4; return 2; }
             if (w.startsWith("HELL") || w.startsWith("FELD")) { sub[0] = 5; return 2; }
             if (w.startsWith("PSK") || w.startsWith("BPSK") || w.startsWith("QPSK")) { sub[0] = 6; return 2; }
-            if (w.equals("FST4") || w.equals("MSK144") || w.equals("DIGI") || w.equals("WSPR") || w.startsWith("JT") || w.startsWith("JS8") || w.startsWith("Q65")) return 2;
+            if (w.equals("FST4") || w.equals("MSK144") || w.equals("DIGI") || w.equals("WSPR") || w.startsWith("JT") || w.startsWith("JS8") || w.startsWith("Q65")) { sub[0] = 7; return 2; }
         }
         if (FT8[band] > 0 && Math.abs(khz - FT8[band]) < 4f) return 2;                      // a digital spot without a mode word: the submode ("other") is read only from the message   // the usual FT8 frequency
         return khz < CW_TOP[band] ? 0 : 1;

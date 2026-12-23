@@ -423,11 +423,11 @@ final class Renderer {
         java.util.ArrayList<Model.Spot> list;
         synchronized (m.spots) { list = new java.util.ArrayList<>(m.spots); }
         final String[] modeShort = { "CW", "SSB", "DIG" };
-        final String[] subShort = { "FT4", "FT8", "RTT", "MFS", "SST", "HEL", "PSK", "Oth" };   // a digital spot shows its submode instead of DIG
+        final String[] subShort = { "FT4", "FT8", "RTT", "MFS", "SST", "HEL", "PSK", "Oth", "DIG" };   // a digital spot shows its submode instead of DIG
         java.util.ArrayList<Model.Spot> pick = new java.util.ArrayList<>();        // the spots that pass the band / mode / age filters, newest first
         for (Model.Spot s : list) {
             if (((Config.dxBands >> s.band) & 1) == 0 || ((Config.dxModes >> s.mode) & 1) == 0) continue;
-            if (s.mode == 2 && (Config.dxSub & 1) == 0 && ((Config.dxSub >> (1 + s.sub)) & 1) == 0) continue;       // digital submode filter (bit 0 = all)
+            if (s.mode == 2 && (Config.dxSub & 1) == 0 && !(s.sub < 8 && ((Config.dxSub >> (1 + s.sub)) & 1) != 0)) continue;       // digital submode filter (bit 0 = all)
             if (!DxCountry.filterOk(s.call, Config.dxFlt)) continue;
             int spMin = (s.hhmm / 100) * 60 + s.hhmm % 100;
             if ((nowMin - spMin + 1440) % 1440 > Config.dxAge) continue;
@@ -445,7 +445,7 @@ final class Renderer {
             String call = s.call;
             while (call.length() > 1 && width(call, 12) > 84) call = call.substring(0, call.length() - 1);   // a long (special event) call is cut off at the right
             text(c, call, 86, y, 12, VALUE, 0, 84);                                                 // callsign (white)
-            text(c, s.mode == 2 ? subShort[s.sub & 7] : modeShort[s.mode], 172, y, 12, MAXIM, 0, 32);                                   // mode (yellow)
+            text(c, s.mode == 2 ? subShort[Math.min(s.sub, 8)] : modeShort[s.mode], 172, y, 12, MAXIM, 0, 32);                                   // mode (yellow)
             text(c, country, 206, y, 12, HIGH, 0, 92);                                              // country (orange)
             shown++;
         }

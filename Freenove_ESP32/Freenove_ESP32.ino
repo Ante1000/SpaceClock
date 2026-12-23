@@ -4110,6 +4110,9 @@ static void settingsRefreshRows()
                 if (tsz.x <= maxW) { strcpy(v, t); break; }
             }
         }
+        const bool greyed = (i >= SI_DX_S1 && i <= SI_DX_S8 && (cfg.dxSub & 1));      // "all" is on: the single submodes are inactive
+        if (setRowName[i]) lv_obj_set_style_text_color(setRowName[i], lv_color_hex(greyed ? 0x4A5A4E : 0xFFFFFF), 0);
+        lv_obj_set_style_text_color(setRowVal[i], lv_color_hex(greyed ? 0x4A5A4E : COL_SET_TEXT), 0);
         lv_label_set_long_mode(setRowVal[i], LV_LABEL_LONG_CLIP);
         lv_obj_set_width(setRowVal[i], maxW);
         lv_obj_align(setRowVal[i], LV_ALIGN_RIGHT_MID, -6, 0);
@@ -4577,6 +4580,7 @@ static void settingActivate(int id)
     case SI_DX_M0: case SI_DX_M1: case SI_DX_M2:
         cfg.dxModes ^= (uint8_t)(1u << (id - SI_DX_M0)); settingsSave(); settingsRefreshRows(); break;
     case SI_DX_S0: case SI_DX_S1: case SI_DX_S2: case SI_DX_S3: case SI_DX_S4: case SI_DX_S5: case SI_DX_S6: case SI_DX_S7: case SI_DX_S8:
+        if (id != SI_DX_S0 && (cfg.dxSub & 1)) break;                   // inactive (greyed) while "all" is on
         cfg.dxSub ^= (uint16_t)(1u << (id - SI_DX_S0)); settingsSave(); settingsRefreshRows(); break;
     case SI_VC_R0: case SI_VC_R1: case SI_VC_R2: case SI_VC_R3: case SI_VC_R4: case SI_VC_R5:
         edStep = 0; openKeyboardEditor(id); break;                      // abbreviation -> name -> latitude -> longitude
@@ -5062,7 +5066,7 @@ static int dxBandOf(float k)
 // *sub (digital only): 0 FT4, 1 FT8, 2 RTTY, 3 MFSK, 4 SSTV, 5 HELL, 6 PSK, 7 other (WSPR, JT, FST4, MSK144, "DIGI" ...)
 static int dxModeOf(char *const *tok, int from, int to, float khz, int band, uint8_t *sub)
 {
-    *sub = 7;
+    *sub = 8;                                                    // 8 = no mode word (only the frequency says "digital"): shown only with "all"; 7 = a digital mode that is not in the list
     for (int i = from; i < to; i++) {
         char w[12];
         snprintf(w, sizeof(w), "%s", tok[i]);
@@ -5076,11 +5080,11 @@ static int dxModeOf(char *const *tok, int from, int to, float khz, int band, uin
         if (!strcmp(w, "SSTV")) { *sub = 4; return 2; }
         if (!strncmp(w, "HELL", 4) || !strncmp(w, "FELD", 4)) { *sub = 5; return 2; }
         if (!strncmp(w, "PSK", 3) || !strncmp(w, "BPSK", 4) || !strncmp(w, "QPSK", 4)) { *sub = 6; return 2; }
-        if (!strcmp(w, "FST4") || !strcmp(w, "MSK144") || !strcmp(w, "DIGI") || !strcmp(w, "WSPR") || !strncmp(w, "JT", 2) || !strncmp(w, "JS8", 3) || !strncmp(w, "Q65", 3)) return 2;
+        if (!strcmp(w, "FST4") || !strcmp(w, "MSK144") || !strcmp(w, "DIGI") || !strcmp(w, "WSPR") || !strncmp(w, "JT", 2) || !strncmp(w, "JS8", 3) || !strncmp(w, "Q65", 3)) { *sub = 7; return 2; }
     }
     static const float ft8[DX_BANDS]  = { 0, 1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313, 70154, 144174, 0, 432174, 0 };
     static const float cwTop[DX_BANDS] = { 1800, 1840, 3600, 5354, 7040, 10130, 14070, 18095, 21070, 24915, 28070, 50100, 70100, 144100, 222100, 432100, 0 };
-    if (ft8[band] > 0 && fabsf(khz - ft8[band]) < 4.0f) return 2;                        // a digital spot without a mode word (the submode is "other": it is read only from the message)
+    if (ft8[band] > 0 && fabsf(khz - ft8[band]) < 4.0f) return 2;                        // a digital spot without a mode word (the submode stays unknown: it is read only from the message)
     return khz < cwTop[band] ? 0 : 1;
 }
 
@@ -5480,12 +5484,12 @@ static void dxcUiTick()
     const int nowMin = tm.tm_hour * 60 + tm.tm_min;
     const bool timeOk = timeIsValid(now);
     static const char *const modeShort[3] = { "CW", "SSB", "DIG" };
-    static const char *const subShort[8]  = { "FT4", "FT8", "RTT", "MFS", "SST", "HEL", "PSK", "Oth" };   // a digital spot shows its submode instead of DIG
+    static const char *const subShort[9]  = { "FT4", "FT8", "RTT", "MFS", "SST", "HEL", "PSK", "Oth", "DIG" };   // a digital spot shows its submode instead of DIG
     int pick[DX_KEEP], np = 0;                                  // the spots that pass the band / mode / age filters, newest first
     for (int i = 0; i < n; i++) {
         const DxSpot &sp = loc[i];
         if (!((cfg.dxBands >> sp.band) & 1) || !((cfg.dxModes >> sp.mode) & 1)) continue;
-        if (sp.mode == 2 && !(cfg.dxSub & 1) && !((cfg.dxSub >> (1 + sp.sub)) & 1)) continue;      // digital submode filter ("all" = off)
+        if (sp.mode == 2 && !(cfg.dxSub & 1) && !(sp.sub < 8 && ((cfg.dxSub >> (1 + sp.sub)) & 1))) continue;      // digital submode filter ("all" = off)
         if (!dxFilterOk(sp.call)) continue;
         const int spMin = (sp.hhmm / 100) * 60 + sp.hhmm % 100;
         if (timeOk && (nowMin - spMin + 1440) % 1440 > (int)cfg.dxAge) continue;
@@ -5501,7 +5505,7 @@ static void dxcUiTick()
         const char *sep = shown ? "\n" : "";
         snprintf(q + strlen(q), sizeof(q) - strlen(q), "%s%.1f", sep, sp.khz);
         snprintf(c + strlen(c), sizeof(c) - strlen(c), "%s%s", sep, sp.call);
-        snprintf(m + strlen(m), sizeof(m) - strlen(m), "%s%s", sep, sp.mode == 2 ? subShort[sp.sub & 7] : modeShort[sp.mode]);
+        snprintf(m + strlen(m), sizeof(m) - strlen(m), "%s%s", sep, sp.mode == 2 ? subShort[sp.sub > 8 ? 8 : sp.sub] : modeShort[sp.mode]);
         snprintf(k + strlen(k), sizeof(k) - strlen(k), "%s%s", sep, dxCountryOf(sp.call));
         shown++;
     }
