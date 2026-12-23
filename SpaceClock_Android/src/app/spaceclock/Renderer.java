@@ -644,8 +644,8 @@ final class Renderer {
         f.setTimeZone(m.useLocal ? Config.zone() : TimeZone.getTimeZone("UTC"));
         String d = f.format(new Date(now));
         if (m.dateOnly) {                                                              // wider letter spacing: the digits of the date are not squeezed
-            if (Config.dateUS) textSp(c, d, 80, 24, 14, VALUE, 1, 160, 1f);          // the US order is wider: one size smaller so that it keeps clear of LUF / MUF
-            else textSp(c, d, 80, 23, 16, VALUE, 1, 160, 2f);
+            if (Config.dateUS) textSp(c, d, 80, 26, 13, VALUE, 1, 160, 1f);          // the US order is wider: one size smaller so that it keeps clear of LUF / MUF
+            else textSp(c, d, 80, 25, 15, VALUE, 1, 160, 2f);
             return;
         }
         textSp(c, d, 80, 16, 14, VALUE, 1, 160, 1f);
