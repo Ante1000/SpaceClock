@@ -2712,7 +2712,7 @@ static void buildUi()
     lblDxC = mkLabel(FONT_SMALL, 0xFFFFFF,         86,  STORM_CARD_Y, 84, LV_TEXT_ALIGN_LEFT, "");    // callsign (white)
     lblDxM = mkLabel(FONT_SMALL, COL_MAXIM,        172, STORM_CARD_Y, 32, LV_TEXT_ALIGN_LEFT, "");    // mode (yellow)
     lblDxK = mkLabel(FONT_SMALL, COL_HIGH,         206, STORM_CARD_Y, 92, LV_TEXT_ALIGN_LEFT, "");    // country (orange, cut off at the edge)
-    lblDxP = mkLabel(FONT_TINY, COL_BLUE_CAPTION, UI_W - 22 - 20 - 20 - 18, 152, 16, LV_TEXT_ALIGN_RIGHT, "0");     // page number (blue, small like "MHz"), left of the WiFi mark
+    lblDxP = mkLabel(FONT_SMALL, COL_BLUE_CAPTION, UI_W - 22 - 20 - 20 - 22, 150, 16, LV_TEXT_ALIGN_RIGHT, "0");    // page number (blue, the font of the QRG), left of the WiFi mark
     lv_obj_t *dxl[6] = { lblDxc, lblDxQ, lblDxC, lblDxM, lblDxK, lblDxP };
     for (lv_obj_t *o : dxl) {
         lv_label_set_long_mode(o, LV_LABEL_LONG_CLIP);
@@ -4913,10 +4913,10 @@ static void handleTouch()
         } else if (zone == Z_CLOCK) {
             useLocal = !useLocal;                   // UTC <-> local time
         } else if (zone == Z_BAR_LEFT) {
-            if (cfg.dxcOn && bottomPage == 2 && !bottomCombined) dxPageStep(-1);   // DX spots page: newer spots
+            if (cfg.dxcOn && bottomPage == 2 && !bottomCombined) dxPageStep(+1);   // DX spots page: back in the history (older spots)
             else bandStep(-1);                      // bottom field, quarter 1: band down
         } else if (zone == Z_BAR_RIGHT) {
-            if (cfg.dxcOn && bottomPage == 2 && !bottomCombined) dxPageStep(+1);   // DX spots page: older spots
+            if (cfg.dxcOn && bottomPage == 2 && !bottomCombined) dxPageStep(-1);   // DX spots page: towards the present (page 0)
             else bandStep(+1);                      // bottom field, quarter 4: band up
         } else if (zone == Z_BAR_MID) {
             bottomStep();                           // bottom field, the middle: the next page (NCDXF -> maxims -> [DX cluster])

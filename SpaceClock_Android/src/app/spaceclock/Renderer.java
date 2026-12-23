@@ -429,7 +429,7 @@ final class Renderer {
             pick.add(s);
         }
         int page = Math.min(m.dxPage, pick.isEmpty() ? 0 : (pick.size() - 1) / 4);
-        text(c, String.valueOf(page), 262, 157, 8, BLUE_CAP, 2, 16);                // the small page number (0 = the newest spots), on the row of the "?"
+        text(c, String.valueOf(page), 254, 150, 12, BLUE_CAP, 2, 16);               // the page number (0 = the newest spots), the font of the QRG, on the row of the "?"
         int shown = 0;
         for (int j = page * 4; j < pick.size() && shown < 4; j++) {
             Model.Spot s = pick.get(j);

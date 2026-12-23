@@ -159,8 +159,8 @@ final class SpaceView extends View {
                     else if (zone == Z_GEAR) openSettings(0);
                     else if (zone == Z_ABOUT) { m.aboutOpen = true; m.aboutMs = System.currentTimeMillis(); }
                     else if (zone == Z_CLOCK) m.useLocal = !m.useLocal;                       // UTC <-> local time
-                    else if (zone == Z_BAR_L && Config.dxcOn && m.bottomPage == 2 && !Config.bottomCombined) m.dxPageStep(-1, System.currentTimeMillis());   // DX spots: newer
-                    else if (zone == Z_BAR_R && Config.dxcOn && m.bottomPage == 2 && !Config.bottomCombined) m.dxPageStep(+1, System.currentTimeMillis());   // DX spots: older
+                    else if (zone == Z_BAR_L && Config.dxcOn && m.bottomPage == 2 && !Config.bottomCombined) m.dxPageStep(+1, System.currentTimeMillis());   // DX spots: back in the history
+                    else if (zone == Z_BAR_R && Config.dxcOn && m.bottomPage == 2 && !Config.bottomCombined) m.dxPageStep(-1, System.currentTimeMillis());   // DX spots: towards the present
                     else if (zone == Z_BAR_L) m.bandIdx = (m.bandIdx + 4) % 5;                // NCDXF band down
                     else if (zone == Z_BAR_R) m.bandIdx = (m.bandIdx + 1) % 5;                // NCDXF band up
                     else if (zone == Z_BAR_MID) { if (!Config.bottomCombined) m.bottomStep(System.currentTimeMillis()); }     // the next page of the bottom field
