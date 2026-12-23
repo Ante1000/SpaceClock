@@ -288,7 +288,7 @@ final class Renderer {
     /** Computes LUF and MUF for this frame. "*LUF" = computed without foE (no foE, or forced by a long press for a few seconds). */
     private void solar(Model m, long now) {
         luf = Float.NaN; muf = Float.NaN; lufStar = false;
-        if (!(m.ionoOk && now - m.ionoMs < Model.IONO_STALE_MS)) return;         // the data are shown for 3 h after the observation, then "--"
+        if (!(m.ionoOk && now - m.ionoMs < Model.IONO_STALE_MS)) return;         // the data are shown for 2 h after the observation, then "--"
         boolean haveFoe = !Float.isNaN(m.foe) && m.foe > 0.0f;
         boolean alt = m.lufAltUntilMs > now && haveFoe;
         lufStar = !haveFoe || alt;

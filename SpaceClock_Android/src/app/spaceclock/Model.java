@@ -24,7 +24,7 @@ final class Model {
     volatile int alerts = 0;
 
     // KC2G ionosonde (MUF, foF2, foE of one station: the primary one, or the backup one when the primary has nothing fresh)
-    static final long IONO_STALE_MS = 3L * 3600L * 1000L;     // MUF / LUF are shown for 3 h after the observation, then "--"
+    static final long IONO_STALE_MS = 2L * 3600L * 1000L;     // MUF / LUF are shown for 2 h after the observation, then "--"
     volatile boolean ionoOk = false;
     volatile long ionoMs = 0;                // time of the observation
     volatile float mufd = Float.NaN, fof2 = Float.NaN, foe = Float.NaN, stLat = Float.NaN, stLon = Float.NaN;

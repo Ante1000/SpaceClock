@@ -267,7 +267,6 @@ static const VcMode vcMode[] = { {"CW", 19}, {"SSB", 38}, {"AM", 49}, {"RTTY", 2
 // NOTE: light sleep drops the USB-CDC serial connection (use a board with a UART bridge or set to 0 while debugging).
 #define LIGHT_SLEEP_ENABLE     1
 #define LIGHT_SLEEP_SLICE_MS   30                // longest sleep: the touch panel is polled at least this often
-#define NTP_DAILY_HOUR_UTC  8        // daily NTP sync + drift measurement at HH:15 UTC
 
 // Data downloads (storm check, ionosonde, K/SFI) happen only in this window of the day, in LOCAL time
 // (TZ_LOCAL_STRING). FROM is the ON hour of the settings menu; TO is exclusive: 24 = up to 23:59 local.
@@ -353,7 +352,7 @@ static const char *INDICES_URL      = "https://www.hamqsl.com/solarxml.php";
 static const char *HTTP_USER_AGENT  = "ESP32-SpaceClock";
 
 // If a download fails, the last good values stay on the screen for this long, then "--" is shown
-#define IONO_STALE_MS   (3UL  * 3600UL * 1000UL)  // MUF / LUF (ionosonde data): 3 h
+#define IONO_STALE_MS   (2UL  * 3600UL * 1000UL)  // MUF / LUF (ionosonde data): shown for 2 h after the observation, then "--"
 #define INDICES_STALE_MS (24UL * 3600UL * 1000UL) // K and SFI: 24 h
 
 // RTC temperature compensation (from the original program). These constants were tuned for
@@ -3412,8 +3411,10 @@ static void scheduler()
                 if (n % STORM_IONO_EVERY == 0)    req |= REQ_IONO;
                 if (n % STORM_INDICES_EVERY == 0) req |= REQ_INDICES;
             }
+            // the start of the display hours (Settings, e.g. 07:00): everything is downloaded once and the RTC is calibrated against NTP
+            // (the daily drift measurement): ionosonde, K / SFI, weather and storm check
+            if (minutes == 0) req |= REQ_NTP | REQ_DAILY | REQ_STORM | REQ_IONO | REQ_INDICES;
         }
-        if (t.tm_hour == NTP_DAILY_HOUR_UTC && t.tm_min == 15) req |= REQ_NTP | REQ_DAILY;
         if (req) {
             lastNetToken = token;
             requestNet(req);
