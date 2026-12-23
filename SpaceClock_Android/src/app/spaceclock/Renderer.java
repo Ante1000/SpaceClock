@@ -375,6 +375,13 @@ final class Renderer {
         Calendar u = Luf.utc(now);
         int b = m.bandIdx;
         int idx = Ncdxf.beacon(b, u.get(Calendar.MINUTE), u.get(Calendar.SECOND));
+        if (Config.bottomCombined) {                                                  // one combined page: the maxim takes the place of the frequency and QTH
+            text(c, Ncdxf.BAND[b], 30, 180, 16, VALUE, 0, 110);
+            text(c, Ncdxf.BAND[b], 31, 180, 16, VALUE, 0, 110);
+            text(c, Ncdxf.CALL[idx], 139, 174, 26, OK, 2, 150);
+            if (m.maximIdx >= 0 && m.maximIdx < m.maxims.length) drawMaximSmall(c, m.maxims[m.maximIdx]);
+            return;
+        }
         if (m.bottomPage == 1) {                                                      // page 1: a ham radio maxim in the middle of the whole field
             if (m.maximIdx >= 0 && m.maximIdx < m.maxims.length) drawMaxim(c, m.maxims[m.maximIdx]);
             return;
@@ -385,6 +392,23 @@ final class Renderer {
         text(c, Ncdxf.CALL[idx], 139, 174, 26, OK, 2, 150);
         text(c, Ncdxf.FREQ[b], 30, 210, 12, BLUE_CAP, 0, 90);
         text(c, Ncdxf.QTH[idx], 119, 210, 12, VALUE, 2, 170);
+    }
+
+    /** A maxim in 12 px italics, at most 2 rows (greedy word wrap), centred, yellow: the combined view. */
+    private void drawMaximSmall(Canvas c, String s) {
+        final float boxW = 272;
+        p.setTypeface(tfItalic);
+        String l1 = "", l2 = "";
+        boolean second = false;
+        for (String word : s.split(" ")) {
+            String t = second ? (l2.isEmpty() ? word : l2 + " " + word) : (l1.isEmpty() ? word : l1 + " " + word);
+            if (!second && width(t, 12) > boxW) { second = true; l2 = word; }
+            else if (second) l2 = t;
+            else l1 = t;
+        }
+        text(c, l1, 24, 203, 12, MAXIM, 1, boxW);
+        text(c, l2, 24, 203 + lineH(12), 12, MAXIM, 1, boxW);
+        p.setTypeface(tf);
     }
 
     /** A maxim in 16 px italics (greedy word wrap, 2 - 3 rows), centred horizontally and vertically in the bottom field (y 172 ... 228), yellow. */

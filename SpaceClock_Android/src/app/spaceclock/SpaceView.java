@@ -27,6 +27,7 @@ final class SpaceView extends View {
     final Runnable longPress;
 
     final Runnable redraw = () -> invalidate();
+    private static final int LONG_BAR_MS = 1000;      // long press on the middle of the bottom field: two pages <-> one combined page
     static final int Z_NONE = 0, Z_PREV = 1, Z_MID = 2, Z_NEXT = 3, Z_STATS = 4, Z_CLOCK = 5, Z_BAR_L = 6, Z_CLOSE = 7, Z_GEAR = 8, Z_ABOUT = 9, Z_BAR_R = 10, Z_BAR_MID = 11;
 
     SpaceView(Context ctx, Model m, Renderer r) {
@@ -52,7 +53,14 @@ final class SpaceView extends View {
             }
             else if (zone == Z_MID && m.topMode == 2) { longDone = true; m.aboutOpen = true; m.aboutEgg = true; m.aboutMs = System.currentTimeMillis(); invalidate(); }   // the bands page: the picture
             else if (zone == Z_MID && m.topMode == 3) { longDone = true; openSettings(1); }                  // VOACAP settings
-            else if (zone == Z_STATS && !Demo.active(m)) { longDone = true; m.demoStartMs = System.currentTimeMillis(); invalidate(); }   // demo of the warnings
+            else if (zone == Z_BAR_MID) {                                                                      // two pages <-> one combined page
+                longDone = true;
+                Config.bottomCombined = !Config.bottomCombined;
+                m.bottomPage = 0;
+                if (Config.bottomCombined) m.maximPick(System.currentTimeMillis());
+                Config.saveFlags(getContext());
+                invalidate();
+            } else if (zone == Z_STATS && !Demo.active(m)) { longDone = true; m.demoStartMs = System.currentTimeMillis(); invalidate(); }   // demo of the warnings
         };
     }
 
@@ -83,7 +91,7 @@ final class SpaceView extends View {
             m.online = ni != null && ni.isConnected();
         } catch (RuntimeException e) { m.online = true; }
         if (m.aboutOpen && ms - m.aboutMs >= ABOUT_MS) { m.aboutOpen = false; m.aboutEgg = false; }
-        if (m.bottomPage == 1 && ms - m.maximChangeMs >= Model.MAXIM_PERIOD_MS) m.maximPick(ms);                // a new maxim every 15 min
+        if ((Config.bottomCombined || m.bottomPage == 1) && ms / 60000L != m.maximChangeMs) m.maximPick(ms);   // a new maxim every minute, at :00
         if (m.topMode == 3) {                                                                              // the chart goes through the regions
             if (m.vcGet(m.vcShown, ms) == null) m.vcNext(ms);
             if (ms - m.vcSwitchMs >= VC_CHART_PERIOD_MS) { m.vcSwitchMs = ms; m.vcNext(ms); }
@@ -131,7 +139,7 @@ final class SpaceView extends View {
                 longDone = false;
                 h.removeCallbacks(longPress);
                 if (m.aboutOpen) return true;                                                  // About: only a tap (closes it)
-                int delay = (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : zone == Z_STATS ? (int) Demo.PRESS_MS : LONG_MID_MS;
+                int delay = (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : zone == Z_BAR_MID ? LONG_BAR_MS : zone == Z_STATS ? (int) Demo.PRESS_MS : LONG_MID_MS;
                 h.postDelayed(longPress, delay);
                 return true;
             case MotionEvent.ACTION_UP:
@@ -150,7 +158,7 @@ final class SpaceView extends View {
                     else if (zone == Z_CLOCK) m.useLocal = !m.useLocal;                       // UTC <-> local time
                     else if (zone == Z_BAR_L) m.bandIdx = (m.bandIdx + 4) % 5;                // NCDXF band down
                     else if (zone == Z_BAR_R) m.bandIdx = (m.bandIdx + 1) % 5;                // NCDXF band up
-                    else if (zone == Z_BAR_MID) m.bottomStep(System.currentTimeMillis());     // the next page of the bottom field
+                    else if (zone == Z_BAR_MID) { if (!Config.bottomCombined) m.bottomStep(System.currentTimeMillis()); }     // the next page of the bottom field
                     invalidate();
                 }
                 return true;

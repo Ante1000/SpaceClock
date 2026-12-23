@@ -76,11 +76,10 @@ final class Model {
 
     // The bottom field is a loop of pages, a tap on its middle goes to the next one:
     // 0 = NCDXF beacon (taps on quarters 1 and 4: band down / up), 1 = ham radio maxims, 2 = DX cluster (reserved, empty; only if Config.DXC_PAGE)
-    static final long MAXIM_PERIOD_MS = 15L * 60000L;
     volatile String[] maxims = new String[0];
     volatile int bottomPage = 0;
     volatile int maximIdx = -1;
-    volatile long maximChangeMs = 0;
+    volatile long maximChangeMs = 0;                   // the UTC minute (ms / 60000) of the last maxim: a new one every minute, when the seconds pass 00
     final java.util.Random rnd = new java.util.Random();
 
     void bottomStep(long now) {
@@ -93,7 +92,7 @@ final class Model {
         int i = rnd.nextInt(maxims.length);
         if (maxims.length > 1 && i == maximIdx) i = (i + 1) % maxims.length;       // never the same twice in a row
         maximIdx = i;
-        maximChangeMs = now;
+        maximChangeMs = now / 60000L;
     }
 
     // demo of the alerts and the storm texts (see Demo); 0 = off

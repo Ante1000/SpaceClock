@@ -56,7 +56,8 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 | Long press the left quarter, on LUF (0.6 s) | show the `*LUF` estimate (without foE) for 3 s |
 | Long press the right quarter of the top row (1 s) | diagnostic mode on / off (also ends after 60 s without touch) |
 | Tap the left / right quarter of the bottom field | beacon band down / up |
-| Tap the middle of the bottom field (quarters 2 and 3) | next page of the bottom field: NCDXF beacon -> ham radio maxims -> (DX cluster, reserved and empty; switched on by `DXC_PAGE_ENABLED` in the sketch) |
+| Long press on the middle of the bottom field (1 s) | two pages (NCDXF / maxims) <-> one combined page: the beacon band and call with a maxim instead of its frequency and QTH (kept in flash) |
+| Tap the middle of the bottom field (quarters 2 and 3) | next page of the bottom field: NCDXF beacon -> ham radio maxims, a new one every minute -> (DX cluster, reserved and empty; switched on by `DXC_PAGE_ENABLED` in the sketch) |
 | Tap on the clock | UTC <-> local time |
 | Long press on the hours of the clock (0.6 s) | normal <-> SAN digits |
 | Long press on the minutes or seconds of the clock (0.6 s) | `HH:MM:SS` <-> `HH:MM` on both digital clocks (the main one and the one on the logo page) |

@@ -27,7 +27,7 @@
  *   - long press on the clock (0.6 s)           : normal digits <-> SAN digits
  *   - tap on the left / right quarter of the bottom field : NCDXF band down / up (20 -> 17 -> 15 -> 12 -> 10 m)
  *   - tap on the middle of the bottom field (quarters 2 and 3) : next page: NCDXF beacon -> random ham radio maxims
- *                                                  (italic, centred, a new one every 15 min) -> [DX cluster, reserved, if DXC_PAGE_ENABLED]
+ *                                                  (italic, centred, a new one every minute) -> [DX cluster, reserved, if DXC_PAGE_ENABLED]
  *   - long press in the right quarter of the top line (1 s) : diagnostic mode on / off (it also ends after 60 s without a touch);
  *                                                  (also ends when a storm starts)
  *   - tap on the small gear (bottom left, above the line over the NCDXF field) : settings menu
@@ -117,7 +117,7 @@
         Serial.flush();                         /* so that the line is not lost when the board resets right after it */ \
     } while (0)
 
-extern "C" { extern const lv_font_t font_italic_16; }   // Montserrat Medium Italic 16 px (font_italic_16.c)
+extern "C" { extern const lv_font_t font_italic_12; extern const lv_font_t font_italic_16; }   // Montserrat Medium Italic 12 / 16 px (font_italic_12.c, font_italic_16.c)
 extern "C" { extern const lv_font_t font_tiny_7; }      // Montserrat Medium 7 px, only L O C U T (font_tiny_7.c): "LOC" / "UTC" on the logo dial
 
 // ----------------------------------------------------------------------------
@@ -302,10 +302,12 @@ static const VcMode vcMode[] = { {"CW", 19}, {"SSB", 38}, {"AM", 49}, {"RTTY", 2
 #define STORM_LED_PERIOD_MS    2000
 #define STORM_TEXT_PERIOD_MS   10000            // warning text: shown for STORM_TEXT_SHOW_MS (4 s) every 10 s,
 #define STORM_TEXT_SHOW_MS     4000             // in the bottom (NCDXF) field instead of the beacon info
-#define MAXIM_PERIOD_MS     900000UL            // a new random maxim every 15 minutes
 #define DXC_PAGE_ENABLED         0              // 1 = the (still empty) DX cluster page joins the loop of the bottom field pages
 #define COL_MAXIM         0xFFD400              // yellow
-#define FONT_MAXIM    (&font_italic_16)
+#define FONT_MAXIM    (&font_italic_16)       // the maxim page
+#define FONT_MAXIM_S  (&font_italic_12)       // the maxim in the combined view (2 rows under the beacon)
+#define MAXIM_PRESS_MS      1000                // long press on the middle of the bottom field: two pages <-> one combined page
+#define MAXIM_S_Y            203                // combined view: two rows of the 12 px italic font: 203 ... 233
 #define STORM_CARD_X            22              // the warning field: below the separator, inside the capsule
 #define STORM_CARD_Y           172
 #define STORM_CARD_W           276
@@ -612,6 +614,8 @@ static lv_obj_t *lblMaxim;                      // ham radio maxim (2 - 3 rows, 
 // The bottom field is a loop of pages, a tap on its middle (quarters 2 and 3) goes to the next one:
 // 0 = NCDXF beacon (taps on quarters 1 and 4: band down / up), 1 = maxims, 2 = DX cluster (reserved, empty; only if DXC_PAGE_ENABLED)
 static int       bottomPage = 0;
+static bool      bottomCombined = false;        // one combined page: beacon band + call with a maxim instead of its frequency / QTH (long press toggles; kept in flash)
+static lv_obj_t *lblMaximS;                     // the maxim of the combined view
 static bool      stormCardVisible = false;      // the storm warning covers the bottom field right now
 static int       maximIdx = -1;
 static uint32_t  maximChangeMs = 0;
@@ -2111,13 +2115,14 @@ static void sanDrawCb(lv_event_t *e)
 static void maximApply()
 {
     if (lblMaxim == nullptr) return;
-    const bool beacon = !diagMode && bottomPage == 0;
+    const bool beacon = !diagMode && (bottomCombined || bottomPage == 0);
     setHidden(lblBand,   !beacon);
     setHidden(lblBand2,  !beacon);
     setHidden(lblBeacon, !beacon);
-    setHidden(lblFreq,   !beacon);
-    setHidden(lblQth,    !beacon);
-    setHidden(lblMaxim,  diagMode || bottomPage != 1 || stormCardVisible);
+    setHidden(lblFreq,   !beacon || bottomCombined);               // combined view: the maxim takes the place of the frequency and QTH
+    setHidden(lblQth,    !beacon || bottomCombined);
+    setHidden(lblMaxim,  diagMode || bottomCombined || bottomPage != 1 || stormCardVisible);
+    setHidden(lblMaximS, diagMode || !bottomCombined || stormCardVisible);
 }
 
 static void maximPick()
@@ -2127,6 +2132,7 @@ static void maximPick()
     if (hamRadioMaximsCount > 1 && idx == maximIdx) idx = (idx + 1) % (int)hamRadioMaximsCount;   // never the same twice in a row
     maximIdx = idx;
     lv_label_set_text(lblMaxim, hamRadioMaxims[idx]);
+    lv_label_set_text(lblMaximS, hamRadioMaxims[idx]);
     // centred in the whole bottom field: the box is exactly as high as the text, in the middle of the field
     lv_point_t sz;
     lv_txt_get_size(&sz, hamRadioMaxims[idx], FONT_MAXIM, 0, 0, STORM_CARD_W - 8, LV_TEXT_FLAG_NONE);
@@ -2138,6 +2144,7 @@ static void maximPick()
 // A tap on the middle of the bottom field: the next page of the loop
 static void bottomStep()
 {
+    if (bottomCombined) return;                        // one combined page: nothing to step through
     const int pages = DXC_PAGE_ENABLED ? 3 : 2;
     bottomPage = (bottomPage + 1) % pages;
     if (bottomPage == 1) maximPick();
@@ -2145,10 +2152,29 @@ static void bottomStep()
     lv_obj_invalidate(lv_scr_act());
 }
 
-// A new maxim every MAXIM_PERIOD_MS
+static void saveDisplayFlags();
+
+// Long press on the middle of the bottom field: two pages (NCDXF / maxims) <-> one combined page
+static void bottomToggleCombined()
+{
+    bottomCombined = !bottomCombined;
+    bottomPage = 0;
+    if (bottomCombined) maximPick();
+    saveDisplayFlags();
+    maximApply();
+    lv_obj_invalidate(lv_scr_act());
+}
+
+// A new maxim every minute, when the seconds of the clock pass 00
 static void maximTick()
 {
-    if (bottomPage == 1 && (uint32_t)(millis() - maximChangeMs) >= MAXIM_PERIOD_MS) maximPick();
+    static time_t lastMin = (time_t)-1;
+    const time_t now = time(nullptr);
+    if (!timeIsValid(now)) return;
+    const time_t minute = now / 60;
+    if (minute == lastMin) return;
+    lastMin = minute;
+    if (bottomCombined || bottomPage == 1) maximPick();
 }
 
 // Normal view <-> diagnostic mode: colours, visibility and the vertical position of the clock
@@ -2579,6 +2605,10 @@ static void buildUi()
     lv_label_set_long_mode(lblMaxim, LV_LABEL_LONG_WRAP);
     lv_obj_set_height(lblMaxim, FONT_MAXIM->line_height);
     lv_obj_add_flag(lblMaxim, LV_OBJ_FLAG_HIDDEN);
+    lblMaximS = mkLabel(FONT_MAXIM_S, COL_MAXIM, 24, MAXIM_S_Y, 272, LV_TEXT_ALIGN_CENTER, "");      // the combined view
+    lv_label_set_long_mode(lblMaximS, LV_LABEL_LONG_WRAP);
+    lv_obj_set_height(lblMaximS, 2 * FONT_MAXIM_S->line_height);
+    lv_obj_add_flag(lblMaximS, LV_OBJ_FLAG_HIDDEN);
 
     bootStep("ui: bottom bar");
     // ---- diagnostic mode (dark orange) ----
@@ -3647,6 +3677,7 @@ static void settingsLoad()
     showSec = prefs.getUChar("showSec", 1) != 0;
     dateUS  = prefs.getUChar("dateUS", 0) != 0;
     useF    = prefs.getUChar("useF", 0) != 0;
+    bottomCombined = prefs.getUChar("btmComb", 0) != 0;
     prefs.end();
     // sanity of the stored values
     if (cfg.vcPower < 1 || cfg.vcPower > 1500) cfg.vcPower = 100;
@@ -3673,6 +3704,7 @@ static void saveDisplayFlags()                       // the three long-press tog
     pf.putUChar("showSec", showSec ? 1 : 0);
     pf.putUChar("dateUS", dateUS ? 1 : 0);
     pf.putUChar("useF", useF ? 1 : 0);
+    pf.putUChar("btmComb", bottomCombined ? 1 : 0);
     pf.end();
 }
 
@@ -4584,6 +4616,9 @@ static void handleTouch()
             } else {
                 settingsOpenMenu(1);                // the other pages: VOACAP settings
             }
+        } else if (zone == Z_BAR_MID && !diagMode && held >= MAXIM_PRESS_MS) {   // two pages <-> one combined page
+            longHandled = true;
+            bottomToggleCombined();
         } else if (zone == Z_CLOCK && !diagMode && held >= LONG_PRESS_MS) {
             longHandled = true;
             if (pressX < clockHourEnd) {            // the hours: SAN digits <-> normal digits

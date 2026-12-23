@@ -43,6 +43,7 @@ final class Config {
     // active hours (local time): data are downloaded only inside the window; outside it the screen can be blanked (a tap wakes it for 30 s)
     static volatile int onHour = 7, offHour = 1;
     static volatile boolean nightBlank = true;
+    static volatile boolean bottomCombined = false;   // bottom field: one combined page (beacon + maxim) instead of two pages (long press on its middle)
     static volatile boolean showSec = true;    // both digital clocks: HH:MM:SS or HH:MM (long press on the minutes / seconds)
     static volatile boolean dateUS = false;    // the date alone: DD.MM.YYYY or MM/DD/YYYY (long press on it)
     static volatile boolean useF = false;      // temperature in Fahrenheit (long press on the date + weather)
@@ -88,6 +89,7 @@ final class Config {
         showSec = p.getBoolean("showSec", showSec);
         dateUS = p.getBoolean("dateUS", dateUS);
         useF = p.getBoolean("useF", useF);
+        bottomCombined = p.getBoolean("btmComb", bottomCombined);
         tzCustom = p.getBoolean("tzCustom", tzCustom);
         tzOffsetMin = p.getInt("tzOff", tzOffsetMin);
         stPrimary = p.getString("st1", stPrimary);
@@ -130,7 +132,7 @@ final class Config {
 
     /** The three long-press toggles are stored at once; this does not restart the data thread. */
     static synchronized void saveFlags(Context ctx) {
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("showSec", showSec).putBoolean("dateUS", dateUS).putBoolean("useF", useF).apply();
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("showSec", showSec).putBoolean("dateUS", dateUS).putBoolean("useF", useF).putBoolean("btmComb", bottomCombined).apply();
     }
 
     /** Maidenhead locator (6 characters) of a position. */
