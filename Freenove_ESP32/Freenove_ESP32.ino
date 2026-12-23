@@ -5381,11 +5381,18 @@ static bool dxcLogin(WiFiClient &cli)
 static void dxcTask(void *)
 {
     WiFiClient cli;
-    uint32_t lastPoll = 0, lastRx = 0, lastWifi = 0, lastModeOff = 0;
+    uint32_t lastPoll = 0, lastRx = 0, lastWifi = 0, lastModeOff = 0, lastLog = 0;
+    uint32_t nLines = 0, nLive = 0, nAns = 0;                                   // counters for the serial log
     char line[200];
     int ln = 0;
     for (;;) {
         const bool want = dxLive() && backlightApplied != 0;                    // the page was shown in the last 5 min; not with the screen dark at night
+        if ((uint32_t)(millis() - lastLog) > 20000UL) {                         // a status line every 20 s (for the diagnosis)
+            lastLog = millis();
+            Serial.printf("[DX] want %d  live %d  backlight %d  wifi mode %d status %d  state %d  lines %lu (live spots %lu, answer spots %lu)\n",
+                          (int)want, (int)dxLive(), backlightApplied, (int)WiFi.getMode(), (int)WiFi.status(), (int)dxState,
+                          (unsigned long)nLines, (unsigned long)nLive, (unsigned long)nAns);
+        }
         if (dxcRestart) { dxcRestart = false; cli.stop(); ln = 0; dxNPend = 0; }
         if (!want) {
             if (cli.connected()) cli.stop();
@@ -5413,7 +5420,11 @@ static void dxcTask(void *)
             dxState = 1;
             ln = 0;
             dxNPend = 0;
-            if (!cli.connect(cfg.dxHost, cfg.dxPort, 6000) || !dxcLogin(cli)) {
+            Serial.printf("[DX] connecting to %s:%d as %s\n", cfg.dxHost, (int)cfg.dxPort, cfg.dxCall);
+            const bool okConn = cli.connect(cfg.dxHost, cfg.dxPort, 6000);
+            const bool okLogin = okConn && dxcLogin(cli);
+            Serial.printf("[DX] connect %d, login %d\n", (int)okConn, (int)okLogin);
+            if (!okConn || !okLogin) {
                 cli.stop();
                 dxState = 3;
                 for (int i = 0; i < 15 && !dxcRestart && cfg.dxcOn; i++) vTaskDelay(pdMS_TO_TICKS(1000));   // try again in 15 s
@@ -5431,10 +5442,11 @@ static void dxcTask(void *)
                 line[ln] = '\0';
                 ln = 0;
                 DxSpot sp;
+                nLines++;
                 if (dxParse(line, sp)) {
-                    if (!strncasecmp(line, "DX de", 5)) dxcInsert(sp);                  // a spot the cluster sends by itself: straight into the list
-                    else if (dxNPend < DX_KEEP) dxPend[dxNPend++] = sp;                 // a line of the answer of sh/dx (newest first)
-                }
+                    if (!strncasecmp(line, "DX de", 5)) { dxcInsert(sp); nLive++; }     // a spot the cluster sends by itself: straight into the list
+                    else if (dxNPend < DX_KEEP) { dxPend[dxNPend++] = sp; nAns++; }     // a line of the answer of sh/dx (newest first)
+                } else if (nLines <= 6) Serial.printf("[DX] line not a spot: %.90s\n", line);   // the first lines (welcome text) are shown once
             } else if (c != '\r' && ln < (int)sizeof(line) - 1) line[ln++] = (char)c;
         }
         if (dxNPend > 0 && (uint32_t)(millis() - lastRx) > 600) dxcCommit();     // the answer is complete
