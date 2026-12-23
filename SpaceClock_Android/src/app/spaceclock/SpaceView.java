@@ -53,7 +53,7 @@ final class SpaceView extends View {
             }
             else if (zone == Z_MID && m.topMode == 2) { longDone = true; m.aboutOpen = true; m.aboutEgg = true; m.aboutMs = System.currentTimeMillis(); invalidate(); }   // the bands page: the picture
             else if (zone == Z_MID && m.topMode == 3) { longDone = true; openSettings(1); }                  // VOACAP settings
-            else if (zone == Z_BAR_MID && Config.dxcOn && m.bottomPage == 2 && !Config.bottomCombined) { longDone = true; openSettings(2); }   // the DX cluster page: its settings
+            else if (zone == Z_BAR_MID && Config.dxcOn && m.bottomPage == 2) { longDone = true; openSettings(2); }   // the DX cluster page: its settings
             else if (zone == Z_BAR_MID) {                                                                      // two pages <-> one combined page
                 longDone = true;
                 Config.bottomCombined = !Config.bottomCombined;
@@ -159,11 +159,11 @@ final class SpaceView extends View {
                     else if (zone == Z_GEAR) openSettings(0);
                     else if (zone == Z_ABOUT) { m.aboutOpen = true; m.aboutMs = System.currentTimeMillis(); }
                     else if (zone == Z_CLOCK) m.useLocal = !m.useLocal;                       // UTC <-> local time
-                    else if (zone == Z_BAR_L && Config.dxcOn && m.bottomPage == 2 && !Config.bottomCombined) m.dxPageStep(+1, System.currentTimeMillis());   // DX spots: back in the history
-                    else if (zone == Z_BAR_R && Config.dxcOn && m.bottomPage == 2 && !Config.bottomCombined) m.dxPageStep(-1, System.currentTimeMillis());   // DX spots: towards the present
+                    else if (zone == Z_BAR_L && Config.dxcOn && m.bottomPage == 2) m.dxPageStep(+1, System.currentTimeMillis());   // DX spots: back in the history
+                    else if (zone == Z_BAR_R && Config.dxcOn && m.bottomPage == 2) m.dxPageStep(-1, System.currentTimeMillis());   // DX spots: towards the present
                     else if (zone == Z_BAR_L) m.bandIdx = (m.bandIdx + 4) % 5;                // NCDXF band down
                     else if (zone == Z_BAR_R) m.bandIdx = (m.bandIdx + 1) % 5;                // NCDXF band up
-                    else if (zone == Z_BAR_MID) { if (!Config.bottomCombined) m.bottomStep(System.currentTimeMillis()); }     // the next page of the bottom field
+                    else if (zone == Z_BAR_MID) { m.bottomStep(System.currentTimeMillis()); }     // the next page of the bottom field
                     invalidate();
                 }
                 return true;

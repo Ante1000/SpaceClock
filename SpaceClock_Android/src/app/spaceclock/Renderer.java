@@ -395,6 +395,7 @@ final class Renderer {
         Calendar u = Luf.utc(now);
         int b = m.bandIdx;
         int idx = Ncdxf.beacon(b, u.get(Calendar.MINUTE), u.get(Calendar.SECOND));
+        if (m.bottomPage == 2) { drawDx(c, m, now); return; }                         // the DX spots page (also in the combined view)
         if (Config.bottomCombined) {                                                  // one combined page: the maxim takes the place of the frequency and QTH
             text(c, Ncdxf.BAND[b], 30, 180, 16, VALUE, 0, 110);
             text(c, Ncdxf.BAND[b], 31, 180, 16, VALUE, 0, 110);

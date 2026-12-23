@@ -2200,15 +2200,15 @@ static void sanDrawCb(lv_event_t *e)
 static void maximApply()
 {
     if (lblMaxim == nullptr) return;
-    const bool beacon = !diagMode && (bottomCombined || bottomPage == 0);
+    const bool beacon = !diagMode && (bottomCombined ? bottomPage != 2 : bottomPage == 0);       // combined: the DX spots page is the only other page
     setHidden(lblBand,   !beacon);
     setHidden(lblBand2,  !beacon);
     setHidden(lblBeacon, !beacon);
     setHidden(lblFreq,   !beacon || bottomCombined);               // combined view: the maxim takes the place of the frequency and QTH
     setHidden(lblQth,    !beacon || bottomCombined);
     setHidden(lblMaxim,  diagMode || bottomCombined || bottomPage != 1 || stormCardVisible);
-    setHidden(lblMaximS, diagMode || !bottomCombined || stormCardVisible);
-    const bool dxHide = diagMode || bottomCombined || bottomPage != 2 || stormCardVisible;
+    setHidden(lblMaximS, diagMode || !bottomCombined || bottomPage == 2 || stormCardVisible);
+    const bool dxHide = diagMode || bottomPage != 2 || stormCardVisible;
     setHidden(lblDxP, dxHide); setHidden(lblDxc, dxHide); setHidden(lblDxQ, dxHide); setHidden(lblDxC, dxHide); setHidden(lblDxM, dxHide); setHidden(lblDxK, dxHide);
 }
 
@@ -2240,10 +2240,14 @@ static void dxPageStep(int d)
 
 static void bottomStep()
 {
-    if (bottomCombined) return;                        // one combined page: nothing to step through
-    const int pages = cfg.dxcOn ? 3 : 2;
-    bottomPage = (bottomPage + 1) % pages;
-    if (bottomPage == 1) maximPick();
+    if (bottomCombined) {                              // the combined page <-> the DX spots page (without DX spots: nothing to step through)
+        if (!cfg.dxcOn) return;
+        bottomPage = (bottomPage == 2) ? 0 : 2;
+    } else {
+        const int pages = cfg.dxcOn ? 3 : 2;
+        bottomPage = (bottomPage + 1) % pages;
+        if (bottomPage == 1) maximPick();
+    }
     if (bottomPage == 2) { dxPage = 0; dxUiForce = true; }
     maximApply();
     lv_obj_invalidate(lv_scr_act());
@@ -4924,7 +4928,7 @@ static void handleTouch()
             }
         } else if (zone == Z_BAR_MID && !diagMode && held >= MAXIM_PRESS_MS) {   // two pages <-> one combined page
             longHandled = true;
-            if (cfg.dxcOn && bottomPage == 2 && !bottomCombined) settingsOpenMenu(2);    // the DX cluster page: its settings
+            if (cfg.dxcOn && bottomPage == 2) settingsOpenMenu(2);    // the DX cluster page: its settings
             else bottomToggleCombined();
         } else if (zone == Z_CLOCK && !diagMode && held >= LONG_PRESS_MS) {
             longHandled = true;
@@ -4968,10 +4972,10 @@ static void handleTouch()
         } else if (zone == Z_CLOCK) {
             useLocal = !useLocal;                   // UTC <-> local time
         } else if (zone == Z_BAR_LEFT) {
-            if (cfg.dxcOn && bottomPage == 2 && !bottomCombined) dxPageStep(+1);   // DX spots page: back in the history (older spots)
+            if (cfg.dxcOn && bottomPage == 2) dxPageStep(+1);   // DX spots page: back in the history (older spots)
             else bandStep(-1);                      // bottom field, quarter 1: band down
         } else if (zone == Z_BAR_RIGHT) {
-            if (cfg.dxcOn && bottomPage == 2 && !bottomCombined) dxPageStep(-1);   // DX spots page: towards the present (page 0)
+            if (cfg.dxcOn && bottomPage == 2) dxPageStep(-1);   // DX spots page: towards the present (page 0)
             else bandStep(+1);                      // bottom field, quarter 4: band up
         } else if (zone == Z_BAR_MID) {
             bottomStep();                           // bottom field, the middle: the next page (NCDXF -> maxims -> [DX cluster])

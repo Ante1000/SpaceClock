@@ -90,8 +90,13 @@ final class Model {
     final java.util.Random rnd = new java.util.Random();
 
     void bottomStep(long now) {
-        bottomPage = (bottomPage + 1) % (Config.dxcOn ? 3 : 2);
-        if (bottomPage == 1) maximPick(now);
+        if (Config.bottomCombined) {                        // the combined page <-> the DX spots page (without DX spots: nothing to step through)
+            if (!Config.dxcOn) return;
+            bottomPage = bottomPage == 2 ? 0 : 2;
+        } else {
+            bottomPage = (bottomPage + 1) % (Config.dxcOn ? 3 : 2);
+            if (bottomPage == 1) maximPick(now);
+        }
         if (bottomPage == 2) dxPage = 0;
     }
 
