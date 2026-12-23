@@ -453,7 +453,8 @@ static const lv_coord_t UI_H = 240;
 #define READING_X_ADJ 3                         // px: moves the big LUF / MUF readings to the left
 #define UNIT_X_ADJ    3                         // px: moves the small "MHz" to the right (relative to the caption)
 #define UNIT_Y_ADJ    25                        // px: moves the small "MHz" down (+) / up (-) against the LUF / MUF captions
-#define FONT_TINY     (&lv_font_montserrat_8)   // "MHz" behind the LUF / MUF captions
+#define FONT_TINY     (&lv_font_montserrat_8)   // small texts (net status, zone label, page number)
+#define FONT_MHZ      (&lv_font_montserrat_10)  // "MHz" behind the LUF / MUF captions
 #define FONT_CAPTION  (&lv_font_montserrat_10)  // LUF / MUF / K / SFI captions
 #define FONT_LUFCAP   (&lv_font_montserrat_12)  // the blue LUF / MUF captions (one size above FONT_CAPTION)
 #define FONT_SMALL    (&lv_font_montserrat_12)  // clock caption, band frequency, QTH
@@ -1419,6 +1420,64 @@ static int stormLevel(int wmoCode, float cape, float liftedIndex)
     return 0;
 }
 
+// After a start / reset the pressure history is empty and there would be no trend arrow for ~2 h. So once, with the first
+// answer, the hourly sea-level pressure of the last hours is read (Open-Meteo "past_hours") and put into the history.
+#define PRESS_SEED_N 6
+static time_t        g_pressSeedT[PRESS_SEED_N];
+static int           g_pressSeedV[PRESS_SEED_N];
+static volatile int  g_pressSeedN = 0;                 // > 0: the main task takes the samples into the history
+static volatile bool pressSeeded = false;
+
+static bool readPressureHistory()
+{
+    const time_t now = time(nullptr);
+    if (!timeIsValid(now)) return false;
+    String url = "https://api.open-meteo.com/v1/forecast?latitude=" + String(qthLat, 3) + "&longitude=" + String(qthLong, 3);
+    url += "&hourly=pressure_msl&past_hours=4&forecast_hours=1&timezone=GMT";
+    WiFiClientSecure sslClient;
+    sslClient.setInsecure();
+    sslClient.setTimeout(15);
+    HTTPClient http;
+    http.setTimeout(15000);
+    if (!http.begin(sslClient, url)) return false;
+    http.addHeader("User-Agent", HTTP_USER_AGENT);
+    const int code = http.GET();
+    if (code != HTTP_CODE_OK) { http.end(); return false; }
+    const String body = http.getString();
+    http.end();
+    const int h = body.indexOf("\"hourly\":");                  // not "hourly_units"
+    if (h < 0) return false;
+    const int kt = body.indexOf("\"time\":[", h), kp = body.indexOf("\"pressure_msl\":[", h);
+    if (kt < 0 || kp < 0) return false;
+    const char *pt = body.c_str() + kt + 8;                       // after "time":[
+    const char *pp = body.c_str() + kp + 16;                      // after "pressure_msl":[
+    time_t t[PRESS_SEED_N];
+    int v[PRESS_SEED_N], n = 0;
+    while (n < PRESS_SEED_N) {
+        const char *q = strchr(pt, '"');
+        if (!q || q > body.c_str() + kp) break;
+        int Y, M, D, hh, mm;
+        if (sscanf(q + 1, "%d-%d-%dT%d:%d", &Y, &M, &D, &hh, &mm) != 5) break;
+        const char *e = strchr(q + 1, '"');
+        if (!e) break;
+        pt = e + 1;
+        char *endp = nullptr;
+        const double hp = strtod(pp, &endp);
+        if (endp == pp) break;                                    // "null" or the end of the list
+        pp = endp;
+        while (*pp == ',' || *pp == ' ') pp++;
+        const time_t ts = (time_t)(daysFromCivil(Y, M, D) * 86400L + hh * 3600L + mm * 60L);
+        if (ts <= now) { t[n] = ts; v[n] = (int)lround(hp); n++; }
+    }
+    if (n < 2) return false;
+    portENTER_CRITICAL(&g_mux);
+    for (int i = 0; i < n; i++) { g_pressSeedT[i] = t[i]; g_pressSeedV[i] = v[i]; }
+    g_pressSeedN = n;
+    portEXIT_CRITICAL(&g_mux);
+    Serial.printf("[WX] pressure history: %d hourly samples\n", n);
+    return true;
+}
+
 // Asks Open-Meteo for the 5 points (C, N, E, S, W; ~18.5 km from the QTH) and stores the levels.
 static bool readStorm()
 {
@@ -1500,6 +1559,8 @@ static bool readStorm()
         return false;
     }
     Serial.printf("[STORM] C%d N%d E%d S%d W%d\n", level[0], level[1], level[2], level[3], level[4]);
+
+    if (!pressSeeded && readPressureHistory()) pressSeeded = true;      // the trend arrow at once after a start
 
     portENTER_CRITICAL(&g_mux);
     g_storm = { level[0], level[1], level[2], level[3], level[4], true, capeC, liC, tempC, pressC, wmoC };
@@ -2041,7 +2102,7 @@ static void placeCaption(lv_obj_t *cap, lv_obj_t *unit, lv_obj_t *val, bool righ
     lv_point_t v, c, u;
     lv_txt_get_size(&v, lv_label_get_text(val),  FONT_VALUE,   0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     lv_txt_get_size(&c, lv_label_get_text(cap),  FONT_LUFCAP,  0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    lv_txt_get_size(&u, lv_label_get_text(unit), FONT_TINY,    0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&u, lv_label_get_text(unit), FONT_MHZ,     0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     const lv_coord_t gap = 4;
     const lv_coord_t cx  = rightAligned ? (UI_W - SIDE_MARGIN - v.x / 2) : (SIDE_MARGIN + v.x / 2);
     const lv_coord_t x0  = cx - (c.x + gap + u.x) / 2 + CAPTION_X_ADJ;
@@ -2050,7 +2111,7 @@ static void placeCaption(lv_obj_t *cap, lv_obj_t *unit, lv_obj_t *val, bool righ
     lv_obj_set_width(unit, u.x + 2);
     lv_obj_set_x(unit, x0 + c.x + gap + UNIT_X_ADJ);
     const lv_coord_t capBase = lv_obj_get_y(cap) + FONT_LUFCAP->line_height - FONT_LUFCAP->base_line;
-    lv_obj_set_y(unit, capBase - (FONT_TINY->line_height - FONT_TINY->base_line) + UNIT_Y_ADJ);   // same baseline as the caption (+ fine tuning)
+    lv_obj_set_y(unit, capBase - (FONT_MHZ->line_height - FONT_MHZ->base_line) + UNIT_Y_ADJ);   // same baseline as the caption (+ fine tuning)
 }
 
 // One item of the K / SFI / SN / B / X-ray row: a blue caption and its value side by side (a half-space apart)
@@ -2548,8 +2609,8 @@ static void buildUi()
     lblLuf    = inNormal(mkLabel(FONT_VALUE,  COL_VALUE,        SIDE_MARGIN - READING_X_ADJ, 22, 80, LV_TEXT_ALIGN_LEFT, "--"));
     lblMufCap = inNormal(mkLabel(FONT_LUFCAP, COL_BLUE_CAPTION, R - 40, capY, 40, LV_TEXT_ALIGN_LEFT, "MUF"));
     lblMuf    = inNormal(mkLabel(FONT_VALUE,  COL_VALUE,        R - 80 - READING_X_ADJ, 22, 80, LV_TEXT_ALIGN_RIGHT, "--"));
-    lblUnit   = inNormal(mkLabel(FONT_TINY, COL_UNIT, SIDE_MARGIN, 14, 30, LV_TEXT_ALIGN_LEFT, "MHz"));   // small amber "MHz" right behind the caption
-    lblUnit2  = inNormal(mkLabel(FONT_TINY, COL_UNIT, R - 40, 14, 30, LV_TEXT_ALIGN_LEFT, "MHz"));
+    lblUnit   = inNormal(mkLabel(FONT_MHZ, COL_UNIT, SIDE_MARGIN, 14, 30, LV_TEXT_ALIGN_LEFT, "MHz"));   // small amber "MHz" right behind the caption
+    lblUnit2  = inNormal(mkLabel(FONT_MHZ, COL_UNIT, R - 40, 14, 30, LV_TEXT_ALIGN_LEFT, "MHz"));
     placeCaption(lblLufCap, lblUnit,  lblLuf, false);
     placeCaption(lblMufCap, lblUnit2, lblMuf, true);
     bootStep("ui: top row");
@@ -2650,8 +2711,8 @@ static void buildUi()
     lblDxQ = mkLabel(FONT_SMALL, COL_BLUE_CAPTION, 26,  STORM_CARD_Y, 56, LV_TEXT_ALIGN_LEFT, "");    // QRG (blue)
     lblDxC = mkLabel(FONT_SMALL, 0xFFFFFF,         86,  STORM_CARD_Y, 84, LV_TEXT_ALIGN_LEFT, "");    // callsign (white)
     lblDxM = mkLabel(FONT_SMALL, COL_MAXIM,        172, STORM_CARD_Y, 32, LV_TEXT_ALIGN_LEFT, "");    // mode (yellow)
-    lblDxK = mkLabel(FONT_SMALL, COL_HIGH,         206, STORM_CARD_Y, 80, LV_TEXT_ALIGN_LEFT, "");    // country (orange, cut off at the edge)
-    lblDxP = mkLabel(FONT_TINY, COL_BLUE_CAPTION, UI_W - 22 - 14, STORM_CARD_Y + 1, 14, LV_TEXT_ALIGN_RIGHT, "0");   // page number (blue, small like "MHz")
+    lblDxK = mkLabel(FONT_SMALL, COL_HIGH,         206, STORM_CARD_Y, 92, LV_TEXT_ALIGN_LEFT, "");    // country (orange, cut off at the edge)
+    lblDxP = mkLabel(FONT_TINY, COL_BLUE_CAPTION, UI_W - 22 - 20 - 20 - 18, 152, 16, LV_TEXT_ALIGN_RIGHT, "0");     // page number (blue, small like "MHz"), left of the WiFi mark
     lv_obj_t *dxl[6] = { lblDxc, lblDxQ, lblDxC, lblDxM, lblDxK, lblDxP };
     for (lv_obj_t *o : dxl) {
         lv_label_set_long_mode(o, LV_LABEL_LONG_CLIP);
@@ -3208,8 +3269,11 @@ static void pressureAdd(time_t t, int hpa)
 static int pressureTrend()
 {
     if (pressN < 4 || pressT[pressN - 1] - pressT[0] < 90 * 60) return 2;
-    const int oldAvg = (pressV[0] + pressV[1] + pressV[2] + 1) / 3;
-    const int newAvg = (pressV[pressN - 1] + pressV[pressN - 2] + pressV[pressN - 3] + 1) / 3;
+    const int k = (pressN >= 6) ? 3 : pressN / 2;          // few samples (the hourly history after a start): two against two, so that the groups do not overlap
+    int oldSum = 0, newSum = 0;
+    for (int i = 0; i < k; i++) { oldSum += pressV[i]; newSum += pressV[pressN - 1 - i]; }
+    const int oldAvg = (oldSum + k / 2) / k;
+    const int newAvg = (newSum + k / 2) / k;
     const int d = newAvg - oldAvg;
     return (d >= 1) ? 1 : (d <= -1) ? -1 : 0;
 }
@@ -3241,6 +3305,15 @@ static void stormProcessResult()
     g_stormNew = false;
     portEXIT_CRITICAL(&g_mux);
     if (!d.valid) return;                       // failed check: nothing changes
+    if (g_pressSeedN > 0) {                     // the hourly history read after the start: before the newest sample
+        time_t st[PRESS_SEED_N]; int sv[PRESS_SEED_N], sn;
+        portENTER_CRITICAL(&g_mux);
+        sn = g_pressSeedN;
+        for (int i = 0; i < sn; i++) { st[i] = g_pressSeedT[i]; sv[i] = g_pressSeedV[i]; }
+        g_pressSeedN = 0;
+        portEXIT_CRITICAL(&g_mux);
+        for (int i = 0; i < sn; i++) pressureAdd(st[i], sv[i]);
+    }
     weatherUpdate(d);                           // weather of the top field (temperature, pressure + trend, sky)
     if (!cfg.stormOn) return;                   // storm alert off: the weather was the only purpose of this check
 

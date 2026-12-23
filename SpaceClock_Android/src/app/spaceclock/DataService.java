@@ -148,6 +148,13 @@ final class DataService {
                 + "&current=weather_code,cape,lifted_index,temperature_2m,pressure_msl",
                 lat, latN, lat, latS, lat, lon, lon, lonE, lon, lonW);
         int[] level = new int[5];
+        if (!m.pressSeeded) {                                                  // once after a start: the hourly pressure of the last hours (the trend arrow at once)
+            try {
+                String hu = String.format(Locale.ENGLISH, "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f"
+                        + "&hourly=pressure_msl&past_hours=4&forecast_hours=1&timezone=GMT", lat, lon);
+                if (Parse.pressHistory(get(hu), m, System.currentTimeMillis()) >= 2) m.pressSeeded = true;
+            } catch (IOException e) { /* the trend just starts later */ }
+        }
         if (!Parse.openMeteo(get(url), m, System.currentTimeMillis(), level)) return false;
         stormProcess(level);
         return true;

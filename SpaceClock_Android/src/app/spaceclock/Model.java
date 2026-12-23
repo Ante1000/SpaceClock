@@ -106,6 +106,7 @@ final class Model {
     // demo of the alerts and the storm texts (see Demo); 0 = off
     volatile long demoStartMs = 0;
     volatile boolean aboutOpen = false;
+    volatile boolean pressSeeded = false;   // the hourly pressure history of the last hours was read once (trend arrow right after a start)
     volatile long wakeUntilMs = 0;       // a tap wakes the blanked screen until this time
     volatile boolean aboutEgg = false;   // About held for 5 s: the picture and "88 and good DX !"
     volatile long aboutMs = 0;           // when About was opened (it closes by itself after 60 s)
@@ -129,8 +130,11 @@ final class Model {
     /** Trend over ~3 h from integer hPa: mean of the 3 newest vs the 3 oldest readings. 1 rising, 0 steady, -1 falling, 2 unknown. */
     synchronized int pressureTrend() {
         if (pressN < 4 || pressT[pressN - 1] - pressT[0] < 90L * 60000L) return 2;
-        int o = (pressV[0] + pressV[1] + pressV[2] + 1) / 3;
-        int n = (pressV[pressN - 1] + pressV[pressN - 2] + pressV[pressN - 3] + 1) / 3;
+        int k = pressN >= 6 ? 3 : pressN / 2;               // few samples (the hourly history after a start): two against two
+        int os = 0, ns = 0;
+        for (int i = 0; i < k; i++) { os += pressV[i]; ns += pressV[pressN - 1 - i]; }
+        int o = (os + k / 2) / k;
+        int n = (ns + k / 2) / k;
         int d = n - o;
         return d >= 1 ? 1 : d <= -1 ? -1 : 0;
     }

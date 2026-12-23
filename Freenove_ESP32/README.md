@@ -106,7 +106,9 @@ everything is stored in flash and survives a restart. Leaving the menu repeats t
 
 In every settings menu the buttons are: first page `OK` + `next page >`, pages between `< prev` + `next page >`, last page `< prev` + `OK`.
 
-On the DX spots page the last 40 spots are kept: tap quarter 4 (right) of the bottom field for older spots, quarter 1 (left) for newer ones. A small blue page number (0 = the newest, up to 9) is shown at the right edge; the page returns to 0 after 60 s.
+On the DX spots page the last 40 spots are kept: tap quarter 4 (right) of the bottom field for older spots, quarter 1 (left) for newer ones. A small blue page number (0 = the newest, up to 9) is shown left of the WiFi mark; the page returns to 0 after 60 s.
+
+After a start the hourly pressure of the last hours is read once (Open-Meteo `past_hours`), so the pressure trend arrow shows up at once instead of after ~2 h.
 
 ### DX spots settings
 Long press on the middle of the bottom field while the DX spots page is shown. Five pages: cluster host (default `hamqth.com`), port (7300), **your callsign** (needed to log in; the page asks for it while it is empty),

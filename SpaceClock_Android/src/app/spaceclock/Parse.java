@@ -200,6 +200,29 @@ final class Parse {
         return found == 5;
     }
 
+    /** Open-Meteo hourly answer (timezone=GMT): the sea-level pressure of the last hours goes into the pressure history. Returns the number of samples. */
+    static int pressHistory(String json, Model m, long nowMs) {
+        int h = json.indexOf("\"hourly\":");                                    // not "hourly_units"
+        if (h < 0) return 0;
+        int kt = json.indexOf("\"time\":[", h), kp = json.indexOf("\"pressure_msl\":[", h);
+        if (kt < 0 || kp < 0) return 0;
+        int et = json.indexOf(']', kt), ep = json.indexOf(']', kp);
+        if (et < 0 || ep < 0) return 0;
+        String[] ts = json.substring(kt + 8, et).replace("\"", "").split(",");
+        String[] ps = json.substring(kp + 16, ep).split(",");
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", java.util.Locale.ENGLISH);
+        f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        int n = 0;
+        for (int i = 0; i < ts.length && i < ps.length; i++) {
+            try {
+                long t = f.parse(ts[i].trim()).getTime();
+                float p = Float.parseFloat(ps[i].trim());
+                if (t <= nowMs) { m.pressureAdd(t, Math.round(p)); n++; }
+            } catch (Exception e) { /* null / bad entry: skipped */ }
+        }
+        return n;
+    }
+
     /** VOACAP answer (HamClock protocol): line 0 = 9 values of UTC hour 0, line 1 = echo, then "<hour> v,v,...,v". False unless all 24 hours came. */
     static Model.Vc voacap(String body, long nowMs) {
         Model.Vc d = new Model.Vc();

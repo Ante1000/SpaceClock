@@ -340,12 +340,12 @@ final class Renderer {
 
     /** Caption and a small "MHz" (half a character apart, one baseline) centred over the reading. */
     private void reading(Canvas c, String cap, String unit, String val, boolean right) {
-        float vw = width(val, 26), cw = width(cap, 10), uw = width(unit, 8);
+        float vw = width(val, 26), cw = width(cap, 10), uw = width(unit, 10);
         final float gap = 4, left = 36, rightEdge = W - 36;
         float cx = right ? rightEdge - vw / 2f : left + vw / 2f;
         float x0 = cx - (cw + gap + uw) / 2f;
         text(c, cap, x0, 12, 10, BLUE_CAP, 0, cw);
-        text(c, unit, x0 + cw + gap, 12 + lineH(10) - baseL(10) - (lineH(8) - baseL(8)), 8, UNIT, 0, uw);     // same baseline as the caption
+        text(c, unit, x0 + cw + gap, 12 + lineH(10) - baseL(10) - (lineH(10) - baseL(10)), 10, UNIT, 0, uw);     // same baseline as the caption
         if (right) text(c, val, rightEdge - 80, 22, 26, VALUE, 2, 80); else text(c, val, left, 22, 26, VALUE, 0, 80);
     }
 
@@ -429,17 +429,17 @@ final class Renderer {
             pick.add(s);
         }
         int page = Math.min(m.dxPage, pick.isEmpty() ? 0 : (pick.size() - 1) / 4);
-        text(c, String.valueOf(page), 284, 173, 8, BLUE_CAP, 2, 14);                // the small page number (0 = the newest spots), at the right edge
+        text(c, String.valueOf(page), 262, 157, 8, BLUE_CAP, 2, 16);                // the small page number (0 = the newest spots), on the row of the "?"
         int shown = 0;
         for (int j = page * 4; j < pick.size() && shown < 4; j++) {
             Model.Spot s = pick.get(j);
             float y = 172 + shown * 14;
             String country = DxCountry.of(s.call);
-            while (country.length() > 1 && width(country, 12) > 76) country = country.substring(0, country.length() - 1);   // cut off at the edge
+            while (country.length() > 1 && width(country, 12) > 92) country = country.substring(0, country.length() - 1);   // cut off at the edge
             text(c, String.format(Locale.ENGLISH, "%.1f", s.khz), 26, y, 12, BLUE_CAP, 0, 56);      // QRG (blue), the columns are left aligned
             text(c, s.call, 86, y, 12, VALUE, 0, 84);                                               // callsign (white)
             text(c, modeShort[s.mode], 172, y, 12, MAXIM, 0, 32);                                   // mode (yellow)
-            text(c, country, 206, y, 12, HIGH, 0, 76);                                              // country (orange)
+            text(c, country, 206, y, 12, HIGH, 0, 92);                                              // country (orange)
             shown++;
         }
         if (shown == 0) {
