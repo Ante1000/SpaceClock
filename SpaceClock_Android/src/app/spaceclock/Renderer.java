@@ -646,7 +646,8 @@ final class Renderer {
         f.setTimeZone(m.useLocal ? Config.zone() : TimeZone.getTimeZone("UTC"));
         String d = f.format(new Date(now));
         if (m.dateOnly) {                                                              // wider letter spacing: the digits of the date are not squeezed
-            textSp(c, d, 80, 26, 13, VALUE, 1, 160, 1f);                              // both orders (DD.MM.YYYY and MM/DD/YYYY) in the same size and place
+            if (Config.dateUS) textSp(c, d, 80, 26, 13, VALUE, 1, 160, 1f);          // the US order is wider: one size smaller so that it keeps clear of LUF / MUF
+            else textSp(c, d, 80, 25, 15, VALUE, 1, 160, 2f);
             return;
         }
         textSp(c, d, 80, 16, 14, VALUE, 1, 160, 1f);
@@ -660,7 +661,7 @@ final class Renderer {
         float wT = width(temp, 12), wP = width(press, 12), wS = width(sky, 12);
         float wTr = tr == 2 ? 0 : ARROW_W;
         float total = wT + wP + wTr + wS + 3 * GAP;             // four items, as in the row on the Freenove (an empty one still takes a gap)
-        float x = 96 + 6 + (128 - total) / 2f;                  // 6 px to the right of the middle
+        float x = 96 + (128 - total) / 2f;
         text(c, temp, x, 36, 12, VALUE, 0, wT); x += wT + GAP;
         text(c, press, x, 36, 12, VALUE, 0, wP); x += wP + GAP;
         if (tr == 0) {                                            // no change: a thick bar (9 x 3 px)
