@@ -3860,9 +3860,9 @@ static void settingsLoad()
     cfg.esNA    = prefs.getUChar("esNA", cfg.esNA);
     cfg.stormOn = prefs.getUChar("stormOn", cfg.stormOn);
     cfg.dxcOn   = prefs.getUChar("dxcOn", cfg.dxcOn);
-    t = prefs.getString("dxHost", "hamqth.com");   snprintf(cfg.dxHost, sizeof(cfg.dxHost), "%s", t.c_str());
-    cfg.dxPort  = prefs.getUShort("dxPort", 7300);
-    if (!strcmp(cfg.dxHost, "dxc.ve7cc.net") && cfg.dxPort == 23) { snprintf(cfg.dxHost, sizeof(cfg.dxHost), "hamqth.com"); cfg.dxPort = 7300; }   // the former default, never chosen by hand
+    t = prefs.getString("dxHost", "dxc.ve7cc.net");   snprintf(cfg.dxHost, sizeof(cfg.dxHost), "%s", t.c_str());
+    cfg.dxPort  = prefs.getUShort("dxPort", 23);
+    if (!strcmp(cfg.dxHost, "hamqth.com") && cfg.dxPort == 7300) { snprintf(cfg.dxHost, sizeof(cfg.dxHost), "dxc.ve7cc.net"); cfg.dxPort = 23; }   // the former default: the CC cluster is the default now
     t = prefs.getString("dxCall", "");                snprintf(cfg.dxCall, sizeof(cfg.dxCall), "%s", t.c_str());
     t = prefs.getString("dxFlt", "");                 snprintf(cfg.dxFlt, sizeof(cfg.dxFlt), "%s", t.c_str());
     cfg.dxInt   = prefs.getUShort("dxInt", 120);
@@ -3907,8 +3907,8 @@ static void settingsLoad()
     cfg.esNA    = cfg.esNA ? 1 : 0;
     cfg.stormOn = cfg.stormOn ? 1 : 0;
     cfg.dxcOn   = cfg.dxcOn ? 1 : 0;
-    if (!cfg.dxHost[0]) snprintf(cfg.dxHost, sizeof(cfg.dxHost), "hamqth.com");
-    if (cfg.dxPort < 1) cfg.dxPort = 7300;
+    if (!cfg.dxHost[0]) snprintf(cfg.dxHost, sizeof(cfg.dxHost), "dxc.ve7cc.net");
+    if (cfg.dxPort < 1) cfg.dxPort = 23;
     if (cfg.dxInt < 30 || cfg.dxInt > 3600) cfg.dxInt = 120;
     if (cfg.dxAge < 1 || cfg.dxAge > 720) cfg.dxAge = 30;
     cfg.dxBands &= 0x1FFFF;
@@ -4471,7 +4471,7 @@ static void openKeyboardEditor(int id)
         hint = (id == SI_SSID) ? "WiFi SSID" : (id == SI_PASS) ? "WiFi password" :
                (id == SI_LAT) ? "QTH latitude, decimal, e.g. 50.040" : (id == SI_LON) ? "QTH longitude, decimal, e.g. 19.950" :
                (id == SI_VC_URL) ? "VOACAP server URL (http:// or https://)" : (id == SI_VC_POW) ? "Transmitter power [W], 1 ... 1500" :
-               (id == SI_DX_HOST) ? "DX cluster host (telnet), e.g. hamqth.com" : (id == SI_DX_PORT) ? "DX cluster port, 1 ... 65535" :
+               (id == SI_DX_HOST) ? "DX cluster host (telnet), e.g. dxc.ve7cc.net" : (id == SI_DX_PORT) ? "DX cluster port, 1 ... 65535" :
                (id == SI_DX_CALL) ? "Your callsign (the cluster asks for it to log in)" : (id == SI_DX_INT) ? "Update every [s], 30 ... 3600" :
                (id == SI_DX_AGE) ? "Show spots not older than [min], 1 ... 720" :
                (id == SI_DX_FLT) ? "Only these calls: P6 or P6* or 3Y0?, separated by spaces; empty = all" :
@@ -5080,9 +5080,7 @@ static int dxModeOf(char *const *tok, int from, int to, float khz, int band, uin
     }
     static const float ft8[DX_BANDS]  = { 0, 1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313, 70154, 144174, 0, 432174, 0 };
     static const float cwTop[DX_BANDS] = { 1800, 1840, 3600, 5354, 7040, 10130, 14070, 18095, 21070, 24915, 28070, 50100, 70100, 144100, 222100, 432100, 0 };
-    static const float ft4[DX_BANDS]  = { 0, 0, 3575, 0, 7047.5f, 10140, 14080, 18104, 21140, 24919, 28180, 50318, 0, 144170, 0, 0, 0 };
-    if (ft4[band] > 0 && fabsf(khz - ft4[band]) < 1.5f) { *sub = 0; return 2; }          // the usual FT4 frequency (the cluster spots of the digital modes carry no mode word)
-    if (ft8[band] > 0 && fabsf(khz - ft8[band]) < 4.0f) { *sub = 1; return 2; }          // the usual FT8 frequency
+    if (ft8[band] > 0 && fabsf(khz - ft8[band]) < 4.0f) return 2;                        // a digital spot without a mode word (the submode is "other": it is read only from the message)
     return khz < cwTop[band] ? 0 : 1;
 }
 
@@ -5307,20 +5305,25 @@ static bool dxFilterOk(const char *call)
 static DxSpot dxPend[DX_KEEP];                 // the spots of the last answer (newest first), moved to the list when it is complete
 static int    dxNPend = 0;
 
-static void dxcCommit()
+// One spot to the front of the list (a duplicate of a spot that is already there is dropped)
+static void dxcInsert(const DxSpot &sp)
 {
     portENTER_CRITICAL(&g_mux);
-    for (int i = dxNPend - 1; i >= 0; i--) {     // the answer comes newest first: the oldest goes in first
-        bool dup = false;
-        for (int j = 0; j < g_dxN && !dup; j++)
-            dup = (fabsf(g_dx[j].khz - dxPend[i].khz) < 0.05f && g_dx[j].hhmm == dxPend[i].hhmm && !strcmp(g_dx[j].call, dxPend[i].call));
-        if (dup) continue;
+    bool dup = false;
+    for (int j = 0; j < g_dxN && !dup; j++)
+        dup = (fabsf(g_dx[j].khz - sp.khz) < 0.05f && g_dx[j].hhmm == sp.hhmm && !strcmp(g_dx[j].call, sp.call));
+    if (!dup) {
         const int keep = (g_dxN < DX_KEEP) ? g_dxN : DX_KEEP - 1;
         memmove(&g_dx[1], &g_dx[0], keep * sizeof(DxSpot));
-        g_dx[0] = dxPend[i];
+        g_dx[0] = sp;
         if (g_dxN < DX_KEEP) g_dxN++;
     }
     portEXIT_CRITICAL(&g_mux);
+}
+
+static void dxcCommit()
+{
+    for (int i = dxNPend - 1; i >= 0; i--) dxcInsert(dxPend[i]);     // the answer comes newest first: the oldest goes in first
     dxNPend = 0;
 }
 
@@ -5428,9 +5431,9 @@ static void dxcTask(void *)
                 line[ln] = '\0';
                 ln = 0;
                 DxSpot sp;
-                if (dxNPend < DX_KEEP && dxParse(line, sp)) {
-                    dxPend[dxNPend++] = sp;
-                    Serial.printf("[DX] %.1f %s mode %d submode %d\n", sp.khz, sp.call, (int)sp.mode, (int)sp.sub);
+                if (dxParse(line, sp)) {
+                    if (!strncasecmp(line, "DX de", 5)) dxcInsert(sp);                  // a spot the cluster sends by itself: straight into the list
+                    else if (dxNPend < DX_KEEP) dxPend[dxNPend++] = sp;                 // a line of the answer of sh/dx (newest first)
                 }
             } else if (c != '\r' && ln < (int)sizeof(line) - 1) line[ln++] = (char)c;
         }
