@@ -346,7 +346,7 @@ final class Renderer {
         float cx = right ? rightEdge - vw / 2f : left + vw / 2f;
         float x0 = cx - (cw + gap + uw) / 2f;
         text(c, cap, x0, 12, 10, BLUE_CAP, 0, cw);
-        text(c, unit, x0 + cw + gap + dx, 12 + lineH(10) - baseL(10) - (lineH(10) - baseL(10)), 10, UNIT, 0, uw);     // same baseline as the caption
+        text(c, unit, x0 + cw + gap + dx + (right ? -2 : 0), 12 + lineH(10) - baseL(10) - (lineH(10) - baseL(10)), 10, UNIT, 0, uw);     // same baseline as the caption
         if (right) text(c, val, rightEdge - 80 + dx, 22, 26, VALUE, 2, 80); else text(c, val, left, 22, 26, VALUE, 0, 80);
     }
 
@@ -423,6 +423,7 @@ final class Renderer {
         java.util.ArrayList<Model.Spot> list;
         synchronized (m.spots) { list = new java.util.ArrayList<>(m.spots); }
         final String[] modeShort = { "CW", "SSB", "DIG" };
+        final String[] subShort = { "FT4", "FT8", "RTT", "MFS", "SST", "HEL", "PSK", "Oth" };   // a digital spot shows its submode instead of DIG
         java.util.ArrayList<Model.Spot> pick = new java.util.ArrayList<>();        // the spots that pass the band / mode / age filters, newest first
         for (Model.Spot s : list) {
             if (((Config.dxBands >> s.band) & 1) == 0 || ((Config.dxModes >> s.mode) & 1) == 0) continue;
@@ -444,7 +445,7 @@ final class Renderer {
             String call = s.call;
             while (call.length() > 1 && width(call, 12) > 84) call = call.substring(0, call.length() - 1);   // a long (special event) call is cut off at the right
             text(c, call, 86, y, 12, VALUE, 0, 84);                                                 // callsign (white)
-            text(c, modeShort[s.mode], 172, y, 12, MAXIM, 0, 32);                                   // mode (yellow)
+            text(c, s.mode == 2 ? subShort[s.sub & 7] : modeShort[s.mode], 172, y, 12, MAXIM, 0, 32);                                   // mode (yellow)
             text(c, country, 206, y, 12, HIGH, 0, 92);                                              // country (orange)
             shown++;
         }

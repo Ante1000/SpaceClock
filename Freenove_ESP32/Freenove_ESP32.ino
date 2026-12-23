@@ -2655,7 +2655,7 @@ static void buildUi()
     lblUnit   = inNormal(mkLabel(FONT_MHZ, COL_UNIT, SIDE_MARGIN, 14, 30, LV_TEXT_ALIGN_LEFT, "MHz"));   // small amber "MHz" right behind the caption
     lblUnit2  = inNormal(mkLabel(FONT_MHZ, COL_UNIT, R - 40, 14, 30, LV_TEXT_ALIGN_LEFT, "MHz"));
     placeCaption(lblLufCap, lblUnit,  lblLuf, false);
-    placeCaption(lblMufCap, lblUnit2, lblMuf, true, -MUF_X_ADJ);
+    placeCaption(lblMufCap, lblUnit2, lblMuf, true, -MUF_X_ADJ - 2);
     bootStep("ui: top row");
     buildTopMid();
     bootStep("ui: top middle");
@@ -3018,7 +3018,7 @@ static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, int s
     lv_label_set_text(lblUnit,  backupStation ? "*MHz" : "MHz");   // "*" = data from the backup station
     lv_label_set_text(lblUnit2, backupStation ? "*MHz" : "MHz");
     placeCaption(lblLufCap, lblUnit,  lblLuf, false);
-    placeCaption(lblMufCap, lblUnit2, lblMuf, true, -MUF_X_ADJ);
+    placeCaption(lblMufCap, lblUnit2, lblMuf, true, -MUF_X_ADJ - 2);
     topLuf = lufMHz;
     topMuf = mufMHz;
     bandColorsUpdate();
@@ -5480,6 +5480,7 @@ static void dxcUiTick()
     const int nowMin = tm.tm_hour * 60 + tm.tm_min;
     const bool timeOk = timeIsValid(now);
     static const char *const modeShort[3] = { "CW", "SSB", "DIG" };
+    static const char *const subShort[8]  = { "FT4", "FT8", "RTT", "MFS", "SST", "HEL", "PSK", "Oth" };   // a digital spot shows its submode instead of DIG
     int pick[DX_KEEP], np = 0;                                  // the spots that pass the band / mode / age filters, newest first
     for (int i = 0; i < n; i++) {
         const DxSpot &sp = loc[i];
@@ -5500,7 +5501,7 @@ static void dxcUiTick()
         const char *sep = shown ? "\n" : "";
         snprintf(q + strlen(q), sizeof(q) - strlen(q), "%s%.1f", sep, sp.khz);
         snprintf(c + strlen(c), sizeof(c) - strlen(c), "%s%s", sep, sp.call);
-        snprintf(m + strlen(m), sizeof(m) - strlen(m), "%s%s", sep, modeShort[sp.mode]);
+        snprintf(m + strlen(m), sizeof(m) - strlen(m), "%s%s", sep, sp.mode == 2 ? subShort[sp.sub & 7] : modeShort[sp.mode]);
         snprintf(k + strlen(k), sizeof(k) - strlen(k), "%s%s", sep, dxCountryOf(sp.call));
         shown++;
     }
