@@ -399,7 +399,8 @@ static const lv_coord_t UI_H = 240;
 #define CAP_MARGIN       4                      // capsule distance from the screen edges
 #define CAP_RADIUS      26
 #define SIDE_MARGIN     36                      // LUF caption / MUF value distance from the left / right screen edge
-#define ZONE_TOP_H      81                      // top line (LUF / MUF / MHz row + 25 px below it): touch zone of the page buttons
+#define ZONE_TOP_H      88                      // top line: touch zone of the page buttons, it reaches down to just below the K / SFI / SN / B / X-ray row
+#define ZONE_STATS_Y0   60                      // below this line (the indices row) only taps work in the top zone; a long press there (DEMO_PRESS_MS) starts the demo
 #define ZONE_STATS_Y1   90                      // K / SFI / SN / B / X-ray row: its touch zone (long press: demo) is only ZONE_TOP_H ... 90
 #define STATS_X0        24                      // the indices row runs from here ...
 #define STATS_X1       296                      // ... to here (equal gaps between the groups)
@@ -4471,6 +4472,7 @@ static void handleTouch()
     static uint32_t pressMs     = 0;
     static bool     longHandled = false;
     static int      pressX      = 0;
+    static int      pressY      = 0;
     static Zone     zone        = Z_NONE;
     static uint32_t lastTouchMs = 0;
 
@@ -4507,22 +4509,25 @@ static void handleTouch()
         zone        = zoneOf(x, y);
         pressMs     = nowMs;
         pressX      = x;
+        pressY      = y;
         longHandled = false;
     }
 
     if (down && !longHandled && !demoActive) {
         const uint32_t held = nowMs - pressMs;
-        if (zone == Z_NEXT && held >= DIAG_PRESS_MS) {                      // diagnostic mode on / off
+        const bool upper = pressY < ZONE_STATS_Y0;                          // the long presses of the top line work in its upper part only
+        const bool topZone = (zone == Z_PREV || zone == Z_MID || zone == Z_NEXT);
+        if (zone == Z_NEXT && (upper || diagMode) && held >= DIAG_PRESS_MS) {                      // diagnostic mode on / off
             longHandled = true;
             setDiag(!diagMode);
-        } else if (zone == Z_PREV && !diagMode && held >= LONG_PRESS_MS) {  // *LUF (without foE) for 3 s
+        } else if (zone == Z_PREV && upper && !diagMode && held >= LONG_PRESS_MS) {  // *LUF (without foE) for 3 s
             longHandled = true;
             lufAltActive  = true;                   // only has an effect if foE exists
             lufAltUntilMs = nowMs + LUF_ALT_MS;
-        } else if (zone == Z_STATS && !diagMode && !stormMode && held >= DEMO_PRESS_MS) {   // demo
+        } else if ((zone == Z_STATS || (topZone && !upper)) && !diagMode && !stormMode && held >= DEMO_PRESS_MS) {   // demo (the indices row)
             longHandled = true;
             demoStart();
-        } else if (zone == Z_MID && !diagMode && held >= VC_PRESS_MS) {
+        } else if (zone == Z_MID && upper && !diagMode && held >= VC_PRESS_MS) {
             longHandled = true;
             if (topMode == TM_LOGO) {               // logo page: dial <-> digital clock (spectrum colour)
                 logoDigital = !logoDigital;
