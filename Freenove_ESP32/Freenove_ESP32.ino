@@ -641,7 +641,8 @@ static int       dxPage = 0;                    // DX spots page: 0 = the newest
 static volatile uint32_t dxSeenMs = 0;            // when the DX spots page was last on the screen (0 = not since the start)
 // The permanent connection to the cluster: only while the DX spots page was shown during the last 5 minutes; otherwise the
 // WiFi is used only in the short sessions of the scheduler
-static bool dxLive() { return cfg.dxcOn && dxSeenMs != 0 && (uint32_t)(millis() - dxSeenMs) < 300000UL; }
+// (a macro, not a function: the Arduino IDE puts the prototypes above the first function of the sketch, which must come after the structs)
+#define dxLive() (cfg.dxcOn && dxSeenMs != 0 && (uint32_t)(millis() - dxSeenMs) < 300000UL)
 static uint32_t  dxPageMs = 0;                  // last touch of the history (it returns to page 0 after 60 s)
 static bool      dxUiForce = false;             // redraw the DX spots page at once
 static lv_obj_t *lblDxP;                        // DX spots page: the small page number (0 ... 9) at the right edge
