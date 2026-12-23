@@ -27,7 +27,7 @@
  *   - long press on the clock (0.6 s)           : normal digits <-> SAN digits
  *   - tap on the left / right quarter of the bottom field : NCDXF band down / up (20 -> 17 -> 15 -> 12 -> 10 m)
  *   - tap on the middle of the bottom field (quarters 2 and 3) : next page: NCDXF beacon -> random ham radio maxims
- *                                                  (italic, centred, a new one every minute) -> [DX cluster, reserved, if DXC_PAGE_ENABLED]
+ *                                                  (italic, centred, a new one every minute) -> [DX cluster, reserved, if switched on in Settings]
  *   - long press in the right quarter of the top line (1 s) : diagnostic mode on / off (it also ends after 60 s without a touch);
  *                                                  (also ends when a storm starts)
  *   - tap on the small gear (bottom left, above the line over the NCDXF field) : settings menu
@@ -239,6 +239,7 @@ struct Settings {
     uint8_t  onHour, offHour;     // local hours: see ON_HOUR_DEFAULT / OFF_HOUR_DEFAULT
     uint8_t  esNA;                // E sporadic alert: 0 = Europe, 1 = North America
     uint8_t  stormOn;             // storm alert: 1 = ON
+    uint8_t  dxcOn;               // DX cluster page in the loop of the bottom field: 1 = ON (needs a permanent internet connection)
     char     vcUrl[100];          // VOACAP service URL ("" = off)
     uint16_t vcPower;             // transmitter power [W]
     uint8_t  vcMode;              // index in vcMode[]
@@ -246,7 +247,7 @@ struct Settings {
     VcRegion vcReg[VC_REGIONS];   // the 6 targets of the chart
 };
 static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAULT, TZ_DEFAULT_INDEX,
-                        "PQ052", "SO148", ON_HOUR_DEFAULT, OFF_HOUR_DEFAULT, 0, 1,
+                        "PQ052", "SO148", ON_HOUR_DEFAULT, OFF_HOUR_DEFAULT, 0, 1, 0,
                         VOACAP_URL_DEFAULT, 100, 0, 3.0f,
                         { { "NAE", "New York",    40.71f,  -74.01f },     // North America, east coast
                           { "NAW", "Los Angeles", 34.05f, -118.24f },     // North America, west coast
@@ -302,7 +303,6 @@ static const VcMode vcMode[] = { {"CW", 19}, {"SSB", 38}, {"AM", 49}, {"RTTY", 2
 #define STORM_LED_PERIOD_MS    2000
 #define STORM_TEXT_PERIOD_MS   10000            // warning text: shown for STORM_TEXT_SHOW_MS (4 s) every 10 s,
 #define STORM_TEXT_SHOW_MS     4000             // in the bottom (NCDXF) field instead of the beacon info
-#define DXC_PAGE_ENABLED         0              // 1 = the (still empty) DX cluster page joins the loop of the bottom field pages
 #define COL_MAXIM         0xFFD400              // yellow
 #define FONT_MAXIM    (&font_italic_16)       // the maxim page
 #define FONT_MAXIM_S  (&font_italic_12)       // the maxim in the combined view (2 rows under the beacon)
@@ -612,7 +612,7 @@ static lv_obj_t *lblDiagTag, *lblStormInfo, *lblTemp, *lblDriftCap, *lblDrift, *
 static lv_obj_t *cardStorm, *lblStorm;          // storm warning in the bottom (NCDXF) field
 static lv_obj_t *lblMaxim;                      // ham radio maxim (2 - 3 rows, centred in the whole bottom field)
 // The bottom field is a loop of pages, a tap on its middle (quarters 2 and 3) goes to the next one:
-// 0 = NCDXF beacon (taps on quarters 1 and 4: band down / up), 1 = maxims, 2 = DX cluster (reserved, empty; only if DXC_PAGE_ENABLED)
+// 0 = NCDXF beacon (taps on quarters 1 and 4: band down / up), 1 = maxims, 2 = DX cluster (reserved, empty; only if cfg.dxcOn, Settings)
 static int       bottomPage = 0;
 static bool      bottomCombined = false;        // one combined page: beacon band + call with a maxim instead of its frequency / QTH (long press toggles; kept in flash)
 static lv_obj_t *lblMaximS;                     // the maxim of the combined view
@@ -2145,7 +2145,7 @@ static void maximPick()
 static void bottomStep()
 {
     if (bottomCombined) return;                        // one combined page: nothing to step through
-    const int pages = DXC_PAGE_ENABLED ? 3 : 2;
+    const int pages = cfg.dxcOn ? 3 : 2;
     bottomPage = (bottomPage + 1) % pages;
     if (bottomPage == 1) maximPick();
     maximApply();
@@ -3660,6 +3660,7 @@ static void settingsLoad()
     cfg.offHour = prefs.getUChar("offH", cfg.offHour);
     cfg.esNA    = prefs.getUChar("esNA", cfg.esNA);
     cfg.stormOn = prefs.getUChar("stormOn", cfg.stormOn);
+    cfg.dxcOn   = prefs.getUChar("dxcOn", cfg.dxcOn);
     t = prefs.getString("vcUrl", cfg.vcUrl);
     if (t.length() > 0) snprintf(cfg.vcUrl, sizeof(cfg.vcUrl), "%s", t.c_str());   // an empty value (older versions) keeps the default
     cfg.vcPower = prefs.getUShort("vcPow", cfg.vcPower);
@@ -3695,6 +3696,7 @@ static void settingsLoad()
     if (!(cfg.lon >= -180.0f && cfg.lon <= 180.0f))  cfg.lon = QTH_LON_DEFAULT;
     cfg.esNA    = cfg.esNA ? 1 : 0;
     cfg.stormOn = cfg.stormOn ? 1 : 0;
+    cfg.dxcOn   = cfg.dxcOn ? 1 : 0;
 }
 
 static void saveDisplayFlags()                       // the three long-press toggles are stored at once (own handle)
@@ -3724,6 +3726,7 @@ static void settingsSave()
     prefs.putUChar("offH", cfg.offHour);
     prefs.putUChar("esNA", cfg.esNA);
     prefs.putUChar("stormOn", cfg.stormOn);
+    prefs.putUChar("dxcOn", cfg.dxcOn);
     prefs.putString("vcUrl", cfg.vcUrl);
     prefs.putUShort("vcPow", cfg.vcPower);
     prefs.putUChar("vcMode", cfg.vcMode);
@@ -3749,14 +3752,14 @@ static void settingsSave()
 #define SET_LIST_H      156                      // 6 rows of 26 px: one page
 #define SET_ROW_H        26
 #define SET_PER_PAGE      6                      // rows per page
-#define SET_PAGES         2
+#define SET_PAGES         3                      // main menu: 13 rows = 3 pages; the VOACAP menu has 2 (see setPages())
 
 // Main menu: SI_SSID ... SI_STORM (2 pages). VOACAP menu: SI_VC_URL ... SI_VC_TOA (page 1) and the 6 regions (page 2).
-enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_ST2, SI_ON, SI_OFF, SI_ES, SI_STORM,
+enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_ST2, SI_ON, SI_OFF, SI_ES, SI_STORM, SI_DXC,
                  SI_VC_URL, SI_VC_POW, SI_VC_MODE, SI_VC_TOA, SI_VC_R0, SI_VC_R1, SI_VC_R2, SI_VC_R3, SI_VC_R4, SI_VC_R5, SI_COUNT };
 static const char *const settingName[SI_COUNT] = {
     "WiFi SSID", "WiFi password", "Background brightness", "QTH latitude", "QTH longitude", "Local time zone",
-    "Ionosonde", "Backup ionosonde", "Screen / data ON from", "Screen OFF from", "E sporadic alert", "Storm alert",
+    "Ionosonde", "Backup ionosonde", "Screen / data ON from", "Screen OFF from", "E sporadic alert", "Storm alert", "DX cluster page",
     "Server", "Power", "Emission", "Min. take-off angle", "", "", "", "", "", ""
 };
 // What changed while the menu was open: decides which downloads are repeated when it is closed
@@ -3765,7 +3768,7 @@ static uint8_t   settingsChanged = 0;
 
 static lv_obj_t *setRoot = nullptr;              // the settings screen (capsule + the current page)
 static lv_obj_t *setPageBox = nullptr;           // title, rows and buttons of the current page
-static int       setPage = 0;                    // 0 .. SET_PAGES - 1
+static int       setPage = 0;                    // 0 .. setPages() - 1
 static lv_obj_t *setRowVal[SI_COUNT];            // value label of every row
 static lv_obj_t *setRowName[SI_COUNT];           // name label of every row (the region rows show "abbreviation  name")
 static int       setMenu = 0;                    // 0 = main menu, 1 = VOACAP menu
@@ -3806,6 +3809,7 @@ static void settingValueText(int id, char *out, size_t n)
     case SI_OFF:    snprintf(out, n, "%02d:00", cfg.offHour); break;
     case SI_ES:     snprintf(out, n, "%s", cfg.esNA ? "North America" : "Europe"); break;
     case SI_STORM:  snprintf(out, n, "%s", cfg.stormOn ? "ON" : "OFF"); break;
+    case SI_DXC:    snprintf(out, n, "%s", cfg.dxcOn ? "ON" : "OFF"); break;
     case SI_VC_URL: {
         const char *u = cfg.vcUrl;
         if (!u[0]) { snprintf(out, n, "(not set)"); break; }
@@ -4263,6 +4267,9 @@ static void settingActivate(int id)
     case SI_TZ: case SI_ST1: case SI_ST2: case SI_ON: case SI_OFF: case SI_VC_MODE: openPicker(id); break;
     case SI_ES:    cfg.esNA = cfg.esNA ? 0 : 1;       settingsChanged |= CH_ES;    settingsSave(); settingsRefreshRows(); break;
     case SI_STORM: cfg.stormOn = cfg.stormOn ? 0 : 1; settingsChanged |= CH_STORM; settingsSave(); settingsRefreshRows(); break;
+    case SI_DXC:   cfg.dxcOn = cfg.dxcOn ? 0 : 1;     settingsSave(); settingsRefreshRows();
+                   if (!cfg.dxcOn && bottomPage == 2) { bottomPage = 0; maximApply(); }    // the page is gone from the loop
+                   break;
     default: break;
     }
 }
@@ -4312,10 +4319,12 @@ static void settingsBackCb(lv_event_t *)
 
 static void settingsBuildPage();
 
+static int setPages() { return setMenu ? 2 : SET_PAGES; }
+
 static void settingsPageCb(lv_event_t *)
 {
     if (ovRoot) return;
-    setPage = (setPage + 1) % SET_PAGES;
+    setPage = (setPage + 1) % setPages();
     settingsBuildPage();
 }
 
@@ -4333,7 +4342,7 @@ static void settingsBuildPage()
     lv_obj_clear_flag(setPageBox, LV_OBJ_FLAG_CLICKABLE);
 
     char t[32];
-    snprintf(t, sizeof(t), setMenu ? "Settings VOACAP (%d/%d)" : "Settings (%d/%d)", setPage + 1, SET_PAGES);
+    snprintf(t, sizeof(t), setMenu ? "Settings VOACAP (%d/%d)" : "Settings (%d/%d)", setPage + 1, setPages());
     lv_obj_t *title = setLabel(setPageBox, FONT_STAT, COL_SET_TEXT, t);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 10);
 
@@ -4376,9 +4385,16 @@ static void settingsBuildPage()
         lv_obj_add_event_cb(row, settingRowCb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
     settingsRefreshRows();
+    if (setMenu == 0 && SI_DXC >= rowFrom && SI_DXC < rowTo) {     // the warning under the DX cluster row
+        lv_obj_t *w = setLabel(setPageBox, FONT_UNIT, COL_ORANGE_CAPTION,
+                               "Warning: the DX cluster needs a permanent internet connection (WiFi must stay on).");
+        lv_label_set_long_mode(w, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(w, UI_W - 48);
+        lv_obj_set_pos(w, 24, SET_LIST_Y + (SI_DXC - rowFrom + 1) * SET_ROW_H + 10);
+    }
 
     setButton(setPageBox, "OK", 40, 194, 110, 32, settingsBackCb, 0);
-    setButton(setPageBox, (setPage + 1 < SET_PAGES) ? "next page  >" : "< page 1", 170, 194, 110, 32, settingsPageCb, 0);
+    setButton(setPageBox, (setPage + 1 < setPages()) ? "next page  >" : "< page 1", 170, 194, 110, 32, settingsPageCb, 0);
 }
 
 static void settingsOpenMenu(int menu)                      // 0 = main menu, 1 = VOACAP menu

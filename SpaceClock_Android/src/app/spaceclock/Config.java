@@ -51,8 +51,8 @@ final class Config {
     static volatile int tzOffsetMin = 60;      // the own offset from UTC in minutes
     static volatile int brightness = 0;        // app screen brightness 5..100 %, 0 = the system setting
     static final long WAKE_MS = 30000L;
-    /** true: the (still empty) DX cluster page joins the loop of the bottom field pages. */
-    static final boolean DXC_PAGE = false;
+    /** true: the (still empty) DX cluster page joins the loop of the bottom field pages (Settings; needs a permanent internet connection). */
+    static volatile boolean dxcOn = false;
 
     /** True when the local hour of the time ms lies inside the active window (the window may wrap over midnight; on == off: always). */
     static boolean inWindow(long ms) {
@@ -96,6 +96,7 @@ final class Config {
         stBackup = p.getString("st2", stBackup);
         esNA = p.getBoolean("esNA", esNA);
         stormOn = p.getBoolean("stormOn", stormOn);
+        dxcOn = p.getBoolean("dxcOn", dxcOn);
         onHour = p.getInt("onHour", onHour);
         offHour = p.getInt("offHour", offHour);
         nightBlank = p.getBoolean("nightBlank", nightBlank);
@@ -115,7 +116,7 @@ final class Config {
     static synchronized void save(Context ctx) {
         SharedPreferences.Editor e = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit();
         e.putFloat("lat", (float) lat).putFloat("lon", (float) lon).putBoolean("posSet", posSet).putBoolean("tzCustom", tzCustom).putInt("tzOff", tzOffsetMin).putString("st1", stPrimary).putString("st2", stBackup);
-        e.putBoolean("esNA", esNA).putBoolean("stormOn", stormOn);
+        e.putBoolean("esNA", esNA).putBoolean("stormOn", stormOn).putBoolean("dxcOn", dxcOn);
         e.putInt("onHour", onHour).putInt("offHour", offHour).putBoolean("nightBlank", nightBlank).putInt("brightness", brightness);
         e.putString("vcUrl", vcUrl).putInt("vcPower", vcPower).putInt("vcMode", vcMode).putFloat("vcToa", vcToa);
         for (int i = 0; i < VC_REGIONS; i++)

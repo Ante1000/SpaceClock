@@ -91,6 +91,7 @@ final class SpaceView extends View {
             m.online = ni != null && ni.isConnected();
         } catch (RuntimeException e) { m.online = true; }
         if (m.aboutOpen && ms - m.aboutMs >= ABOUT_MS) { m.aboutOpen = false; m.aboutEgg = false; }
+        if (!Config.dxcOn && m.bottomPage == 2) m.bottomPage = 0;                                       // the DX cluster page was switched off in Settings
         if ((Config.bottomCombined || m.bottomPage == 1) && ms / 60000L != m.maximChangeMs) m.maximPick(ms);   // a new maxim every minute, at :00
         if (m.topMode == 3) {                                                                              // the chart goes through the regions
             if (m.vcGet(m.vcShown, ms) == null) m.vcNext(ms);

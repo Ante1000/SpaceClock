@@ -88,7 +88,7 @@ The beacon QTH names in `ncdxfQth[]` were written from memory - please check the
 
 ## Settings menu
 
-Open it with the small gear at the bottom left of the main screen. Two pages (`Settings (1/2)`, `Settings (2/2)`), switched with the button at the bottom right;
+Open it with the small gear at the bottom left of the main screen. Three pages (`Settings (1/3)` ... `Settings (3/3)`), switched with the button at the bottom right;
 everything is stored in flash and survives a restart. Leaving the menu repeats the downloads that depend on what you changed.
 
 | Item | Notes |
@@ -101,6 +101,7 @@ everything is stored in flash and survives a restart. Leaving the menu repeats t
 | Screen / data ON from, Screen OFF from | local hours (default 07:00 and 01:00): data are downloaded from the ON hour to midnight, the screen is dark from the OFF hour to the ON hour |
 | E sporadic alert | Europe (`EsEU`) or North America |
 | Storm alert | ON / OFF (OFF switches off the storm mode and warnings; the weather is still downloaded from the same request) |
+| DX cluster page | ON / OFF: adds the (still empty, reserved) DX cluster page to the loop of the bottom field; needs a permanent internet connection (a warning is shown under the row) |
 
 ### VOACAP settings
 

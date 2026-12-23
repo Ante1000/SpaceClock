@@ -36,7 +36,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     private TextView vcHeader, lblBright, tvLoc, lblTz;
     private EditText eLat, eLon, eUrl, ePower, eToa, eTz;
     private Spinner sSt1, sSt2, sEs, sMode, sOn, sOff, sTz;
-    private CheckBox cStorm, cBlank;
+    private CheckBox cStorm, cBlank, cDxc;
     private SeekBar sbBright;
     private final EditText[] eAbbr = new EditText[Config.VC_REGIONS], eName = new EditText[Config.VC_REGIONS];
     private final EditText[] eLa = new EditText[Config.VC_REGIONS], eLo = new EditText[Config.VC_REGIONS];
@@ -161,6 +161,14 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         cStorm.setTextColor(TEXT);
         cStorm.setChecked(Config.stormOn);
         box.addView(cStorm);
+        cDxc = new CheckBox(this);
+        cDxc.setText("DX cluster page ON");
+        cDxc.setTextColor(TEXT);
+        cDxc.setChecked(Config.dxcOn);
+        box.addView(cDxc);
+        TextView dxcWarn = label("Warning: the DX cluster needs a permanent internet connection.", 12, false);
+        dxcWarn.setTextColor(0xFFFFC878);
+        box.addView(dxcWarn);
 
         section("Time zone (local time)");
         box.addView(label("Local time is taken from", 14, false));
@@ -306,6 +314,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         Config.tzOffsetMin = (int) Math.round(num(eTz, Config.tzOffsetMin / 60.0, -12, 14)) * 60;       // whole hours
         Config.esNA = sEs.getSelectedItemPosition() == 1;
         Config.stormOn = cStorm.isChecked();
+        Config.dxcOn = cDxc.isChecked();
         Config.onHour = sOn.getSelectedItemPosition();
         Config.offHour = sOff.getSelectedItemPosition();
         Config.nightBlank = cBlank.isChecked();

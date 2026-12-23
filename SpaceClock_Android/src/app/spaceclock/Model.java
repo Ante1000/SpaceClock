@@ -75,7 +75,7 @@ final class Model {
     }
 
     // The bottom field is a loop of pages, a tap on its middle goes to the next one:
-    // 0 = NCDXF beacon (taps on quarters 1 and 4: band down / up), 1 = ham radio maxims, 2 = DX cluster (reserved, empty; only if Config.DXC_PAGE)
+    // 0 = NCDXF beacon (taps on quarters 1 and 4: band down / up), 1 = ham radio maxims, 2 = DX cluster (reserved, empty; only if Config.dxcOn)
     volatile String[] maxims = new String[0];
     volatile int bottomPage = 0;
     volatile int maximIdx = -1;
@@ -83,7 +83,7 @@ final class Model {
     final java.util.Random rnd = new java.util.Random();
 
     void bottomStep(long now) {
-        bottomPage = (bottomPage + 1) % (Config.DXC_PAGE ? 3 : 2);
+        bottomPage = (bottomPage + 1) % (Config.dxcOn ? 3 : 2);
         if (bottomPage == 1) maximPick(now);
     }
 
