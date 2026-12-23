@@ -5084,9 +5084,21 @@ static int dxModeOf(char *const *tok, int from, int to, float khz, int band, uin
         if (!strncmp(w, "PSK", 3) || !strncmp(w, "BPSK", 4) || !strncmp(w, "QPSK", 4)) { *sub = 6; return 2; }
         if (!strcmp(w, "FST4") || !strcmp(w, "MSK144") || !strcmp(w, "DIGI") || !strcmp(w, "WSPR") || !strncmp(w, "JT", 2) || !strncmp(w, "JS8", 3) || !strncmp(w, "Q65", 3)) { *sub = 7; return 2; }
     }
-    static const float ft8[DX_BANDS]  = { 0, 1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313, 70154, 144174, 0, 432174, 0 };
+    // A digital spot without a mode word: FT8 / FT4 by the frequency (the usual dial frequencies, Region 1; the spot may carry the audio offset, 0 ... 3 kHz above the dial)
+    //   band:                  <160    160   80    60    40      30     20     17     15     12     10     6      4      2       1.25  70cm    33cm+
+    static const float d8[DX_BANDS] = { 0, 1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313, 70154, 144174, 0, 432174, 0 };   // FT8
+    static const float d4[DX_BANDS] = { 0,    0, 3575,    0, 7047.5f, 10140, 14080, 18104, 21140, 24919, 28180, 50318, 0, 144170, 0, 0, 0 };         // FT4 (no official FT4 frequency on 160 m and 60 m)
+    {
+        const float a = d8[band], b = d4[band];
+        if (a > 0 && b > 0 && fabsf(a - b) <= 7.0f) {                                  // 80, 30, 20, 17, 12, 6, 2 m: the two neighbour each other: a threshold between them
+            const float lo = fminf(a, b) - 1.0f, hi = fmaxf(a, b) + 3.5f, mid = (a + b) / 2.0f;
+            if (khz >= lo && khz <= hi) { *sub = ((khz < mid) == (a < b)) ? 1 : 0; return 2; }   // below the threshold the lower one of the two, above it the upper one
+        } else {                                                                       // 160, 60, 40, 15, 10 m, ...: separate segments
+            if (a > 0 && khz >= a - 1.0f && khz <= a + 3.5f) { *sub = 1; return 2; }
+            if (b > 0 && khz >= b - 1.0f && khz <= b + 3.5f) { *sub = 0; return 2; }
+        }
+    }
     static const float cwTop[DX_BANDS] = { 1800, 1840, 3600, 5354, 7040, 10130, 14070, 18095, 21070, 24915, 28070, 50100, 70100, 144100, 222100, 432100, 0 };
-    if (ft8[band] > 0 && fabsf(khz - ft8[band]) < 4.0f) return 2;                        // a digital spot without a mode word (the submode stays unknown: it is read only from the message)
     return khz < cwTop[band] ? 0 : 1;
 }
 

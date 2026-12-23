@@ -17,6 +17,7 @@ final class DxCluster {
     private static final float[] LO = { 100, 1800, 3500, 5250, 7000, 10100, 14000, 18068, 21000, 24890, 28000, 50000, 70000, 144000, 222000, 420000, 902000 };
     private static final float[] HI = { 1799.99f, 2000, 4000, 5450, 7300, 10150, 14350, 18168, 21450, 24990, 29700, 54000, 70500, 148000, 225000, 450000, 1e8f };
     private static final float[] FT8 = { 0, 1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313, 70154, 144174, 0, 432174, 0 };
+    private static final float[] FT4 = { 0, 0, 3575, 0, 7047.5f, 10140, 14080, 18104, 21140, 24919, 28180, 50318, 0, 144170, 0, 0, 0 };   // FT4 dial frequencies (no official one on 160 m and 60 m)
     private static final float[] CW_TOP = { 1800, 1840, 3600, 5354, 7040, 10130, 14070, 18095, 21070, 24915, 28070, 50100, 70100, 144100, 222100, 432100, 0 };
 
     private final Model m;
@@ -68,7 +69,15 @@ final class DxCluster {
             if (w.startsWith("PSK") || w.startsWith("BPSK") || w.startsWith("QPSK")) { sub[0] = 6; return 2; }
             if (w.equals("FST4") || w.equals("MSK144") || w.equals("DIGI") || w.equals("WSPR") || w.startsWith("JT") || w.startsWith("JS8") || w.startsWith("Q65")) { sub[0] = 7; return 2; }
         }
-        if (FT8[band] > 0 && Math.abs(khz - FT8[band]) < 4f) return 2;                      // a digital spot without a mode word: the submode ("other") is read only from the message   // the usual FT8 frequency
+        // a digital spot without a mode word: FT8 / FT4 by the frequency (the usual dial frequencies, Region 1; the spot may carry the audio offset, 0 ... 3 kHz above the dial)
+        float a = FT8[band], b = FT4[band];
+        if (a > 0 && b > 0 && Math.abs(a - b) <= 7f) {                                  // 80, 30, 20, 17, 12, 6, 2 m: the two neighbour each other: a threshold between them
+            float lo = Math.min(a, b) - 1f, hi = Math.max(a, b) + 3.5f, mid = (a + b) / 2f;
+            if (khz >= lo && khz <= hi) { sub[0] = ((khz < mid) == (a < b)) ? 1 : 0; return 2; }
+        } else {                                                                        // 160, 60, 40, 15, 10 m, ...: separate segments
+            if (a > 0 && khz >= a - 1f && khz <= a + 3.5f) { sub[0] = 1; return 2; }
+            if (b > 0 && khz >= b - 1f && khz <= b + 3.5f) { sub[0] = 0; return 2; }
+        }
         return khz < CW_TOP[band] ? 0 : 1;
     }
 
