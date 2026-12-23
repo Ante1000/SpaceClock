@@ -437,13 +437,12 @@ final class Renderer {
                 fill(c, x0 + h * 4, y0 + r * 5, 3, 4, col);
             }
         }
-        // markers of the current UTC hour: a triangle pointing down above the column and one pointing up below it
+        // markers of the current UTC hour: a triangle pointing down above the column and one pointing up below it (no line between them)
         float mx = x0 + cal(now, false).get(Calendar.HOUR_OF_DAY) * 4 + 1.5f;
         final int MARK = 0x80BFBFBF;                                              // white darkened by 25 %, 50 % transparent
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(1);
         p.setColor(MARK);
-        c.drawLine(mx, 14.5f, mx, 57.5f, p);                                      // the tips are joined by a 1 px line through the chart
         Path tri = new Path();
         tri.moveTo(mx - 3, 9); tri.lineTo(mx + 3, 9); tri.lineTo(mx, 14.5f); tri.close();
         tri.moveTo(mx - 3, 62.5f); tri.lineTo(mx + 3, 62.5f); tri.lineTo(mx, 57.5f); tri.close();

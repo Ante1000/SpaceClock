@@ -880,6 +880,50 @@ static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, int k, float fof
     return lufCeiling(luf, mufd, fof2);                       // never above the propagation ceiling
 }
 
+// ---- Estimated MUF without any ionosonde ("*MUF"): the highest frequency that is open in ANY direction ----
+// Method: scan 24 azimuths (15 deg) x distances 1000 ... 3500 km (250 km); for every path the foF2 model is evaluated at the
+// middle of the path (solar zenith angle there) and turned into a MUF by the geometry of one hop at a 300 km layer,
+// MUF = foF2 * k / cos(i). The maximum over all paths is the MUF of the best direction ("the band is open up to nn MHz"),
+// which is what "*MUF" shows. The structure is the one of the "MUFany" algorithm; the constants were fitted to KC2G data:
+//   foF2 = Fn + (Fd - Fn) * ((c + 0.05) / 1.05)^0.25,   c = cos(solar zenith) clipped at 0
+//   Fd = 7.25 + 0.060 * (SFI - 70)   (day),   Fn = 2.5 + 0.018 * (SFI - 70)   (night),   k = 1.075 (measured MUF(3000) / geometry)
+// (23 ionosonde records of two winter days, SFI about 90: RMS error of foF2 0.7 MHz; the SFI slopes were taken from literature,
+//  they are not fitted - the estimate is a rough one and is shown with "*").
+static float foF2Model(float cosZ, float sfi)
+{
+    const float x  = fminf(fmaxf((cosZ + 0.05f) / 1.05f, 0.0f), 1.0f);
+    const float sf = fminf(fmaxf(sfi, 60.0f), 300.0f) - 70.0f;
+    const float fd = 7.25f + 0.060f * sf, fn = 2.5f + 0.018f * sf;
+    return fn + (fd - fn) * powf(x, 0.25f);
+}
+
+static float mufAnyModel(float latDeg, float lonDeg, float sfi, time_t now)
+{
+    if (isnan(sfi) || sfi <= 0.0f || isnan(latDeg) || isnan(lonDeg) || !timeIsValid(now)) return NAN;
+    const float R = 6371.0f, H = 300.0f, K = 1.075f;
+    const float la1 = latDeg * (float)M_PI / 180.0f, lo1 = lonDeg * (float)M_PI / 180.0f;
+    float best = 0.0f;
+    for (int az = 0; az < 360; az += 15) {
+        const float a = (float)az * (float)M_PI / 180.0f;
+        for (int d = 1000; d <= 3500; d += 250) {
+            const float delta = (float)d * 0.5f / R;                                        // the middle of the path
+            const float la2 = asinf(sinf(la1) * cosf(delta) + cosf(la1) * sinf(delta) * cosf(a));
+            const float lo2 = lo1 + atan2f(sinf(a) * sinf(delta) * cosf(la1), cosf(delta) - sinf(la1) * sinf(la2));
+            float lonM = lo2 * 180.0f / (float)M_PI;
+            while (lonM > 180.0f) lonM -= 360.0f;
+            while (lonM < -180.0f) lonM += 360.0f;
+            const float cz   = cosf(solarZenithRad(la2 * 180.0f / (float)M_PI, lonM, now));
+            const float f2   = foF2Model(cz, sfi);
+            const float alfa = (float)d / (2.0f * R);                                       // half of the path as an angle at the Earth centre
+            const float ch   = sqrtf(R * R + (R + H) * (R + H) - 2.0f * R * (R + H) * cosf(alfa));
+            const float si   = fminf(R * sinf(alfa) / ch, 0.999999f);
+            const float muf  = K * f2 / sqrtf(1.0f - si * si);                              // 1 / cos(i)
+            if (muf > best) best = muf;
+        }
+    }
+    return best;
+}
+
 // Several NTP measurements, drift = average offset. Only the daily sync (~24 h after the
 // previous one) is folded into driftAv (ms per day): the measured offset is scaled to 24 h using the
 // time since the previous sync, which is kept in flash (survives reboots and does not depend on esp_timer).
@@ -2231,10 +2275,17 @@ static void chartDrawCb(lv_event_t *e)
             fillRect(ctx, &dsc, x0 + h * VC_CELL_W, y0 + r * VC_CELL_H, VC_CELL_W - 1, VC_CELL_H - 1);
         }
     }
+    // markers of the current UTC hour: a small triangle pointing down above the column and one pointing up below it (white darkened by 25 %)
     const time_t now = time(nullptr);
     if (timeIsValid(now)) {
-        dsc.bg_color = lv_color_hex(0xFFFFFF);
-        fillRect(ctx, &dsc, x0 + (int)((now / 3600) % 24) * VC_CELL_W, box.y1 + 1, VC_CELL_W - 1, 2);
+        dsc.bg_color = lv_color_hex(0xBFBFBF);
+        const int cx   = x0 + (int)((now / 3600) % 24) * VC_CELL_W + (VC_CELL_W - 1) / 2;   // centre of the column
+        const int yBot = y0 + VC_CH_ROWS * VC_CELL_H;                                       // first pixel row below the cells
+        for (int i = 0; i < 3; i++) {
+            const int w = 5 - 2 * i;                                                        // 5, 3, 1 px wide
+            fillRect(ctx, &dsc, cx - w / 2, box.y1 + i, w, 1);                              // top: tip points down to the cells
+            fillRect(ctx, &dsc, cx - (1 + 2 * i) / 2, yBot + 1 + i, 1 + 2 * i, 1);          // bottom: tip points up to the cells
+        }
     }
 }
 
@@ -2358,7 +2409,7 @@ static void buildTopMid()
     // 3. VOACAP chart: cells, band labels on the left, the region abbreviation (orange) in the top right corner
     chartBox = lv_obj_create(lv_scr_act());
     lv_obj_remove_style_all(chartBox);
-    lv_obj_set_size(chartBox, VC_CH_W, VC_CH_H + 4);
+    lv_obj_set_size(chartBox, VC_CH_W, VC_CH_H + 4 + 5);   // 4 px above the cells and 5 px below them hold the "now" triangles
     lv_obj_set_pos(chartBox, VC_CH_X0, VC_CH_Y0 - 4);
     lv_obj_clear_flag(chartBox, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(chartBox, LV_OBJ_FLAG_CLICKABLE);
@@ -2770,13 +2821,14 @@ static void setStat(lv_obj_t *lbl, const char *text, bool high)
 }
 
 static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, int ssn, float bz, const char *xray,
-                          bool backupStation, int month, bool lufStar)
+                          bool backupStation, int month, bool lufStar, bool mufStar)
 {
     char buf[12];
 
     fmtFreq(buf, sizeof(buf), lufMHz, 1);
     lv_label_set_text(lblLuf, buf);
     lv_label_set_text(lblLufCap, lufStar ? "*LUF" : "LUF");        // "*" = estimated without foE
+    lv_label_set_text(lblMufCap, mufStar ? "*MUF" : "MUF");        // "*" = estimated without any ionosonde (best direction)
 
     fmtFreq(buf, sizeof(buf), mufMHz, 1);
     lv_label_set_text(lblMuf, buf);
@@ -2829,13 +2881,15 @@ static void refreshSolar()
     // Tap on LUF with foE available: show the foE-less LUF (with "*") for LUF_ALT_MS
     if (lufAltActive && (int32_t)(lufAltUntilMs - nowMs) <= 0) lufAltActive = false;
     const bool altActive = lufAltActive && ionoOk && haveFoe;
-    const bool lufStar = ionoOk && (!haveFoe || altActive);   // "*LUF": computed without foE (changes with time)
+    const bool lufStar = (ionoOk && (!haveFoe || altActive)) || (!ionoOk && timeIsValid(time(nullptr)));   // "*LUF": computed without foE (changes with time)
     const time_t nowT  = time(nullptr);
-    const long   minuteKey = lufStar ? (long)(nowT / 60) : 0;
+    // no (fresh) ionosonde data: LUF and MUF are estimated for the QTH ("*LUF", "*MUF"); they change with the time of day
+    const bool estOk = !ionoOk && timeIsValid(nowT);
+    const long minuteKey = (lufStar || estOk) ? (long)(nowT / 60) : 0;
 
     static int  lastState  = -1;
     static long lastMinute = -1;
-    const int state = (ionoOk ? 2 : 0) + (idxOk ? 1 : 0) + 4 * month + (lufStar ? 64 : 0) + 1000 * sfiLimitNow(month) + (altActive ? 100000 : 0);
+    const int state = (ionoOk ? 2 : 0) + (idxOk ? 1 : 0) + 4 * month + ((lufStar || estOk) ? 64 : 0) + 1000 * sfiLimitNow(month) + (altActive ? 100000 : 0);
     if (!fresh && state == lastState && minuteKey == lastMinute) return;
     lastState  = state;
     lastMinute = minuteKey;
@@ -2851,9 +2905,13 @@ static void refreshSolar()
         } else {
             luf = lufWithoutFoe(d.lat, d.lon, d.idxOk ? d.sfi : -1, d.idxOk ? d.k : -1, d.fof2, d.mufd, nowT);
         }
+    } else if (estOk) {
+        const float sfiE = idxOk ? (float)d.sfi : NAN;
+        muf = mufAnyModel(qthLat, qthLong, sfiE, nowT);
+        luf = lufWithoutFoe(qthLat, qthLong, idxOk ? d.sfi : -1, idxOk ? d.k : -1, NAN, muf, nowT);
     }
     showSolarData(luf, muf, idxOk ? d.k : -1, idxOk ? d.sfi : -1, idxOk ? d.ssn : -1, idxOk ? d.bz : NAN, idxOk ? d.xray : "",
-                  ionoOk && d.fallback, month, lufStar);
+                  ionoOk && d.fallback, month, lufStar, !ionoOk && estOk && !isnan(muf));
 }
 
 // Diagnostic mode: daily drift [ms/day], the last correction passed to adjtime() [ms per 10 min],
@@ -3674,7 +3732,7 @@ enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_
 static const char *const settingName[SI_COUNT] = {
     "WiFi SSID", "WiFi password", "Background brightness", "QTH latitude", "QTH longitude", "Local time zone",
     "Ionosonde", "Backup ionosonde", "Screen / data ON from", "Screen OFF from", "E sporadic alert", "Storm alert",
-    "Server URL", "Power", "Emission", "Min. take-off angle", "", "", "", "", "", ""
+    "Server", "Power", "Emission", "Min. take-off angle", "", "", "", "", "", ""
 };
 // What changed while the menu was open: decides which downloads are repeated when it is closed
 enum { CH_WIFI = 1, CH_STATION = 2, CH_QTH = 4, CH_ES = 8, CH_STORM = 16, CH_VOACAP = 32 };
@@ -4249,7 +4307,7 @@ static void settingsBuildPage()
         lv_obj_align(nm, LV_ALIGN_LEFT_MID, 6, 0);
         setRowName[i] = nm;
         lv_obj_t *val = setLabel(row, FONT_UNIT, COL_SET_TEXT, "");
-        lv_obj_set_width(val, 150);
+        lv_obj_set_size(val, 150, lv_font_get_line_height(FONT_UNIT));   // one line: a longer text is cut off with "..." (it was wrapped to 3 lines)
         lv_label_set_long_mode(val, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_align(val, LV_TEXT_ALIGN_RIGHT, 0);
         lv_obj_align(val, LV_ALIGN_RIGHT_MID, -6, 0);
@@ -4587,7 +4645,7 @@ void setup()
     bootStep("lvgl");
     buildUi();
     bootStep("buildUi");
-    showSolarData(NAN, NAN, -1, -1, -1, NAN, "", false, 0, false);
+    showSolarData(NAN, NAN, -1, -1, -1, NAN, "", false, 0, false, false);
     bootStep("first draw");
 
     // The RTC runs on UTC; the TZ variable only matters for localtime_r() (local clock, download window)
