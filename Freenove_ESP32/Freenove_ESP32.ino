@@ -5533,6 +5533,10 @@ static void updateBacklight()
         localtime_r(&now, &lt);
         if (lt.tm_hour >= DISPLAY_OFF_HOUR_FROM && lt.tm_hour < DOWNLOAD_HOUR_FROM) want = 0;
     }
+    if (want > 0 && timeIsValid(now) && solarZenithRad(qthLat, qthLong, now) > 1.4208f) {   // the sun is below the horizon (zenith > 90.83 deg) at the QTH:
+        want = (want * 8 + 5) / 10;                                                         // 80 % of the set brightness (kept above 0 = display on)
+        if (want < 1) want = 1;
+    }
     if (want != backlightApplied) {
         backlightApplied = want;
         backlightWrite(want);
