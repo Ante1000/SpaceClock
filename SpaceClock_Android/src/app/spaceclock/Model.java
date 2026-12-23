@@ -86,7 +86,7 @@ final class Model {
     volatile long dxPageMs = 0;              // last touch of the history (it returns to page 0 after 60 s)
     void dxPageStep(int d, long now) { dxPage = Math.max(0, Math.min(9, dxPage + d)); dxPageMs = now; }
     volatile int maximIdx = -1;
-    volatile long maximChangeMs = 0;                   // the UTC minute (ms / 60000) of the last maxim: a new one every minute, when the seconds pass 00
+    volatile long maximChangeMs = 0;                   // the 20 s slot (ms / 20000) of the last maxim: a new one every 20 s (seconds 00, 20, 40)
     final java.util.Random rnd = new java.util.Random();
 
     void bottomStep(long now) {
@@ -105,7 +105,7 @@ final class Model {
         int i = rnd.nextInt(maxims.length);
         if (maxims.length > 1 && i == maximIdx) i = (i + 1) % maxims.length;       // never the same twice in a row
         maximIdx = i;
-        maximChangeMs = now / 60000L;
+        maximChangeMs = now / 20000L;
     }
 
     // demo of the alerts and the storm texts (see Demo); 0 = off

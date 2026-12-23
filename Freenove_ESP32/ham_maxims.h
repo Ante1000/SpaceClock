@@ -1,5 +1,5 @@
 // Ham radio maxims shown in the bottom field of the main screen (long press on the bottom bar).
-// 221 entries: 80 ethics + 60 humour + 20 Murphy's laws + 20 YL/XYL + 41 sayings of radio pioneers. All strings are ASCII,
+// 321 entries (ethics, humour, Murphy's laws, YL/XYL and sayings of radio pioneers). All strings are ASCII (the fonts have no other characters),
 // at most 85 characters, so each one fits into two rows of the italic 12 px font.
 #pragma once
 
@@ -311,7 +311,7 @@ static const char *const hamRadioMaxims[] = {
   "Equations are the shorthand of invisible waves (Maxwell)",
   "Energy is never lost; it only changes its wave (Faraday)",
   "Nothing is too wonderful to be true if consistent with law (Faraday)",
-  "Work, finish, publish — and test the antenna first (Faraday)",
+  "Work, finish, publish - and test the antenna first (Faraday)",
   "We are simply receivers of nature's quiet signals (Faraday)",
   "Every great advance began with a stubborn experiment (Hertz)",
   "What we call static is often a message not yet understood (Hertz)",

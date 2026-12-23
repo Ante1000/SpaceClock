@@ -57,7 +57,7 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 | Long press the right quarter of the top row (1 s) | diagnostic mode on / off (also ends after 60 s without touch) |
 | Tap the left / right quarter of the bottom field | beacon band down / up |
 | Long press on the middle of the bottom field (1 s) | two pages (NCDXF / maxims) <-> one combined page: the beacon band and call with a maxim instead of its frequency and QTH (kept in flash) |
-| Tap the middle of the bottom field (quarters 2 and 3) | next page of the bottom field: NCDXF beacon -> ham radio maxims, a new one every minute -> (DX spots, only when switched on in Settings); in the combined view: combined page <-> DX spots |
+| Tap the middle of the bottom field (quarters 2 and 3) | next page of the bottom field: NCDXF beacon -> ham radio maxims, a new one every 20 s -> (DX spots, only when switched on in Settings); in the combined view: combined page <-> DX spots |
 | Long press on the middle of the bottom field while the DX spots page is shown (1 s) | the DX spots settings (host, port, your callsign, update period, max. spot age, bands and modes) |
 | Tap on the clock | UTC <-> local time |
 | Long press on the hours of the clock (0.6 s) | normal <-> SAN digits |

@@ -27,7 +27,7 @@
  *   - long press on the clock (0.6 s)           : normal digits <-> SAN digits
  *   - tap on the left / right quarter of the bottom field : NCDXF band down / up (20 -> 17 -> 15 -> 12 -> 10 m)
  *   - tap on the middle of the bottom field (quarters 2 and 3) : next page: NCDXF beacon -> random ham radio maxims
- *                                                  (italic, centred, a new one every minute) -> [DX cluster, reserved, if switched on in Settings]
+ *                                                  (italic, centred, a new one every 20 s) -> [DX cluster, reserved, if switched on in Settings]
  *   - long press in the right quarter of the top line (1 s) : diagnostic mode on / off (it also ends after 60 s without a touch);
  *                                                  (also ends when a storm starts)
  *   - tap on the small gear (bottom left, above the line over the NCDXF field) : settings menu
@@ -648,6 +648,7 @@ static lv_obj_t *diagObjs[12];                  // visible in the diagnostic mod
 static int       nDiag = 0;
 static bool      diagMode  = false;
 static bool      touchHeld = false;             // a finger is on the glass
+static bool      touchGuard = false;            // a menu was opened by a long press: the LVGL input device sees no touch until the finger is lifted
 static bool      g_tdown = false;               // last touch sample (shared with the LVGL input device)
 static int       g_tx = 0, g_ty = 0;
 static bool      aboutShown   = false;          // the About screen is on the screen
@@ -2266,16 +2267,20 @@ static void bottomToggleCombined()
     lv_obj_invalidate(lv_scr_act());
 }
 
-// A new maxim every minute, when the seconds of the clock pass 00
+// A new maxim every 20 s (at the seconds 00, 20 and 40), 150 ms after the NCDXF beacon has changed
 static void maximTick()
 {
-    static time_t lastMin = (time_t)-1;
+    static time_t   lastSlot = (time_t)-1;
+    static bool     pending  = false;
+    static uint32_t dueMs    = 0;
     const time_t now = time(nullptr);
     if (!timeIsValid(now)) return;
-    const time_t minute = now / 60;
-    if (minute == lastMin) return;
-    lastMin = minute;
-    if (bottomCombined || bottomPage == 1) maximPick();
+    const time_t slot = now / 20;
+    if (slot != lastSlot) { lastSlot = slot; pending = true; dueMs = millis() + 150; }
+    if (pending && (int32_t)(millis() - dueMs) >= 0) {
+        pending = false;
+        if (bottomCombined || bottomPage == 1) maximPick();
+    }
 }
 
 // Normal view <-> diagnostic mode: colours, visibility and the vertical position of the clock
@@ -4699,6 +4704,7 @@ static void settingsBuildPage()
 static void settingsOpenMenu(int menu)                      // 0 = main menu, 1 = VOACAP menu, 2 = DX cluster menu
 {
     if (settingsOpen) return;
+    if (touchHeld) { touchGuard = true; g_tdown = false; }   // opened by a long press: the held finger must not press a button of the menu
     setMenu = menu;
     settingsOpen = true;
     settingsChanged = 0;
@@ -4870,7 +4876,8 @@ static void handleTouch()
     int x = 0, y = 0;
     const bool     down  = readTouch(&x, &y);
     const uint32_t nowMs = millis();
-    g_tdown   = down;                               // sample for the LVGL input device (settings menu)
+    if (touchGuard && !down) touchGuard = false;     // the finger that opened a menu is lifted: a new touch is needed now
+    g_tdown   = down && !touchGuard;                // sample for the LVGL input device (settings menu)
     if (down) { g_tx = x; g_ty = y; }
     touchHeld = down;
 
