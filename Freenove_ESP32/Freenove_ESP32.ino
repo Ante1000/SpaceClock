@@ -413,9 +413,10 @@ static const lv_coord_t UI_H = 240;
 #define CAP_MARGIN       4                      // capsule distance from the screen edges
 #define CAP_RADIUS      26
 #define SIDE_MARGIN     36                      // LUF caption / MUF value distance from the left / right screen edge
-#define ZONE_TOP_H      88                      // top line: touch zone of the page buttons, it reaches down to just below the K / SFI / SN / B / X-ray row
-#define ZONE_STATS_Y0   60                      // below this line (the indices row) only taps work in the top zone; a long press there (DEMO_PRESS_MS) starts the demo
-#define ZONE_STATS_Y1   90                      // K / SFI / SN / B / X-ray row: its touch zone (long press: demo) is only ZONE_TOP_H ... 90
+#define ZONE_TOP_H      57                      // top field (LUF / MUF / date, the page buttons): y 0 ... 56
+#define ZONE_STATS_Y0   ZONE_TOP_H              // all long presses of the top field are in its (whole) upper part
+#define ZONE_STATS_Y1   90                      // the blue separator under the indices row is drawn here
+#define ZONE_CLOCK_Y0   91                      // the indices row (K / SFI / SN / B / X-ray): y 57 ... 90; the main clock: from y 91 down
 #define STATS_X0        24                      // the indices row runs from here ...
 #define STATS_X1       296                      // ... to here (equal gaps between the groups)
 #define ZONE_BAR_Y      166                     // bottom bar (NCDXF): from here down
@@ -637,6 +638,10 @@ static lv_obj_t *lblMaximS;                     // the maxim of the combined vie
 static lv_obj_t *lblDxc;                        // DX cluster page: the messages (no callsign, connecting, no spots ...)
 static lv_obj_t *lblDxQ, *lblDxC, *lblDxM, *lblDxK;   // DX cluster page: the columns QRG / callsign / mode / country, 4 lines each
 static int       dxPage = 0;                    // DX spots page: 0 = the newest spots, 1 ... 9 = the history (4 spots per page, 40 spots kept)
+static volatile uint32_t dxSeenMs = 0;            // when the DX spots page was last on the screen (0 = not since the start)
+// The permanent connection to the cluster: only while the DX spots page was shown during the last 5 minutes; otherwise the
+// WiFi is used only in the short sessions of the scheduler
+static bool dxLive() { return cfg.dxcOn && dxSeenMs != 0 && (uint32_t)(millis() - dxSeenMs) < 300000UL; }
 static uint32_t  dxPageMs = 0;                  // last touch of the history (it returns to page 0 after 60 s)
 static bool      dxUiForce = false;             // redraw the DX spots page at once
 static lv_obj_t *lblDxP;                        // DX spots page: the small page number (0 ... 9) at the right edge
@@ -1824,7 +1829,7 @@ static void runNetSession(uint32_t req)
             if (!ok) netErrors |= NE_SOLAR;
         }
         if ((req & REQ_VOACAP) && !readVoacapAll()) netErrors |= NE_VOACAP;
-        if (!cfg.dxcOn) {                            // with the DX cluster the connection stays up for good
+        if (!dxLive()) {                             // with the DX spots page in use the connection stays up
             WiFi.disconnect(true);
             WiFi.mode(WIFI_OFF);
         }
@@ -2251,7 +2256,7 @@ static void bottomStep()
         bottomPage = (bottomPage + 1) % pages;
         if (bottomPage == 1) maximPick();
     }
-    if (bottomPage == 2) { dxPage = 0; dxUiForce = true; }
+    if (bottomPage == 2) { dxPage = 0; dxUiForce = true; dxSeenMs = millis() | 1; }   // the page is in use: the permanent WiFi connection is started
     maximApply();
     lv_obj_invalidate(lv_scr_act());
 }
@@ -2789,13 +2794,6 @@ static void buildUi()
     lv_obj_set_style_text_align(lblStorm, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_add_flag(cardStorm, LV_OBJ_FLAG_HIDDEN);
 
-    {   // TEST: the real lower edge of the top touch field (ZONE_TOP_H): LUF / MUF / date and the page buttons above it, the indices below it down to the blue line (ZONE_STATS_Y1)
-        lv_obj_t *t = inNormal(mkSep());
-        lv_obj_set_size(t, UI_W - 2 * 22, 1);
-        lv_obj_set_pos(t, 22, ZONE_TOP_H - 31);                 // above the indices row (y 62 ... 86)
-        lv_obj_set_style_bg_color(t, lv_color_hex(COL_HIGH), 0);
-        lv_obj_move_foreground(t);
-    }
     applyView();
 }
 
@@ -3639,7 +3637,7 @@ static void netStatusTick()
     if (strcmp(buf, shown)) { strcpy(shown, buf); lv_label_set_text(lblNetStat, buf); }
     {   // the WiFi mark: the permanent connection of the DX cluster mode is up
         static bool markOn = false;
-        const bool on = cfg.dxcOn && WiFi.status() == WL_CONNECTED;
+        const bool on = dxLive() && WiFi.status() == WL_CONNECTED;
         if (on != markOn) { markOn = on; lv_label_set_text(lblWifi, on ? LV_SYMBOL_WIFI : ""); }
     }
 }
@@ -4884,7 +4882,7 @@ static Zone zoneOf(int x, int y)
         if (x < ZONE_PREV_X)  return diagMode ? Z_NONE : Z_PREV;
         return diagMode ? Z_NONE : Z_MID;
     }
-    if (y < ZONE_STATS_Y1) return Z_STATS;
+    if (y < ZONE_CLOCK_Y0) return Z_STATS;
     if (y < ZONE_BAR_Y)    return Z_CLOCK;
     if (x < ZONE_PREV_X) return Z_BAR_LEFT;                  // bottom field: quarter 1 = band down, quarter 4 = band up,
     if (x >= ZONE_NEXT_X) return Z_BAR_RIGHT;                // the middle (quarters 2 and 3) = the next page
@@ -5376,12 +5374,12 @@ static void dxcTask(void *)
     char line[200];
     int ln = 0;
     for (;;) {
-        const bool want = cfg.dxcOn && backlightApplied != 0;                   // not with the screen dark at night
+        const bool want = dxLive() && backlightApplied != 0;                    // the page was shown in the last 5 min; not with the screen dark at night
         if (dxcRestart) { dxcRestart = false; cli.stop(); ln = 0; dxNPend = 0; }
         if (!want) {
             if (cli.connected()) cli.stop();
             dxState = 0;
-            if (cfg.dxcOn && !netBusy && WiFi.getMode() != WIFI_OFF) {         // outside the active hours (screen dark) the WiFi is off, too
+            if (!netBusy && WiFi.getMode() != WIFI_OFF) {                      // the page is not in use (or the screen is dark): the WiFi is off, too
                 WiFi.disconnect(true);
                 WiFi.mode(WIFI_OFF);
                 lastModeOff = 0;                                               // and comes back at once when the screen is on again
@@ -5393,7 +5391,7 @@ static void dxcTask(void *)
             dxState = 1;
             if (!netBusy) {
                 if (WiFi.getMode() == WIFI_OFF) {                                // no session has brought the WiFi up (yet)
-                    if (millis() - lastModeOff > 120000UL) { lastModeOff = millis(); requestNet(REQ_INDICES); }
+                    if (lastModeOff == 0 || millis() - lastModeOff > 120000UL) { lastModeOff = millis() | 1; requestNet(REQ_INDICES); }
                 } else if (millis() - lastWifi > 20000UL) { lastWifi = millis(); WiFi.reconnect(); }
             }
             vTaskDelay(pdMS_TO_TICKS(1000));
@@ -5422,7 +5420,10 @@ static void dxcTask(void *)
                 line[ln] = '\0';
                 ln = 0;
                 DxSpot sp;
-                if (dxNPend < DX_KEEP && dxParse(line, sp)) dxPend[dxNPend++] = sp;
+                if (dxNPend < DX_KEEP && dxParse(line, sp)) {
+                    dxPend[dxNPend++] = sp;
+                    Serial.printf("[DX] %.1f %s mode %d submode %d\n", sp.khz, sp.call, (int)sp.mode, (int)sp.sub);
+                }
             } else if (c != '\r' && ln < (int)sizeof(line) - 1) line[ln++] = (char)c;
         }
         if (dxNPend > 0 && (uint32_t)(millis() - lastRx) > 600) dxcCommit();     // the answer is complete
@@ -5443,6 +5444,7 @@ static void dxcUiTick()
     dxUiForce = false;
     last = millis();
     if (lblDxc == nullptr || lv_obj_has_flag(lblDxc, LV_OBJ_FLAG_HIDDEN)) return;
+    dxSeenMs = millis() | 1;                                    // the page is on the screen
     DxSpot loc[DX_KEEP];
     int n;
     portENTER_CRITICAL(&g_mux);

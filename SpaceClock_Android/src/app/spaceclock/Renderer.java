@@ -199,7 +199,6 @@ final class Renderer {
             drawAbout(c, m, now);
         } else {
             fill(c, 22, 90, W - 44, 1, CAP_LINE);        // separators
-            fill(c, 22, 56, W - 44, 1, HIGH);            // TEST: the lower edge of the top touch field (LUF / MUF / date); the indices field runs from here down to the blue line at y = 90
             fill(c, 22, 168, W - 44, 1, CAP_LINE);
 
             solar(m, now);
