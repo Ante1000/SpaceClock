@@ -4286,7 +4286,9 @@ static void settingsBuildPage()
         lv_obj_align(nm, LV_ALIGN_LEFT_MID, 6, 0);
         setRowName[i] = nm;
         lv_obj_t *val = setLabel(row, FONT_UNIT, COL_SET_TEXT, "");
-        lv_obj_set_size(val, 150, lv_font_get_line_height(FONT_UNIT));   // one line: a longer text is cut off with "..." (it was wrapped to 3 lines)
+        // one line: a longer text is cut off with "..." (it was wrapped to 3 lines); the server URL gets 9 more characters of room
+        const int valW = 150 + ((i == SI_VC_URL) ? 9 * (int)lv_font_get_glyph_width(FONT_UNIT, 'e', 0) : 0);
+        lv_obj_set_size(val, valW, lv_font_get_line_height(FONT_UNIT));
         lv_label_set_long_mode(val, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_align(val, LV_TEXT_ALIGN_RIGHT, 0);
         lv_obj_align(val, LV_ALIGN_RIGHT_MID, -6, 0);
