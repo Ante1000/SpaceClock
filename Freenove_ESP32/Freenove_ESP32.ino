@@ -399,8 +399,8 @@ static const lv_coord_t UI_H = 240;
 #define CAP_MARGIN       4                      // capsule distance from the screen edges
 #define CAP_RADIUS      26
 #define SIDE_MARGIN     36                      // LUF caption / MUF value distance from the left / right screen edge
-#define ZONE_TOP_H      56                      // LUF / MUF / MHz row
-#define ZONE_STATS_Y1   90                      // K / SFI / SN / B / X-ray row: 56..90
+#define ZONE_TOP_H      81                      // top line (LUF / MUF / MHz row + 25 px below it): touch zone of the page buttons
+#define ZONE_STATS_Y1   90                      // K / SFI / SN / B / X-ray row: its touch zone (long press: demo) is only ZONE_TOP_H ... 90
 #define STATS_X0        24                      // the indices row runs from here ...
 #define STATS_X1       296                      // ... to here (equal gaps between the groups)
 #define ZONE_BAR_Y      166                     // bottom bar (NCDXF): from here down
