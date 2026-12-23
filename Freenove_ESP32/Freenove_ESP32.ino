@@ -2815,7 +2815,7 @@ static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, int s
     lv_label_set_text(lblLufCap, lufStar ? "*LUF" : "LUF");        // "*" = estimated without foE
     lv_label_set_text(lblMufCap, mufStar ? "*MUF" : "MUF");        // "*" = estimated without any ionosonde (MUF(3000) at the QTH)
 
-    fmtFreq(buf, sizeof(buf), mufMHz, 1);
+    fmtFreq(buf, sizeof(buf), mufMHz, 0);                          // the MUF is shown as a whole number
     lv_label_set_text(lblMuf, buf);
     lv_label_set_text(lblUnit,  backupStation ? "*MHz" : "MHz");   // "*" = data from the backup station
     lv_label_set_text(lblUnit2, backupStation ? "*MHz" : "MHz");
@@ -2840,7 +2840,13 @@ static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, int s
 
     // X-ray class: with an X-class flare only the reading is shown, without the "X" caption
     const bool haveXr = (xray != nullptr && xray[0] != '\0');
-    setStat(lblXr, haveXr ? xray : "--", haveXr && xrayHigh(xray));
+    char xrShown[8] = "--";                                        // "B2.0" is shown as "B2"
+    if (haveXr) {
+        snprintf(xrShown, sizeof(xrShown), "%s", xray);
+        const size_t xl = strlen(xrShown);
+        if (xl > 2 && xrShown[xl - 2] == '.' && xrShown[xl - 1] == '0') xrShown[xl - 2] = '\0';
+    }
+    setStat(lblXr, xrShown, haveXr && xrayHigh(xray));
     setHidden(lblXrCap, haveXr && (xray[0] == 'X' || xray[0] == 'x'));
 }
 
@@ -3790,12 +3796,31 @@ static void settingsRefreshRows()
         if (!setRowVal[i]) continue;
         char v[100];
         settingValueText(i, v, sizeof(v));
-        lv_label_set_text(setRowVal[i], v);
         if (i >= SI_VC_R0 && setRowName[i]) {                       // region rows: "NAE  New York"
             char nm[28];
             snprintf(nm, sizeof(nm), "%s  %s", cfg.vcReg[i - SI_VC_R0].abbr, cfg.vcReg[i - SI_VC_R0].name);
             lv_label_set_text(setRowName[i], nm);
         }
+        // the value gets all the room right of the name; a longer text is cut by hand and ends with "..."
+        lv_point_t nsz = { 0, 0 };
+        if (setRowName[i]) lv_txt_get_size(&nsz, lv_label_get_text(setRowName[i]), FONT_UNIT, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        const lv_coord_t maxW = (UI_W - 40) - 6 - nsz.x - 10 - 6;    // row width - name margin - name - gap - right margin
+        lv_point_t tsz;
+        lv_txt_get_size(&tsz, v, FONT_UNIT, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (tsz.x > maxW) {
+            size_t len = strlen(v);
+            while (len > 1) {
+                len--;
+                char t[104];
+                snprintf(t, sizeof(t), "%.*s...", (int)len, v);
+                lv_txt_get_size(&tsz, t, FONT_UNIT, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+                if (tsz.x <= maxW) { strcpy(v, t); break; }
+            }
+        }
+        lv_label_set_long_mode(setRowVal[i], LV_LABEL_LONG_CLIP);
+        lv_obj_set_width(setRowVal[i], maxW);
+        lv_obj_align(setRowVal[i], LV_ALIGN_RIGHT_MID, -6, 0);
+        lv_label_set_text(setRowVal[i], v);
     }
 }
 
@@ -3827,6 +3852,18 @@ static lv_obj_t *setButton(lv_obj_t *parent, const char *text, lv_coord_t x, lv_
     lv_obj_center(l);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)userData);
     return b;
+}
+
+// An invisible clickable strip (it only widens the touch area of a button)
+static void setHitArea(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t w, lv_coord_t h, lv_event_cb_t cb)
+{
+    lv_obj_t *a = lv_obj_create(parent);
+    lv_obj_remove_style_all(a);
+    lv_obj_set_size(a, w, h);
+    lv_obj_set_pos(a, x, y);
+    lv_obj_clear_flag(a, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(a, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(a, cb, LV_EVENT_CLICKED, (void *)0);
 }
 
 static lv_obj_t *setOverlay()
@@ -4066,6 +4103,9 @@ static void openKeyboardEditor(int id)
 
     setButton(ovRoot, "OK", 196, 22, 56, 40, editorKeyboardOkCb, 0);
     setButton(ovRoot, "Cancel", 256, 22, 58, 40, editorCancelCb, 0);
+    // invisible touch extensions: the buttons react 10 px lower, too
+    setHitArea(ovRoot, 196, 22 + 40, 56, 10, editorKeyboardOkCb);
+    setHitArea(ovRoot, 256, 22 + 40, 58, 10, editorCancelCb);
 
     edKb = lv_keyboard_create(ovRoot);
     lv_obj_set_size(edKb, UI_W, number ? KB_H_NUM : KB_H_TEXT);   // height of the keyboard (4 rows)
