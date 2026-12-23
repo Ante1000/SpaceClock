@@ -255,6 +255,7 @@ struct Settings {
     uint16_t dxBands;             // bit i = band i is shown (160 80 60 40 30 20 17 15 12 10 6 m)
     uint8_t  dxModes;             // bit 0 = CW, 1 = SSB, 2 = digital
 };
+struct DxSpot { float khz; char call[13]; char by[13]; uint16_t hhmm; uint8_t band; uint8_t mode; };   // a DX cluster spot (defined early: the Arduino IDE puts the function prototypes above the code)
 static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAULT, TZ_DEFAULT_INDEX,
                         "PQ052", "SO148", ON_HOUR_DEFAULT, OFF_HOUR_DEFAULT, 0, 1, 0,
                         VOACAP_URL_DEFAULT, 100, 0, 3.0f,
@@ -3692,7 +3693,7 @@ static void settingsLoad()
     t = prefs.getString("dxHost", "dxc.ve7cc.net");   snprintf(cfg.dxHost, sizeof(cfg.dxHost), "%s", t.c_str());
     cfg.dxPort  = prefs.getUShort("dxPort", 23);
     t = prefs.getString("dxCall", "");                snprintf(cfg.dxCall, sizeof(cfg.dxCall), "%s", t.c_str());
-    cfg.dxInt   = prefs.getUShort("dxInt", 60);
+    cfg.dxInt   = prefs.getUShort("dxInt", 120);
     cfg.dxAge   = prefs.getUShort("dxAge", 30);
     cfg.dxBands = prefs.getUShort("dxBands", 0x7FF);
     cfg.dxModes = prefs.getUChar("dxModes", 7);
@@ -3734,7 +3735,7 @@ static void settingsLoad()
     cfg.dxcOn   = cfg.dxcOn ? 1 : 0;
     if (!cfg.dxHost[0]) snprintf(cfg.dxHost, sizeof(cfg.dxHost), "dxc.ve7cc.net");
     if (cfg.dxPort < 1 || cfg.dxPort > 65535) cfg.dxPort = 23;
-    if (cfg.dxInt < 10 || cfg.dxInt > 3600) cfg.dxInt = 60;
+    if (cfg.dxInt < 30 || cfg.dxInt > 3600) cfg.dxInt = 120;
     if (cfg.dxAge < 1 || cfg.dxAge > 720) cfg.dxAge = 30;
     cfg.dxBands &= 0x7FF;
     cfg.dxModes &= 7;
@@ -4106,7 +4107,7 @@ static void editorKeyboardOkCb(lv_event_t *)
     }
     case SI_DX_INT: {
         float v;
-        if (!parseNumber(t, 10.0, 3600.0, &v)) { editorError("Invalid: 10 ... 3600 s"); return; }
+        if (!parseNumber(t, 30.0, 3600.0, &v)) { editorError("Invalid: 30 ... 3600 s"); return; }
         cfg.dxInt = (uint16_t)(v + 0.5f);
         break;
     }
@@ -4274,7 +4275,7 @@ static void openKeyboardEditor(int id)
                (id == SI_LAT) ? "QTH latitude, decimal, e.g. 50.040" : (id == SI_LON) ? "QTH longitude, decimal, e.g. 19.950" :
                (id == SI_VC_URL) ? "VOACAP server URL (http:// or https://)" : (id == SI_VC_POW) ? "Transmitter power [W], 1 ... 1500" :
                (id == SI_DX_HOST) ? "DX cluster host (telnet), e.g. dxc.ve7cc.net" : (id == SI_DX_PORT) ? "DX cluster port, 1 ... 65535" :
-               (id == SI_DX_CALL) ? "Your callsign (the cluster asks for it to log in)" : (id == SI_DX_INT) ? "Update every [s], 10 ... 3600" :
+               (id == SI_DX_CALL) ? "Your callsign (the cluster asks for it to log in)" : (id == SI_DX_INT) ? "Update every [s], 30 ... 3600" :
                (id == SI_DX_AGE) ? "Show spots not older than [min], 1 ... 720" :
                "Minimum take-off angle [deg], 0 ... 60";
     }
@@ -4817,7 +4818,6 @@ static void handleTouch()
 //  (the lines of the answer and the spots the cluster sends by itself are both read); the 4 newest spots that pass the
 //  band / mode / age filters are shown.
 // ----------------------------------------------------------------------------
-struct DxSpot { float khz; char call[13]; char by[13]; uint16_t hhmm; uint8_t band; uint8_t mode; };
 #define DX_KEEP 40
 static DxSpot g_dx[DX_KEEP];
 static int    g_dxN = 0;
@@ -4979,6 +4979,11 @@ static void dxcTask(void *)
         if (!want) {
             if (cli.connected()) cli.stop();
             dxState = 0;
+            if (cfg.dxcOn && !netBusy && WiFi.getMode() != WIFI_OFF) {         // outside the active hours (screen dark) the WiFi is off, too
+                WiFi.disconnect(true);
+                WiFi.mode(WIFI_OFF);
+                lastModeOff = 0;                                               // and comes back at once when the screen is on again
+            }
             vTaskDelay(pdMS_TO_TICKS(500));
             continue;
         }

@@ -184,7 +184,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         box.addView(label("Your callsign (the cluster asks for it to log in)", 14, false));
         eDxCall = edit(Config.dxCall, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         box.addView(eDxCall);
-        box.addView(label("Update every [s], 10 ... 3600", 14, false));
+        box.addView(label("Update every [s], 30 ... 3600", 14, false));
         eDxInt = edit(String.valueOf(Config.dxInt), InputType.TYPE_CLASS_NUMBER);
         box.addView(eDxInt);
         box.addView(label("Show spots not older than [min], 1 ... 720", 14, false));
@@ -356,7 +356,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         if (!host.isEmpty()) Config.dxHost = host;
         Config.dxCall = eDxCall.getText().toString().trim().toUpperCase(java.util.Locale.ENGLISH);
         Config.dxPort = (int) num(eDxPort, Config.dxPort, 1, 65535);
-        Config.dxInt = (int) num(eDxInt, Config.dxInt, 10, 3600);
+        Config.dxInt = (int) num(eDxInt, Config.dxInt, 30, 3600);
         Config.dxAge = (int) num(eDxAge, Config.dxAge, 1, 720);
         int bands = 0, modes = 0;
         for (int i = 0; i < cDxBand.length; i++) if (cDxBand[i].isChecked()) bands |= 1 << i;
