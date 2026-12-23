@@ -346,7 +346,7 @@ final class Renderer {
         float cx = right ? rightEdge - vw / 2f : left + vw / 2f;
         float x0 = cx - (cw + gap + uw) / 2f;
         text(c, cap, x0, 12, 10, BLUE_CAP, 0, cw);
-        text(c, unit, x0 + cw + gap + dx + (right ? -2 : 0), 12 + lineH(10) - baseL(10) - (lineH(10) - baseL(10)), 10, UNIT, 0, uw);     // same baseline as the caption
+        text(c, unit, x0 + cw + gap + dx, 12 + lineH(10) - baseL(10) - (lineH(10) - baseL(10)), 10, UNIT, 0, uw);     // same baseline as the caption
         if (right) text(c, val, rightEdge - 80 + dx, 22, 26, VALUE, 2, 80); else text(c, val, left, 22, 26, VALUE, 0, 80);
     }
 
