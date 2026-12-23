@@ -433,16 +433,16 @@ final class Renderer {
             text(c, String.format(Locale.ENGLISH, "%.1f", s.khz), 26, y, 12, BLUE_CAP, 0, 56);      // QRG (blue), the columns are left aligned
             text(c, s.call, 86, y, 12, VALUE, 0, 84);                                               // callsign (white)
             text(c, modeShort[s.mode], 172, y, 12, MAXIM, 0, 32);                                   // mode (yellow)
-            text(c, country, 206, y, 12, UNIT, 0, 92);                                              // country (orange)
+            text(c, country, 206, y, 12, HIGH, 0, 92);                                              // country (orange)
             shown++;
         }
         if (shown == 0) {
             String[] msg;
             switch (m.dxState) {
-                case 4: msg = new String[] { "Enter your callsign:", "long press here ->", "DX cluster settings" }; break;
-                case 3: msg = new String[] { "DX cluster: no connection", "to " + Config.dxHost + ":" + Config.dxPort }; break;
+                case 4: msg = new String[] { "Enter your callsign:", "long press here ->", "DX spots settings" }; break;
+                case 3: msg = new String[] { "DX spots: no connection", "to the cluster " + Config.dxHost + ":" + Config.dxPort }; break;
                 case 2: msg = new String[] { "No spots for the chosen bands,", "modes and age" }; break;
-                default: msg = new String[] { "DX cluster: connecting..." }; break;
+                default: msg = new String[] { "DX spots: connecting..." }; break;
             }
             float y = 172 + (56 - msg.length * 14) / 2f;
             for (String l : msg) { text(c, l, 24, y, 12, VALUE, 1, 272); y += 14; }

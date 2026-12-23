@@ -51,12 +51,12 @@ final class Config {
     static volatile int tzOffsetMin = 60;      // the own offset from UTC in minutes
     static volatile int brightness = 0;        // app screen brightness 5..100 %, 0 = the system setting
     static final long WAKE_MS = 30000L;
-    /** true: the (still empty) DX cluster page joins the loop of the bottom field pages (Settings; needs a permanent internet connection). */
+    /** true: the (still empty) DX spots page joins the loop of the bottom field pages (Settings; needs a permanent internet connection). */
     static volatile boolean dxcOn = false;
-    // DX cluster (telnet): host, port, the callsign used to log in, poll period [s], max spot age [min], bands (bit i: 160 80 60 40 30 20 17 15 12 10 6 m), modes (bit 0 CW, 1 SSB, 2 digital)
+    // DX cluster (telnet): host, port, the callsign used to log in, poll period [s], max spot age [min], bands (bit i: <160 160 80 60 40 30 20 17 15 12 10 6 4 2 1.25 m, 70 cm, 33 cm+), modes (bit 0 CW, 1 SSB, 2 digital)
     static volatile String dxHost = "hamqth.com", dxCall = "";
-    static volatile int dxPort = 7300, dxInt = 120, dxAge = 30, dxBands = 0x7FF, dxModes = 7;
-    static final String[] DX_BAND = { "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m" };
+    static volatile int dxPort = 7300, dxInt = 120, dxAge = 30, dxBands = 0x1FFFF, dxModes = 7;
+    static final String[] DX_BAND = { "<160 m", "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m", "4 m", "2 m", "1.25 m", "70 cm", "33 cm+" };
     static final String[] DX_MODE = { "CW", "SSB", "Digital" };
 
     /** True when the local hour of the time ms lies inside the active window (the window may wrap over midnight; on == off: always). */
@@ -107,7 +107,7 @@ final class Config {
         dxPort = p.getInt("dxPort", dxPort);
         dxInt = p.getInt("dxInt", dxInt);
         dxAge = p.getInt("dxAge", dxAge);
-        dxBands = p.getInt("dxBands", dxBands);
+        dxBands = p.getInt("dxBnd17", dxBands);
         dxModes = p.getInt("dxModes", dxModes);
         if (dxHost.equals("dxc.ve7cc.net") && dxPort == 23) { dxHost = "hamqth.com"; dxPort = 7300; }   // the former default, never chosen by hand
         onHour = p.getInt("onHour", onHour);
@@ -130,7 +130,7 @@ final class Config {
         SharedPreferences.Editor e = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit();
         e.putFloat("lat", (float) lat).putFloat("lon", (float) lon).putBoolean("posSet", posSet).putBoolean("tzCustom", tzCustom).putInt("tzOff", tzOffsetMin).putString("st1", stPrimary).putString("st2", stBackup);
         e.putBoolean("esNA", esNA).putBoolean("stormOn", stormOn).putBoolean("dxcOn", dxcOn);
-        e.putString("dxHost", dxHost).putString("dxCall", dxCall).putInt("dxPort", dxPort).putInt("dxInt", dxInt).putInt("dxAge", dxAge).putInt("dxBands", dxBands).putInt("dxModes", dxModes);
+        e.putString("dxHost", dxHost).putString("dxCall", dxCall).putInt("dxPort", dxPort).putInt("dxInt", dxInt).putInt("dxAge", dxAge).putInt("dxBnd17", dxBands).putInt("dxModes", dxModes);
         e.putInt("onHour", onHour).putInt("offHour", offHour).putBoolean("nightBlank", nightBlank).putInt("brightness", brightness);
         e.putString("vcUrl", vcUrl).putInt("vcPower", vcPower).putInt("vcMode", vcMode).putFloat("vcToa", vcToa);
         for (int i = 0; i < VC_REGIONS; i++)

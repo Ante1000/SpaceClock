@@ -252,7 +252,7 @@ struct Settings {
     char     dxCall[12];
     uint16_t dxInt;
     uint16_t dxAge;
-    uint16_t dxBands;             // bit i = band i is shown (160 80 60 40 30 20 17 15 12 10 6 m)
+    uint32_t dxBands;             // bit i = band i is shown (<160 160 80 60 40 30 20 17 15 12 10 6 4 2 1.25 m, 70 cm, 33 cm+)
     uint8_t  dxModes;             // bit 0 = CW, 1 = SSB, 2 = digital
 };
 struct DxSpot { float khz; char call[13]; char by[13]; uint16_t hhmm; uint8_t band; uint8_t mode; };   // a DX cluster spot (defined early: the Arduino IDE puts the function prototypes above the code)
@@ -2636,7 +2636,7 @@ static void buildUi()
     lblDxQ = mkLabel(FONT_SMALL, COL_BLUE_CAPTION, 26,  STORM_CARD_Y, 56, LV_TEXT_ALIGN_LEFT, "");    // QRG (blue)
     lblDxC = mkLabel(FONT_SMALL, 0xFFFFFF,         86,  STORM_CARD_Y, 84, LV_TEXT_ALIGN_LEFT, "");    // callsign (white)
     lblDxM = mkLabel(FONT_SMALL, COL_MAXIM,        172, STORM_CARD_Y, 32, LV_TEXT_ALIGN_LEFT, "");    // mode (yellow)
-    lblDxK = mkLabel(FONT_SMALL, COL_UNIT,         206, STORM_CARD_Y, 92, LV_TEXT_ALIGN_LEFT, "");    // country (orange, cut off at the edge)
+    lblDxK = mkLabel(FONT_SMALL, COL_HIGH,         206, STORM_CARD_Y, 92, LV_TEXT_ALIGN_LEFT, "");    // country (orange, cut off at the edge)
     lv_obj_t *dxl[5] = { lblDxc, lblDxQ, lblDxC, lblDxM, lblDxK };
     for (lv_obj_t *o : dxl) {
         lv_label_set_long_mode(o, LV_LABEL_LONG_CLIP);
@@ -3707,7 +3707,7 @@ static void settingsLoad()
     t = prefs.getString("dxCall", "");                snprintf(cfg.dxCall, sizeof(cfg.dxCall), "%s", t.c_str());
     cfg.dxInt   = prefs.getUShort("dxInt", 120);
     cfg.dxAge   = prefs.getUShort("dxAge", 30);
-    cfg.dxBands = prefs.getUShort("dxBands", 0x7FF);
+    cfg.dxBands = prefs.getUInt("dxBnd17", 0x1FFFF);
     cfg.dxModes = prefs.getUChar("dxModes", 7);
     t = prefs.getString("vcUrl", cfg.vcUrl);
     if (t.length() > 0) snprintf(cfg.vcUrl, sizeof(cfg.vcUrl), "%s", t.c_str());   // an empty value (older versions) keeps the default
@@ -3749,7 +3749,7 @@ static void settingsLoad()
     if (cfg.dxPort < 1) cfg.dxPort = 7300;
     if (cfg.dxInt < 30 || cfg.dxInt > 3600) cfg.dxInt = 120;
     if (cfg.dxAge < 1 || cfg.dxAge > 720) cfg.dxAge = 30;
-    cfg.dxBands &= 0x7FF;
+    cfg.dxBands &= 0x1FFFF;
     cfg.dxModes &= 7;
 }
 
@@ -3786,7 +3786,7 @@ static void settingsSave()
     prefs.putString("dxCall", cfg.dxCall);
     prefs.putUShort("dxInt", cfg.dxInt);
     prefs.putUShort("dxAge", cfg.dxAge);
-    prefs.putUShort("dxBands", cfg.dxBands);
+    prefs.putUInt("dxBnd17", cfg.dxBands);
     prefs.putUChar("dxModes", cfg.dxModes);
     prefs.putString("vcUrl", cfg.vcUrl);
     prefs.putUShort("vcPow", cfg.vcPower);
@@ -3820,17 +3820,19 @@ enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_
                  SI_VC_URL, SI_VC_POW, SI_VC_MODE, SI_VC_TOA, SI_VC_R0, SI_VC_R1, SI_VC_R2, SI_VC_R3, SI_VC_R4, SI_VC_R5,
                  SI_DX_HOST, SI_DX_PORT, SI_DX_CALL, SI_DX_INT, SI_DX_AGE,
                  SI_DX_B0, SI_DX_B1, SI_DX_B2, SI_DX_B3, SI_DX_B4, SI_DX_B5, SI_DX_B6, SI_DX_B7, SI_DX_B8, SI_DX_B9, SI_DX_B10,
+                 SI_DX_B11, SI_DX_B12, SI_DX_B13, SI_DX_B14, SI_DX_B15, SI_DX_B16,
                  SI_DX_M0, SI_DX_M1, SI_DX_M2, SI_COUNT };
 #define IS_REGION_ITEM(i) ((i) >= SI_VC_R0 && (i) <= SI_VC_R5)
-#define DX_BANDS 11
-static const char *const dxBandName[DX_BANDS] = { "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m" };
+#define DX_BANDS 17
+static const char *const dxBandName[DX_BANDS] = { "<160 m", "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m", "4 m", "2 m", "1.25 m", "70 cm", "33 cm+" };
 static const char *const dxModeName[3] = { "CW", "SSB", "Digital" };
 static const char *const settingName[SI_COUNT] = {
     "WiFi SSID", "WiFi password", "Background brightness", "QTH latitude", "QTH longitude", "Local time zone",
-    "Ionosonde", "Backup ionosonde", "Screen / data ON from", "Screen OFF from", "E sporadic alert", "Storm alert", "DX cluster page",
+    "Ionosonde", "Backup ionosonde", "Screen / data ON from", "Screen OFF from", "E sporadic alert", "Storm alert", "DX spots page",
     "Server", "Power", "Emission", "Min. take-off angle", "", "", "", "", "", "",
     "Cluster host", "Port", "Your callsign", "Update every", "Max. spot age",
-    "Band 160 m", "Band 80 m", "Band 60 m", "Band 40 m", "Band 30 m", "Band 20 m", "Band 17 m", "Band 15 m", "Band 12 m", "Band 10 m", "Band 6 m",
+    "Band <160 m", "Band 160 m", "Band 80 m", "Band 60 m", "Band 40 m", "Band 30 m", "Band 20 m", "Band 17 m", "Band 15 m", "Band 12 m", "Band 10 m",
+    "Band 6 m", "Band 4 m", "Band 2 m", "Band 1.25 m", "Band 70 cm", "Band 33 cm+",
     "Mode CW", "Mode SSB", "Mode Digital"
 };
 // What changed while the menu was open: decides which downloads are repeated when it is closed
@@ -3900,7 +3902,8 @@ static void settingValueText(int id, char *out, size_t n)
     case SI_DX_INT:  snprintf(out, n, "%d s", (int)cfg.dxInt); break;
     case SI_DX_AGE:  snprintf(out, n, "%d min", (int)cfg.dxAge); break;
     case SI_DX_B0: case SI_DX_B1: case SI_DX_B2: case SI_DX_B3: case SI_DX_B4: case SI_DX_B5:
-    case SI_DX_B6: case SI_DX_B7: case SI_DX_B8: case SI_DX_B9: case SI_DX_B10:
+    case SI_DX_B6: case SI_DX_B7: case SI_DX_B8: case SI_DX_B9: case SI_DX_B10: case SI_DX_B11: case SI_DX_B12: case SI_DX_B13:
+    case SI_DX_B14: case SI_DX_B15: case SI_DX_B16:
         snprintf(out, n, "%s", (cfg.dxBands >> (id - SI_DX_B0)) & 1 ? "ON" : "OFF"); break;
     case SI_DX_M0: case SI_DX_M1: case SI_DX_M2:
         snprintf(out, n, "%s", (cfg.dxModes >> (id - SI_DX_M0)) & 1 ? "ON" : "OFF"); break;
@@ -4385,8 +4388,9 @@ static void settingActivate(int id)
     case SI_DX_HOST: case SI_DX_PORT: case SI_DX_CALL: case SI_DX_INT: case SI_DX_AGE:
         edStep = 0; openKeyboardEditor(id); break;
     case SI_DX_B0: case SI_DX_B1: case SI_DX_B2: case SI_DX_B3: case SI_DX_B4: case SI_DX_B5:
-    case SI_DX_B6: case SI_DX_B7: case SI_DX_B8: case SI_DX_B9: case SI_DX_B10:
-        cfg.dxBands ^= (uint16_t)(1u << (id - SI_DX_B0)); settingsSave(); settingsRefreshRows(); break;
+    case SI_DX_B6: case SI_DX_B7: case SI_DX_B8: case SI_DX_B9: case SI_DX_B10: case SI_DX_B11: case SI_DX_B12: case SI_DX_B13:
+    case SI_DX_B14: case SI_DX_B15: case SI_DX_B16:
+        cfg.dxBands ^= (uint32_t)(1u << (id - SI_DX_B0)); settingsSave(); settingsRefreshRows(); break;
     case SI_DX_M0: case SI_DX_M1: case SI_DX_M2:
         cfg.dxModes ^= (uint8_t)(1u << (id - SI_DX_M0)); settingsSave(); settingsRefreshRows(); break;
     case SI_VC_R0: case SI_VC_R1: case SI_VC_R2: case SI_VC_R3: case SI_VC_R4: case SI_VC_R5:
@@ -4451,6 +4455,13 @@ static void settingsBuildPage();
 
 static int setPages() { return setMenu == 0 ? SET_PAGES : setMenu == 1 ? 2 : (SI_COUNT - SI_DX_HOST + SET_PER_PAGE - 1) / SET_PER_PAGE; }
 
+static void settingsPrevCb(lv_event_t *)
+{
+    if (ovRoot) return;
+    setPage = (setPage + setPages() - 1) % setPages();
+    settingsBuildPage();
+}
+
 static void settingsPageCb(lv_event_t *)
 {
     if (ovRoot) return;
@@ -4472,7 +4483,7 @@ static void settingsBuildPage()
     lv_obj_clear_flag(setPageBox, LV_OBJ_FLAG_CLICKABLE);
 
     char t[32];
-    snprintf(t, sizeof(t), setMenu == 2 ? "DX cluster settings (%d/%d)" : setMenu ? "Settings VOACAP (%d/%d)" : "Settings (%d/%d)", setPage + 1, setPages());
+    snprintf(t, sizeof(t), setMenu == 2 ? "DX spots settings (%d/%d)" : setMenu ? "Settings VOACAP (%d/%d)" : "Settings (%d/%d)", setPage + 1, setPages());
     lv_obj_t *title = setLabel(setPageBox, FONT_STAT, COL_SET_TEXT, t);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 10);
 
@@ -4518,14 +4529,19 @@ static void settingsBuildPage()
     settingsRefreshRows();
     if (setMenu == 0 && SI_DXC >= rowFrom && SI_DXC < rowTo) {     // the warning under the DX cluster row
         lv_obj_t *w = setLabel(setPageBox, FONT_UNIT, COL_ORANGE_CAPTION,
-                               "Warning: the DX cluster needs a permanent internet connection (WiFi must stay on).");
+                               "Warning: the DX spots need a permanent internet connection (WiFi must stay on).");
         lv_label_set_long_mode(w, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(w, UI_W - 48);
         lv_obj_set_pos(w, 24, SET_LIST_Y + (SI_DXC - rowFrom + 1) * SET_ROW_H + 10);
     }
 
-    setButton(setPageBox, "OK", 40, 194, 110, 32, settingsBackCb, 0);
-    setButton(setPageBox, (setPage + 1 < setPages()) ? "next page  >" : "< page 1", 170, 194, 110, 32, settingsPageCb, 0);
+    // buttons: the first page "OK" + "next page >", the pages between "< prev" + "next page >", the last page "< prev" + "OK";
+    // every button reacts 4 px above its edge, too
+    const bool firstPage = (setPage == 0), lastPage = (setPage + 1 >= setPages());
+    setButton(setPageBox, firstPage ? "OK" : "< prev", 40, 194, 110, 32, firstPage ? settingsBackCb : settingsPrevCb, 0);
+    setHitArea(setPageBox, 40, 190, 110, 4, firstPage ? settingsBackCb : settingsPrevCb);
+    setButton(setPageBox, lastPage ? "OK" : "next page  >", 170, 194, 110, 32, lastPage ? settingsBackCb : settingsPageCb, 0);
+    setHitArea(setPageBox, 170, 190, 110, 4, lastPage ? settingsBackCb : settingsPageCb);
 }
 
 static void settingsOpenMenu(int menu)                      // 0 = main menu, 1 = VOACAP menu, 2 = DX cluster menu
@@ -4837,8 +4853,8 @@ static volatile uint8_t dxState = 0;       // 0 off, 1 connecting, 2 connected, 
 
 static int dxBandOf(float k)
 {
-    static const float lo[DX_BANDS] = { 1800, 3500, 5250, 7000, 10100, 14000, 18068, 21000, 24890, 28000, 50000 };
-    static const float hi[DX_BANDS] = { 2000, 4000, 5450, 7300, 10150, 14350, 18168, 21450, 24990, 29700, 54000 };
+    static const float lo[DX_BANDS] = { 100, 1800, 3500, 5250, 7000, 10100, 14000, 18068, 21000, 24890, 28000, 50000, 70000, 144000, 222000, 420000, 902000 };
+    static const float hi[DX_BANDS] = { 1799.99f, 2000, 4000, 5450, 7300, 10150, 14350, 18168, 21450, 24990, 29700, 54000, 70500, 148000, 225000, 450000, 1e8f };
     for (int i = 0; i < DX_BANDS; i++) if (k >= lo[i] && k <= hi[i]) return i;
     return -1;
 }
@@ -4855,9 +4871,9 @@ static int dxModeOf(char *const *tok, int from, int to, float khz, int band)
         if (!strcmp(w, "FT8") || !strcmp(w, "FT4") || !strcmp(w, "RTTY") || !strcmp(w, "FST4") || !strcmp(w, "MSK144") ||
             !strcmp(w, "DIGI") || !strcmp(w, "WSPR") || !strncmp(w, "PSK", 3) || !strncmp(w, "JT", 2)) return 2;
     }
-    static const float ft8[DX_BANDS]  = { 1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313 };
-    static const float cwTop[DX_BANDS] = { 1840, 3600, 5354, 7040, 10130, 14070, 18095, 21070, 24915, 28070, 50100 };
-    if (fabsf(khz - ft8[band]) < 4.0f) return 2;
+    static const float ft8[DX_BANDS]  = { 0, 1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313, 70154, 144174, 0, 432174, 0 };
+    static const float cwTop[DX_BANDS] = { 1800, 1840, 3600, 5354, 7040, 10130, 14070, 18095, 21070, 24915, 28070, 50100, 70100, 144100, 222100, 432100, 0 };
+    if (ft8[band] > 0 && fabsf(khz - ft8[band]) < 4.0f) return 2;
     return khz < cwTop[band] ? 0 : 1;
 }
 
@@ -4880,7 +4896,7 @@ static bool dxParse(const char *src, DxSpot &sp)
     }
     if (f + 2 >= nt) return false;
     const float khz = (float)atof(tok[f]);
-    if (khz < 1000.0f || khz > 60000.0f) return false;
+    if (khz < 100.0f || khz > 1e8f) return false;
     const char *call = tok[f + 1];
     const size_t cl = strlen(call);
     if (cl < 3 || cl > 12) return false;
@@ -5225,10 +5241,10 @@ static void dxcUiTick()
     }
     if (!shown) {
         switch (dxState) {
-        case 4:  snprintf(msg, sizeof(msg), "Enter your callsign:\nlong press here ->\nDX cluster settings"); break;
-        case 3:  snprintf(msg, sizeof(msg), "DX cluster: no connection\nto %s:%d", cfg.dxHost, (int)cfg.dxPort); break;
+        case 4:  snprintf(msg, sizeof(msg), "Enter your callsign:\nlong press here ->\nDX spots settings"); break;
+        case 3:  snprintf(msg, sizeof(msg), "DX spots: no connection\nto the cluster %s:%d", cfg.dxHost, (int)cfg.dxPort); break;
         case 2:  snprintf(msg, sizeof(msg), "No spots for the chosen bands,\nmodes and age"); break;
-        default: snprintf(msg, sizeof(msg), "DX cluster: connecting..."); break;
+        default: snprintf(msg, sizeof(msg), "DX spots: connecting..."); break;
         }
     }
     lv_obj_t *const lbl[5] = { lblDxQ, lblDxC, lblDxM, lblDxK, lblDxc };

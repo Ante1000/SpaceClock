@@ -166,15 +166,15 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         cStorm.setChecked(Config.stormOn);
         box.addView(cStorm);
         cDxc = new CheckBox(this);
-        cDxc.setText("DX cluster page ON");
+        cDxc.setText("DX spots page ON");
         cDxc.setTextColor(TEXT);
         cDxc.setChecked(Config.dxcOn);
         box.addView(cDxc);
-        TextView dxcWarn = label("Warning: the DX cluster needs a permanent internet connection.", 12, false);
+        TextView dxcWarn = label("Warning: the DX spots need a permanent internet connection.", 12, false);
         dxcWarn.setTextColor(0xFFFFC878);
         box.addView(dxcWarn);
 
-        dxHeader = section("DX cluster (telnet)");
+        dxHeader = section("DX spots (cluster, telnet)");
         box.addView(label("Cluster host", 14, false));
         eDxHost = edit(Config.dxHost, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         box.addView(eDxHost);

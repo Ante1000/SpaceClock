@@ -57,8 +57,8 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 | Long press the right quarter of the top row (1 s) | diagnostic mode on / off (also ends after 60 s without touch) |
 | Tap the left / right quarter of the bottom field | beacon band down / up |
 | Long press on the middle of the bottom field (1 s) | two pages (NCDXF / maxims) <-> one combined page: the beacon band and call with a maxim instead of its frequency and QTH (kept in flash) |
-| Tap the middle of the bottom field (quarters 2 and 3) | next page of the bottom field: NCDXF beacon -> ham radio maxims, a new one every minute -> (DX cluster, reserved and empty; switched on by `DXC_PAGE_ENABLED` in the sketch) |
-| Long press on the middle of the bottom field while the DX cluster page is shown (1 s) | the DX cluster settings (host, port, your callsign, update period, max. spot age, bands and modes) |
+| Tap the middle of the bottom field (quarters 2 and 3) | next page of the bottom field: NCDXF beacon -> ham radio maxims, a new one every minute -> (DX spots, only when switched on in Settings) |
+| Long press on the middle of the bottom field while the DX spots page is shown (1 s) | the DX spots settings (host, port, your callsign, update period, max. spot age, bands and modes) |
 | Tap on the clock | UTC <-> local time |
 | Long press on the hours of the clock (0.6 s) | normal <-> SAN digits |
 | Long press on the minutes or seconds of the clock (0.6 s) | `HH:MM:SS` <-> `HH:MM` on both digital clocks (the main one and the one on the logo page) |
@@ -102,11 +102,13 @@ everything is stored in flash and survives a restart. Leaving the menu repeats t
 | Screen / data ON from, Screen OFF from | local hours (default 07:00 and 01:00): data are downloaded from the ON hour to midnight, the screen is dark from the OFF hour to the ON hour |
 | E sporadic alert | Europe (`EsEU`) or North America |
 | Storm alert | ON / OFF (OFF switches off the storm mode and warnings; the weather is still downloaded from the same request) |
-| DX cluster page | ON / OFF: adds the DX cluster page (the 4 newest spots) to the loop of the bottom field. In this mode the WiFi stays connected for good (a small orange WiFi mark appears right of the gear) and the cluster is read over telnet; a warning is shown under the row |
+| DX spots page | ON / OFF: adds the DX spots page (the 4 newest spots) to the loop of the bottom field. In this mode the WiFi stays connected for good (a small orange WiFi mark appears right of the gear) and the cluster is read over telnet; a warning is shown under the row |
 
-### DX cluster settings
-Long press on the middle of the bottom field while the DX cluster page is shown. Four pages: cluster host (default `hamqth.com`), port (7300), **your callsign** (needed to log in; the page asks for it while it is empty),
-update period (default 120 s, at least 30 s: the board sends `sh/dx 30` and also reads the spots the cluster sends by itself), maximum spot age, then ON / OFF for each band (160 ... 6 m) and mode (CW, SSB, digital;
+In every settings menu the buttons are: first page `OK` + `next page >`, pages between `< prev` + `next page >`, last page `< prev` + `OK`.
+
+### DX spots settings
+Long press on the middle of the bottom field while the DX spots page is shown. Five pages: cluster host (default `hamqth.com`), port (7300), **your callsign** (needed to log in; the page asks for it while it is empty),
+update period (default 120 s, at least 30 s: the board sends `sh/dx 30` and also reads the spots the cluster sends by itself), maximum spot age, then ON / OFF for each band (<160 m, 160 ... 6 m, 4 m, 2 m, 1.25 m, 70 cm, 33 cm+) and mode (CW, SSB, digital;
 the mode is read from the comment of the spot, otherwise guessed from the place in the band). The telnet link is read only while the screen is on, and the WiFi is switched off while the screen is dark (outside the active hours). Not tested against every cluster software (DXSpider / CC Cluster / AR-Cluster).
 
 ### VOACAP settings

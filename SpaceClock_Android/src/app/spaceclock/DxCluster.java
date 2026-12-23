@@ -8,16 +8,16 @@ import java.util.ArrayList;
 import java.util.Locale;
 
 /**
- * DX cluster over telnet (only with "DX cluster page" ON). Logs in with the callsign from the settings and sends "sh/dx 30" every
+ * DX cluster over telnet (only with "DX spots page" ON). Logs in with the callsign from the settings and sends "sh/dx 30" every
  * Config.dxInt seconds; the lines of the answer and the spots the cluster sends by itself are both read:
  * "DX de SP1XYZ:  14025.0  DL1ABC  CW 599  1015Z JO90" or (answer of sh/dx) "14025.0  DL1ABC  23-Dec-2026 1015Z  CW <SP1XYZ>".
  */
 final class DxCluster {
     private static final int KEEP = 40;
-    private static final float[] LO = { 1800, 3500, 5250, 7000, 10100, 14000, 18068, 21000, 24890, 28000, 50000 };
-    private static final float[] HI = { 2000, 4000, 5450, 7300, 10150, 14350, 18168, 21450, 24990, 29700, 54000 };
-    private static final float[] FT8 = { 1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313 };
-    private static final float[] CW_TOP = { 1840, 3600, 5354, 7040, 10130, 14070, 18095, 21070, 24915, 28070, 50100 };
+    private static final float[] LO = { 100, 1800, 3500, 5250, 7000, 10100, 14000, 18068, 21000, 24890, 28000, 50000, 70000, 144000, 222000, 420000, 902000 };
+    private static final float[] HI = { 1799.99f, 2000, 4000, 5450, 7300, 10150, 14350, 18168, 21450, 24990, 29700, 54000, 70500, 148000, 225000, 450000, 1e8f };
+    private static final float[] FT8 = { 0, 1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313, 70154, 144174, 0, 432174, 0 };
+    private static final float[] CW_TOP = { 1800, 1840, 3600, 5354, 7040, 10130, 14070, 18095, 21070, 24915, 28070, 50100, 70100, 144100, 222100, 432100, 0 };
 
     private final Model m;
     private volatile boolean running;
@@ -61,7 +61,7 @@ final class DxCluster {
             if (w.equals("FT8") || w.equals("FT4") || w.equals("RTTY") || w.equals("FST4") || w.equals("MSK144") || w.equals("DIGI") || w.equals("WSPR")
                 || w.startsWith("PSK") || w.startsWith("JT")) return 2;
         }
-        if (Math.abs(khz - FT8[band]) < 4f) return 2;
+        if (FT8[band] > 0 && Math.abs(khz - FT8[band]) < 4f) return 2;
         return khz < CW_TOP[band] ? 0 : 1;
     }
 
@@ -77,7 +77,7 @@ final class DxCluster {
         if (f + 2 >= t.length) return null;
         float khz;
         try { khz = Float.parseFloat(t[f]); } catch (NumberFormatException e) { return null; }
-        if (khz < 1000f || khz > 60000f) return null;
+        if (khz < 100f || khz > 1e8f) return null;
         String call = t[f + 1];
         if (call.length() < 3 || call.length() > 12 || !call.matches(".*\\d.*")) return null;
         int ti = -1;
