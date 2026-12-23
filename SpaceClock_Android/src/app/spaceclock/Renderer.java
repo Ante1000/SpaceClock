@@ -166,7 +166,7 @@ final class Renderer {
         return sn < 0 ? 0 : (int) (sn + 0.5);
     }
 
-    private static boolean xrayHigh(String x) { return x != null && !x.isEmpty() && "MmXx".indexOf(x.charAt(0)) >= 0; }
+    private static boolean xrayHigh(String x) { return x != null && !x.isEmpty() && "CcMmXx".indexOf(x.charAt(0)) >= 0; }
 
     // ---- the whole screen ----
     void draw(Canvas c, int vw, int vh, Model m) {
@@ -340,13 +340,14 @@ final class Renderer {
 
     /** Caption and a small "MHz" (half a character apart, one baseline) centred over the reading. */
     private void reading(Canvas c, String cap, String unit, String val, boolean right) {
+        final float dx = right ? -3 : 0;                                          // the MUF value and its "MHz" are moved 3 px to the left
         float vw = width(val, 26), cw = width(cap, 10), uw = width(unit, 10);
         final float gap = 4, left = 36, rightEdge = W - 36;
         float cx = right ? rightEdge - vw / 2f : left + vw / 2f;
         float x0 = cx - (cw + gap + uw) / 2f;
         text(c, cap, x0, 12, 10, BLUE_CAP, 0, cw);
-        text(c, unit, x0 + cw + gap, 12 + lineH(10) - baseL(10) - (lineH(10) - baseL(10)), 10, UNIT, 0, uw);     // same baseline as the caption
-        if (right) text(c, val, rightEdge - 80, 22, 26, VALUE, 2, 80); else text(c, val, left, 22, 26, VALUE, 0, 80);
+        text(c, unit, x0 + cw + gap + dx, 12 + lineH(10) - baseL(10) - (lineH(10) - baseL(10)), 10, UNIT, 0, uw);     // same baseline as the caption
+        if (right) text(c, val, rightEdge - 80 + dx, 22, 26, VALUE, 2, 80); else text(c, val, left, 22, 26, VALUE, 0, 80);
     }
 
     private void drawTop(Canvas c, Model m) {
@@ -688,8 +689,9 @@ final class Renderer {
             ssn >= 0 ? String.valueOf(ssn) : "--",
             !Float.isNaN(bz) ? String.format(Locale.ENGLISH, "%.1f", bz) : "--",
             !xr.isEmpty() ? (xr.indexOf('.') > 0 ? xr.substring(0, xr.indexOf('.')) : xr) : "--" };     // the class as a whole number: "B2.5" is shown as "B2"
-        boolean[] high = { k >= 5, sfi > 0 && sfi >= sfiLimit(now), ssn >= 0 && ssn >= snLimit(now),
+        boolean[] high = { k > 3, sfi > 0 && sfi >= sfiLimit(now), ssn >= 0 && ssn >= snLimit(now),
                            !Float.isNaN(bz) && bz <= -5f, xrayHigh(xr) };
+        boolean[] green = { false, true, true, false, false };        // SFI and SN: green = excellent propagation, K / B / X-ray: orange = disturbed
         boolean hideCap4 = !xr.isEmpty() && (xr.charAt(0) == 'X' || xr.charAt(0) == 'x');   // an X-class flare: only the reading
         float[] wCap = new float[5], wVal = new float[5];
         float sum = 0;
@@ -702,7 +704,7 @@ final class Renderer {
         float x = 24;
         for (int i = 0; i < 5; i++) {
             if (wCap[i] > 0) { text(c, cap[i], x, 65, 16, BLUE_CAP, 0, wCap[i]); x += wCap[i] + 2; }
-            text(c, val[i], x, 65, 16, high[i] ? HIGH : VALUE, 0, wVal[i]);
+            text(c, val[i], x, 65, 16, high[i] ? (green[i] ? OK : HIGH) : VALUE, 0, wVal[i]);
             x += wVal[i] + gap;
         }
     }

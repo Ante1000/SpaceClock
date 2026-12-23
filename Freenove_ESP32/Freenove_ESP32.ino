@@ -452,6 +452,7 @@ static const lv_coord_t UI_H = 240;
 
 #define CAPTION_X_ADJ 8                         // px: moves the LUF / MUF captions (together with their "MHz") to the right
 #define READING_X_ADJ 3                         // px: moves the big LUF / MUF readings to the left
+#define MUF_X_ADJ     3                         // px: the MUF value and its "MHz" are moved to the left
 #define UNIT_X_ADJ    3                         // px: moves the small "MHz" to the right (relative to the caption)
 #define UNIT_Y_ADJ    25                        // px: moves the small "MHz" down (+) / up (-) against the LUF / MUF captions
 #define FONT_TINY     (&lv_font_montserrat_8)   // small texts (net status, zone label, page number)
@@ -2096,7 +2097,7 @@ static lv_obj_t *inDiag(lv_obj_t *o)   { if (nDiag < 12)   diagObjs[nDiag++]    
 
 // Puts the caption and the small "MHz" behind it (a half character apart, on one baseline) in the middle of the reading
 // under them. The reading is left aligned at SIDE_MARGIN (LUF) or right aligned at UI_W - SIDE_MARGIN (MUF); its width follows the text.
-static void placeCaption(lv_obj_t *cap, lv_obj_t *unit, lv_obj_t *val, bool rightAligned)
+static void placeCaption(lv_obj_t *cap, lv_obj_t *unit, lv_obj_t *val, bool rightAligned, lv_coord_t unitDx = 0)
 {
     lv_point_t v, c, u;
     lv_txt_get_size(&v, lv_label_get_text(val),  FONT_VALUE,   0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
@@ -2108,7 +2109,7 @@ static void placeCaption(lv_obj_t *cap, lv_obj_t *unit, lv_obj_t *val, bool righ
     lv_obj_set_width(cap, c.x + 2);
     lv_obj_set_x(cap, x0);
     lv_obj_set_width(unit, u.x + 2);
-    lv_obj_set_x(unit, x0 + c.x + gap + UNIT_X_ADJ);
+    lv_obj_set_x(unit, x0 + c.x + gap + UNIT_X_ADJ + unitDx);
     const lv_coord_t capBase = lv_obj_get_y(cap) + FONT_LUFCAP->line_height - FONT_LUFCAP->base_line;
     lv_obj_set_y(unit, capBase - (FONT_MHZ->line_height - FONT_MHZ->base_line) + UNIT_Y_ADJ);   // same baseline as the caption (+ fine tuning)
 }
@@ -2631,11 +2632,11 @@ static void buildUi()
     lblLufCap = inNormal(mkLabel(FONT_LUFCAP, COL_BLUE_CAPTION, SIDE_MARGIN, capY, 40, LV_TEXT_ALIGN_LEFT, "LUF"));
     lblLuf    = inNormal(mkLabel(FONT_VALUE,  COL_VALUE,        SIDE_MARGIN - READING_X_ADJ, 22, 80, LV_TEXT_ALIGN_LEFT, "--"));
     lblMufCap = inNormal(mkLabel(FONT_LUFCAP, COL_BLUE_CAPTION, R - 40, capY, 40, LV_TEXT_ALIGN_LEFT, "MUF"));
-    lblMuf    = inNormal(mkLabel(FONT_VALUE,  COL_VALUE,        R - 80 - READING_X_ADJ, 22, 80, LV_TEXT_ALIGN_RIGHT, "--"));
+    lblMuf    = inNormal(mkLabel(FONT_VALUE,  COL_VALUE,        R - 80 - READING_X_ADJ - MUF_X_ADJ, 22, 80, LV_TEXT_ALIGN_RIGHT, "--"));
     lblUnit   = inNormal(mkLabel(FONT_MHZ, COL_UNIT, SIDE_MARGIN, 14, 30, LV_TEXT_ALIGN_LEFT, "MHz"));   // small amber "MHz" right behind the caption
     lblUnit2  = inNormal(mkLabel(FONT_MHZ, COL_UNIT, R - 40, 14, 30, LV_TEXT_ALIGN_LEFT, "MHz"));
     placeCaption(lblLufCap, lblUnit,  lblLuf, false);
-    placeCaption(lblMufCap, lblUnit2, lblMuf, true);
+    placeCaption(lblMufCap, lblUnit2, lblMuf, true, -MUF_X_ADJ);
     bootStep("ui: top row");
     buildTopMid();
     bootStep("ui: top middle");
@@ -2805,13 +2806,13 @@ static int currentMonth()
 
 // Values that are "high" are drawn bright orange, all the others white.
 // K >= 5 (a geomagnetic storm)
-static bool kHigh(int k) { return k >= 5; }
+static bool kHigh(int k) { return k > 3; }
 // Bz <= -5 nT (southward field: storm likely)
 static bool bzHigh(float bz) { return !isnan(bz) && bz <= -5.0f; }
-// X-ray class M or X (a flare)
+// X-ray class C, M or X
 static bool xrayHigh(const char *cls)
 {
-    return cls != nullptr && (cls[0] == 'M' || cls[0] == 'm' || cls[0] == 'X' || cls[0] == 'x');
+    return cls != nullptr && (cls[0] == 'C' || cls[0] == 'c' || cls[0] == 'M' || cls[0] == 'm' || cls[0] == 'X' || cls[0] == 'x');
 }
 
 // "Very good propagation" SFI limit, summer value, following the 11-year solar cycle.
@@ -2964,11 +2965,11 @@ static void updateAlert()
     applyTopMid();
 }
 
-// Sets the text and the colour (white / bright orange) of one value in the indices row
-static void setStat(lv_obj_t *lbl, const char *text, bool high)
+// Sets the text and the colour of one value in the indices row: white, or bright orange (K, B, X-ray) / green (SFI, SN) when high
+static void setStat(lv_obj_t *lbl, const char *text, bool high, uint32_t highCol = COL_HIGH)
 {
     lv_label_set_text(lbl, text);
-    lv_obj_set_style_text_color(lbl, lv_color_hex(high ? COL_HIGH : COL_VALUE), 0);
+    lv_obj_set_style_text_color(lbl, lv_color_hex(high ? highCol : COL_VALUE), 0);
 }
 
 static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, int ssn, float bz, const char *xray,
@@ -2986,7 +2987,7 @@ static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, int s
     lv_label_set_text(lblUnit,  backupStation ? "*MHz" : "MHz");   // "*" = data from the backup station
     lv_label_set_text(lblUnit2, backupStation ? "*MHz" : "MHz");
     placeCaption(lblLufCap, lblUnit,  lblLuf, false);
-    placeCaption(lblMufCap, lblUnit2, lblMuf, true);
+    placeCaption(lblMufCap, lblUnit2, lblMuf, true, -MUF_X_ADJ);
     topLuf = lufMHz;
     topMuf = mufMHz;
     bandColorsUpdate();
@@ -2996,10 +2997,10 @@ static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, int s
     setStat(lblK, vb, kHigh(k));
 
     if (sfiValue > 0) snprintf(vb, sizeof(vb), "%d", sfiValue); else snprintf(vb, sizeof(vb), "--");
-    setStat(lblSfi, vb, sfiHigh(sfiValue, month));
+    setStat(lblSfi, vb, sfiHigh(sfiValue, month), COL_OK);               // green: excellent propagation (above the limit of the 11-year cycle)
 
     if (ssn >= 0) snprintf(vb, sizeof(vb), "%d", ssn); else snprintf(vb, sizeof(vb), "--");
-    setStat(lblSn, vb, ssn >= 0 && ssn >= snLimitNow(month));
+    setStat(lblSn, vb, ssn >= 0 && ssn >= snLimitNow(month), COL_OK);
 
     if (!isnan(bz)) snprintf(vb, sizeof(vb), "%.1f", bz); else snprintf(vb, sizeof(vb), "--");
     setStat(lblB, vb, bzHigh(bz));
