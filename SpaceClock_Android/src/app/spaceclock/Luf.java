@@ -133,27 +133,23 @@ final class Luf {
     // foE model for "*LUF": foE = 1.70 * (cos z + 0.04)^0.25 * SFI^0.140 (fitted to Pruhonice and Sopron, mean error 0.16-0.18 MHz)
     static final float FOE_K = 1.70f, FOE_COS_OFF = 0.04f, FOE_SFI_EXP = 0.140f;
 
-    // ---- "*MUF": estimate without any ionosonde = MUF(3000 km) at the QTH, the quantity KC2G shows for a point ----
-    // foF2 from a model, turned into a MUF by the geometry of one 3000 km hop at 300 km: MUF = K * foF2 / cos(i).
-    //   foF2 = Fn + (Fd - Fn) * ((c + 0.05) / 1.05)^0.25,  c = cos(solar zenith) clipped at 0,
-    //   Fd = 7.25 + 0.060 (SFI - 70) (day), Fn = 2.5 + 0.018 (SFI - 70) (night), K = 1.075
-    // Checked against KC2G (Dec 14 14:50 and Dec 23 06:00 UTC, SFI about 90): Central Europe 20.0 vs 20.2-22.9 MHz at noon and
-    // 9.9 vs 9.4-10.0 MHz at dawn. The SFI slopes are from literature - a rough estimate.
-    static float foF2Model(float cosZ, float sfi) {
-        float x = Math.min(Math.max((cosZ + 0.05f) / 1.05f, 0.0f), 1.0f);
-        float sf = Math.min(Math.max(sfi, 60.0f), 300.0f) - 70.0f;
-        float fd = 7.25f + 0.060f * sf, fn = 2.5f + 0.018f * sf;
-        return fn + (fd - fn) * (float) Math.pow(x, 0.25);
-    }
-
+    // ---- "*MUF": estimate without any ionosonde = MUF(3000 km) at the QTH, the quantity GIRO / KC2G give for a point ----
+    // An empirical fit to one year (2026) of Pruhonice MUF(D=3000 km) records (GIRO, 76 700 records with confidence score >= 50),
+    // together with the DRAO solar flux (minimum of the last 3 measurements, which removes flare spikes):
+    //   MUF = 12.117 + 14.559 s + 0.0654 s (SFI - 70) + (-2.889 + 14.072 s) A
+    //   s = clip((cos z + 0.30) / 1.30, 0, 1)^0.60,  z = solar zenith angle at the QTH one hour EARLIER (the ionosphere lags the sun)
+    //   A = cos(2 pi (doy - 355) / 365.24)  (+1 at midwinter, -1 at midsummer: the winter anomaly)
+    // RMS error 3.1 MHz (day-to-day scatter that depends on K etc.); valid for SFI 80 ... 170; the season is shifted in the
+    // southern hemisphere. A rough estimate, shown with "*".
     static float mufAny(float latDeg, float lonDeg, float sfi, Calendar u) {
         if (Float.isNaN(sfi) || sfi <= 0.0f || Float.isNaN(latDeg) || Float.isNaN(lonDeg)) return Float.NaN;
-        final double R = 6371.0, H = 300.0, K = 1.075, D = 3000.0;
-        double f2 = foF2Model((float) Math.cos(zenithRad(latDeg, lonDeg, u)), sfi);
-        double alfa = D / (2.0 * R);
-        double ch = Math.sqrt(R * R + (R + H) * (R + H) - 2.0 * R * (R + H) * Math.cos(alfa));
-        double si = Math.min(R * Math.sin(alfa) / ch, 0.999999);
-        return (float) (K * f2 / Math.sqrt(1.0 - si * si));
+        Calendar earlier = (Calendar) u.clone();
+        earlier.add(Calendar.HOUR_OF_DAY, -1);
+        final double cz = Math.cos(zenithRad(latDeg, lonDeg, earlier));
+        final double s = Math.pow(Math.min(Math.max((cz + 0.30) / 1.30, 0.0), 1.0), 0.60);
+        final double sf = Math.min(Math.max(sfi, 70.0f), 200.0f) - 70.0;
+        final double A = Math.cos(2.0 * Math.PI * (doy(latDeg, u) - 355.0) / 365.24);
+        return (float) (12.117 + 14.559 * s + 0.0654 * s * sf + (-2.889 + 14.072 * s) * A);
     }
 
     /** LUF without foE ("*LUF"). Daytime without any SFI gives NaN; NaN also without a position. */

@@ -880,30 +880,27 @@ static float lufWithoutFoe(float latDeg, float lonDeg, int sfi, int k, float fof
     return lufCeiling(luf, mufd, fof2);                       // never above the propagation ceiling
 }
 
-// ---- Estimated MUF without any ionosonde ("*MUF"): MUF(3000 km) at the QTH, the same quantity that KC2G shows for a point ----
-// foF2 comes from a model and is turned into a MUF by the geometry of one 3000 km hop at a 300 km layer: MUF = K * foF2 / cos(i).
-//   foF2 = Fn + (Fd - Fn) * ((c + 0.05) / 1.05)^0.25,   c = cos(solar zenith) clipped at 0
-//   Fd = 7.25 + 0.060 * (SFI - 70)   (day),   Fn = 2.5 + 0.018 * (SFI - 70)   (night),   K = 1.075
-// Checked against KC2G (Dec 14 14:50 and Dec 23 06:00 UTC, SFI about 90): Central Europe 20.0 vs 20.2-22.9 MHz at noon and
-// 9.9 vs 9.4-10.0 MHz at dawn. (A "best of all azimuths" value was 25 / 24 MHz and the median of the azimuths 15 / 10 MHz: both
-// were further from KC2G.) The SFI slopes were taken from literature, not fitted - it is a rough estimate, shown with "*".
-static float foF2Model(float cosZ, float sfi)
-{
-    const float x  = fminf(fmaxf((cosZ + 0.05f) / 1.05f, 0.0f), 1.0f);
-    const float sf = fminf(fmaxf(sfi, 60.0f), 300.0f) - 70.0f;
-    const float fd = 7.25f + 0.060f * sf, fn = 2.5f + 0.018f * sf;
-    return fn + (fd - fn) * powf(x, 0.25f);
-}
-
+// ---- Estimated MUF without any ionosonde ("*MUF"): MUF(3000 km) at the QTH, the same quantity that KC2G / GIRO give for a point ----
+// An empirical fit to one year (2026) of Pruhonice MUF(D=3000 km) records (GIRO, 76 700 records with confidence score >= 50),
+// together with the DRAO solar flux (minimum of the last 3 measurements, which removes flare spikes):
+//   MUF = 12.117 + 14.559 s + 0.0654 s (SFI - 70) + (-2.889 + 14.072 s) A
+//   s = clip((cos z + 0.30) / 1.30, 0, 1)^0.60,   z = solar zenith angle at the QTH one hour EARLIER (the ionosphere lags the sun)
+//   A = cos(2 pi (doy - 355) / 365.24)   (+1 at midwinter, -1 at midsummer; the winter anomaly: at noon MUF is ~30 MHz in winter
+//                                           and ~20 MHz in summer, at night ~9 MHz in winter and ~15 MHz in summer)
+// RMS error 3.1 MHz (the spread of the day-to-day values, which depend on K and other things this model does not know);
+// bias below 1.5 MHz in every month and every hour of the day except 18-21 UT (+2 MHz). Valid for SFI 80 ... 170 (the range of
+// the fit); in the southern hemisphere the season is shifted by half a year. A rough estimate, shown with "*".
 static float mufAnyModel(float latDeg, float lonDeg, float sfi, time_t now)
 {
     if (isnan(sfi) || sfi <= 0.0f || isnan(latDeg) || isnan(lonDeg) || !timeIsValid(now)) return NAN;
-    const float R = 6371.0f, H = 300.0f, K = 1.075f, D = 3000.0f;
-    const float f2   = foF2Model(cosf(solarZenithRad(latDeg, lonDeg, now)), sfi);
-    const float alfa = D / (2.0f * R);                                       // half of the hop as an angle at the Earth centre
-    const float ch   = sqrtf(R * R + (R + H) * (R + H) - 2.0f * R * (R + H) * cosf(alfa));
-    const float si   = fminf(R * sinf(alfa) / ch, 0.999999f);
-    return K * f2 / sqrtf(1.0f - si * si);                                   // 1 / cos(i)
+    struct tm u;
+    gmtime_r(&now, &u);
+    const int   doy = lufDoy(latDeg, &u);                                     // +183 days in the southern hemisphere
+    const float cz  = cosf(solarZenithRad(latDeg, lonDeg, now - 3600));
+    const float s   = powf(fminf(fmaxf((cz + 0.30f) / 1.30f, 0.0f), 1.0f), 0.60f);
+    const float sf  = fminf(fmaxf(sfi, 70.0f), 200.0f) - 70.0f;
+    const float A   = cosf(2.0f * (float)M_PI * ((float)doy - 355.0f) / 365.24f);
+    return 12.117f + 14.559f * s + 0.0654f * s * sf + (-2.889f + 14.072f * s) * A;
 }
 
 // Several NTP measurements, drift = average offset. Only the daily sync (~24 h after the
