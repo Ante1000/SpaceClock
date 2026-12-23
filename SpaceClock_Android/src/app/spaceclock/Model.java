@@ -82,6 +82,9 @@ final class Model {
     static final class Spot { float khz; String call = "", by = ""; int hhmm, band, mode; }
     final java.util.ArrayList<Spot> spots = new java.util.ArrayList<>();
     volatile int dxState = 0;
+    volatile int dxPage = 0;                 // DX spots page: 0 = the newest spots, 1 ... 9 = the history (4 spots per page, 40 spots kept)
+    volatile long dxPageMs = 0;              // last touch of the history (it returns to page 0 after 60 s)
+    void dxPageStep(int d, long now) { dxPage = Math.max(0, Math.min(9, dxPage + d)); dxPageMs = now; }
     volatile int maximIdx = -1;
     volatile long maximChangeMs = 0;                   // the UTC minute (ms / 60000) of the last maxim: a new one every minute, when the seconds pass 00
     final java.util.Random rnd = new java.util.Random();
@@ -89,6 +92,7 @@ final class Model {
     void bottomStep(long now) {
         bottomPage = (bottomPage + 1) % (Config.dxcOn ? 3 : 2);
         if (bottomPage == 1) maximPick(now);
+        if (bottomPage == 2) dxPage = 0;
     }
 
     void maximPick(long now) {

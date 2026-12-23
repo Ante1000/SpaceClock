@@ -421,19 +421,25 @@ final class Renderer {
         java.util.ArrayList<Model.Spot> list;
         synchronized (m.spots) { list = new java.util.ArrayList<>(m.spots); }
         final String[] modeShort = { "CW", "SSB", "DIG" };
-        int shown = 0;
+        java.util.ArrayList<Model.Spot> pick = new java.util.ArrayList<>();        // the spots that pass the band / mode / age filters, newest first
         for (Model.Spot s : list) {
-            if (shown >= 4) break;
             if (((Config.dxBands >> s.band) & 1) == 0 || ((Config.dxModes >> s.mode) & 1) == 0) continue;
             int spMin = (s.hhmm / 100) * 60 + s.hhmm % 100;
             if ((nowMin - spMin + 1440) % 1440 > Config.dxAge) continue;
+            pick.add(s);
+        }
+        int page = Math.min(m.dxPage, pick.isEmpty() ? 0 : (pick.size() - 1) / 4);
+        text(c, String.valueOf(page), 284, 173, 8, BLUE_CAP, 2, 14);                // the small page number (0 = the newest spots), at the right edge
+        int shown = 0;
+        for (int j = page * 4; j < pick.size() && shown < 4; j++) {
+            Model.Spot s = pick.get(j);
             float y = 172 + shown * 14;
             String country = DxCountry.of(s.call);
-            while (country.length() > 1 && width(country, 12) > 92) country = country.substring(0, country.length() - 1);   // cut off at the edge
+            while (country.length() > 1 && width(country, 12) > 76) country = country.substring(0, country.length() - 1);   // cut off at the edge
             text(c, String.format(Locale.ENGLISH, "%.1f", s.khz), 26, y, 12, BLUE_CAP, 0, 56);      // QRG (blue), the columns are left aligned
             text(c, s.call, 86, y, 12, VALUE, 0, 84);                                               // callsign (white)
             text(c, modeShort[s.mode], 172, y, 12, MAXIM, 0, 32);                                   // mode (yellow)
-            text(c, country, 206, y, 12, HIGH, 0, 92);                                              // country (orange)
+            text(c, country, 206, y, 12, HIGH, 0, 76);                                              // country (orange)
             shown++;
         }
         if (shown == 0) {

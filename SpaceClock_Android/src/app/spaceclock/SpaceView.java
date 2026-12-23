@@ -92,6 +92,7 @@ final class SpaceView extends View {
             m.online = ni != null && ni.isConnected();
         } catch (RuntimeException e) { m.online = true; }
         if (m.aboutOpen && ms - m.aboutMs >= ABOUT_MS) { m.aboutOpen = false; m.aboutEgg = false; }
+        if (m.dxPage > 0 && ms - m.dxPageMs > 60000L) m.dxPage = 0;                                       // the history is left alone: back to the newest spots
         if (!Config.dxcOn && m.bottomPage == 2) m.bottomPage = 0;                                       // the DX cluster page was switched off in Settings
         if ((Config.bottomCombined || m.bottomPage == 1) && ms / 60000L != m.maximChangeMs) m.maximPick(ms);   // a new maxim every minute, at :00
         if (m.topMode == 3) {                                                                              // the chart goes through the regions
@@ -158,6 +159,8 @@ final class SpaceView extends View {
                     else if (zone == Z_GEAR) openSettings(0);
                     else if (zone == Z_ABOUT) { m.aboutOpen = true; m.aboutMs = System.currentTimeMillis(); }
                     else if (zone == Z_CLOCK) m.useLocal = !m.useLocal;                       // UTC <-> local time
+                    else if (zone == Z_BAR_L && Config.dxcOn && m.bottomPage == 2 && !Config.bottomCombined) m.dxPageStep(-1, System.currentTimeMillis());   // DX spots: newer
+                    else if (zone == Z_BAR_R && Config.dxcOn && m.bottomPage == 2 && !Config.bottomCombined) m.dxPageStep(+1, System.currentTimeMillis());   // DX spots: older
                     else if (zone == Z_BAR_L) m.bandIdx = (m.bandIdx + 4) % 5;                // NCDXF band down
                     else if (zone == Z_BAR_R) m.bandIdx = (m.bandIdx + 1) % 5;                // NCDXF band up
                     else if (zone == Z_BAR_MID) { if (!Config.bottomCombined) m.bottomStep(System.currentTimeMillis()); }     // the next page of the bottom field

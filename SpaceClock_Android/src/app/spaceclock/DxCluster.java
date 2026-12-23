@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.Locale;
 
 /**
- * DX cluster over telnet (only with "DX spots page" ON). Logs in with the callsign from the settings and sends "sh/dx 30" every
+ * DX cluster over telnet (only with "DX spots page" ON). Logs in with the callsign from the settings and sends "sh/dx 40" every
  * Config.dxInt seconds; the lines of the answer and the spots the cluster sends by itself are both read:
  * "DX de SP1XYZ:  14025.0  DL1ABC  CW 599  1015Z JO90" or (answer of sh/dx) "14025.0  DL1ABC  23-Dec-2026 1015Z  CW <SP1XYZ>".
  */
@@ -174,7 +174,7 @@ final class DxCluster {
                     } catch (java.net.SocketTimeoutException e) { /* nothing more to read now */ }
                     if (!pend.isEmpty() && System.currentTimeMillis() - lastRx > 600) commit(pend);   // the answer is complete
                     if (System.currentTimeMillis() - lastPoll >= Config.dxInt * 1000L) {
-                        out.write("sh/dx 30\r\n".getBytes("US-ASCII"));
+                        out.write("sh/dx 40\r\n".getBytes("US-ASCII"));
                         out.flush();
                         lastPoll = System.currentTimeMillis();
                     }

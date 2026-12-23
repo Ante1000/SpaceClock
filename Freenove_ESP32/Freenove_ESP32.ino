@@ -631,6 +631,10 @@ static bool      bottomCombined = false;        // one combined page: beacon ban
 static lv_obj_t *lblMaximS;                     // the maxim of the combined view
 static lv_obj_t *lblDxc;                        // DX cluster page: the messages (no callsign, connecting, no spots ...)
 static lv_obj_t *lblDxQ, *lblDxC, *lblDxM, *lblDxK;   // DX cluster page: the columns QRG / callsign / mode / country, 4 lines each
+static int       dxPage = 0;                    // DX spots page: 0 = the newest spots, 1 ... 9 = the history (4 spots per page, 40 spots kept)
+static uint32_t  dxPageMs = 0;                  // last touch of the history (it returns to page 0 after 60 s)
+static bool      dxUiForce = false;             // redraw the DX spots page at once
+static lv_obj_t *lblDxP;                        // DX spots page: the small page number (0 ... 9) at the right edge
 static lv_obj_t *lblWifi;                       // small orange WiFi mark right of the gear: the permanent internet connection (DX cluster) is up
 static bool      stormCardVisible = false;      // the storm warning covers the bottom field right now
 static int       maximIdx = -1;
@@ -2144,7 +2148,7 @@ static void maximApply()
     setHidden(lblMaxim,  diagMode || bottomCombined || bottomPage != 1 || stormCardVisible);
     setHidden(lblMaximS, diagMode || !bottomCombined || stormCardVisible);
     const bool dxHide = diagMode || bottomCombined || bottomPage != 2 || stormCardVisible;
-    setHidden(lblDxc, dxHide); setHidden(lblDxQ, dxHide); setHidden(lblDxC, dxHide); setHidden(lblDxM, dxHide); setHidden(lblDxK, dxHide);
+    setHidden(lblDxP, dxHide); setHidden(lblDxc, dxHide); setHidden(lblDxQ, dxHide); setHidden(lblDxC, dxHide); setHidden(lblDxM, dxHide); setHidden(lblDxK, dxHide);
 }
 
 static void maximPick()
@@ -2164,12 +2168,22 @@ static void maximPick()
 }
 
 // A tap on the middle of the bottom field: the next page of the loop
+static void dxPageStep(int d)
+{
+    dxPage += d;
+    if (dxPage < 0) dxPage = 0;
+    if (dxPage > 9) dxPage = 9;
+    dxPageMs = millis();
+    dxUiForce = true;
+}
+
 static void bottomStep()
 {
     if (bottomCombined) return;                        // one combined page: nothing to step through
     const int pages = cfg.dxcOn ? 3 : 2;
     bottomPage = (bottomPage + 1) % pages;
     if (bottomPage == 1) maximPick();
+    if (bottomPage == 2) { dxPage = 0; dxUiForce = true; }
     maximApply();
     lv_obj_invalidate(lv_scr_act());
 }
@@ -2636,8 +2650,9 @@ static void buildUi()
     lblDxQ = mkLabel(FONT_SMALL, COL_BLUE_CAPTION, 26,  STORM_CARD_Y, 56, LV_TEXT_ALIGN_LEFT, "");    // QRG (blue)
     lblDxC = mkLabel(FONT_SMALL, 0xFFFFFF,         86,  STORM_CARD_Y, 84, LV_TEXT_ALIGN_LEFT, "");    // callsign (white)
     lblDxM = mkLabel(FONT_SMALL, COL_MAXIM,        172, STORM_CARD_Y, 32, LV_TEXT_ALIGN_LEFT, "");    // mode (yellow)
-    lblDxK = mkLabel(FONT_SMALL, COL_HIGH,         206, STORM_CARD_Y, 92, LV_TEXT_ALIGN_LEFT, "");    // country (orange, cut off at the edge)
-    lv_obj_t *dxl[5] = { lblDxc, lblDxQ, lblDxC, lblDxM, lblDxK };
+    lblDxK = mkLabel(FONT_SMALL, COL_HIGH,         206, STORM_CARD_Y, 80, LV_TEXT_ALIGN_LEFT, "");    // country (orange, cut off at the edge)
+    lblDxP = mkLabel(FONT_TINY, COL_BLUE_CAPTION, UI_W - 22 - 14, STORM_CARD_Y + 1, 14, LV_TEXT_ALIGN_RIGHT, "0");   // page number (blue, small like "MHz")
+    lv_obj_t *dxl[6] = { lblDxc, lblDxQ, lblDxC, lblDxM, lblDxK, lblDxP };
     for (lv_obj_t *o : dxl) {
         lv_label_set_long_mode(o, LV_LABEL_LONG_CLIP);
         lv_obj_set_height(o, STORM_CARD_H);
@@ -4825,9 +4840,11 @@ static void handleTouch()
         } else if (zone == Z_CLOCK) {
             useLocal = !useLocal;                   // UTC <-> local time
         } else if (zone == Z_BAR_LEFT) {
-            bandStep(-1);                           // bottom field, quarter 1: band down
+            if (cfg.dxcOn && bottomPage == 2 && !bottomCombined) dxPageStep(-1);   // DX spots page: newer spots
+            else bandStep(-1);                      // bottom field, quarter 1: band down
         } else if (zone == Z_BAR_RIGHT) {
-            bandStep(+1);                           // bottom field, quarter 4: band up
+            if (cfg.dxcOn && bottomPage == 2 && !bottomCombined) dxPageStep(+1);   // DX spots page: older spots
+            else bandStep(+1);                      // bottom field, quarter 4: band up
         } else if (zone == Z_BAR_MID) {
             bottomStep();                           // bottom field, the middle: the next page (NCDXF -> maxims -> [DX cluster])
         }
@@ -4842,7 +4859,7 @@ static void handleTouch()
 // ----------------------------------------------------------------------------
 // ----------------------------------------------------------------------------
 //  DX cluster (telnet): the spots in the bottom field (page 3), only with "DX cluster page" ON.
-//  The WiFi stays connected for good in this mode. The task logs in with your callsign and sends "sh/dx 30" every dxInt seconds
+//  The WiFi stays connected for good in this mode. The task logs in with your callsign and sends "sh/dx 40" every dxInt seconds
 //  (the lines of the answer and the spots the cluster sends by itself are both read); the 4 newest spots that pass the
 //  band / mode / age filters are shown.
 // ----------------------------------------------------------------------------
@@ -5198,7 +5215,7 @@ static void dxcTask(void *)
         }
         if (dxNPend > 0 && (uint32_t)(millis() - lastRx) > 600) dxcCommit();     // the answer is complete
         if (lastPoll == 0 || (uint32_t)(millis() - lastPoll) >= (uint32_t)cfg.dxInt * 1000UL) {
-            cli.print("sh/dx 30\r\n");
+            cli.print("sh/dx 40\r\n");
             lastPoll = millis();
             if (lastPoll == 0) lastPoll = 1;
         }
@@ -5210,7 +5227,8 @@ static void dxcTask(void *)
 static void dxcUiTick()
 {
     static uint32_t last = 0;
-    if ((uint32_t)(millis() - last) < 1000) return;
+    if (!dxUiForce && (uint32_t)(millis() - last) < 1000) return;
+    dxUiForce = false;
     last = millis();
     if (lblDxc == nullptr || lv_obj_has_flag(lblDxc, LV_OBJ_FLAG_HIDDEN)) return;
     DxSpot loc[DX_KEEP];
@@ -5225,13 +5243,21 @@ static void dxcUiTick()
     const int nowMin = tm.tm_hour * 60 + tm.tm_min;
     const bool timeOk = timeIsValid(now);
     static const char *const modeShort[3] = { "CW", "SSB", "DIG" };
-    char q[64] = "", c[64] = "", m[32] = "", k[128] = "", msg[120] = "";
-    int shown = 0;
-    for (int i = 0; i < n && shown < 4; i++) {
+    int pick[DX_KEEP], np = 0;                                  // the spots that pass the band / mode / age filters, newest first
+    for (int i = 0; i < n; i++) {
         const DxSpot &sp = loc[i];
         if (!((cfg.dxBands >> sp.band) & 1) || !((cfg.dxModes >> sp.mode) & 1)) continue;
         const int spMin = (sp.hhmm / 100) * 60 + sp.hhmm % 100;
         if (timeOk && (nowMin - spMin + 1440) % 1440 > (int)cfg.dxAge) continue;
+        pick[np++] = i;
+    }
+    if (dxPage > 0 && (uint32_t)(millis() - dxPageMs) > 60000UL) dxPage = 0;      // the history is left alone: back to the newest spots
+    const int maxPage = np > 0 ? (np - 1) / 4 : 0;
+    if (dxPage > maxPage) dxPage = maxPage;
+    char q[64] = "", c[64] = "", m[32] = "", k[128] = "", msg[120] = "";
+    int shown = 0;
+    for (int j = dxPage * 4; j < np && shown < 4; j++) {
+        const DxSpot &sp = loc[pick[j]];
         const char *sep = shown ? "\n" : "";
         snprintf(q + strlen(q), sizeof(q) - strlen(q), "%s%.1f", sep, sp.khz);
         snprintf(c + strlen(c), sizeof(c) - strlen(c), "%s%s", sep, sp.call);
@@ -5247,9 +5273,11 @@ static void dxcUiTick()
         default: snprintf(msg, sizeof(msg), "DX spots: connecting..."); break;
         }
     }
-    lv_obj_t *const lbl[5] = { lblDxQ, lblDxC, lblDxM, lblDxK, lblDxc };
-    const char *const txt[5] = { q, c, m, k, msg };
-    for (int i = 0; i < 5; i++) if (strcmp(txt[i], lv_label_get_text(lbl[i]))) lv_label_set_text(lbl[i], txt[i]);
+    char pg[4];
+    snprintf(pg, sizeof(pg), "%d", dxPage);
+    lv_obj_t *const lbl[6] = { lblDxQ, lblDxC, lblDxM, lblDxK, lblDxc, lblDxP };
+    const char *const txt[6] = { q, c, m, k, msg, pg };
+    for (int i = 0; i < 6; i++) if (strcmp(txt[i], lv_label_get_text(lbl[i]))) lv_label_set_text(lbl[i], txt[i]);
 }
 
 void setup()
