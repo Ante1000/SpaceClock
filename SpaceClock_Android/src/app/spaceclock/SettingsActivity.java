@@ -218,6 +218,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
             box.addView(cDxSub[i]);
         }
         cDxSub[0].setOnCheckedChangeListener((b, on) -> subEnable());
+        cDxMode[2].setOnCheckedChangeListener((b, on) -> subEnable());
         subEnable();
 
         section("Time zone (local time)");
@@ -305,8 +306,9 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
 
     // the single digital submodes are greyed out (inactive) while "All digital modes" is ticked
     private void subEnable() {
-        boolean all = cDxSub[0].isChecked();
-        for (int i = 1; i < cDxSub.length; i++) { cDxSub[i].setEnabled(!all); cDxSub[i].setAlpha(all ? 0.35f : 1f); }
+        boolean dig = cDxMode[2].isChecked(), all = cDxSub[0].isChecked();
+        cDxSub[0].setEnabled(dig); cDxSub[0].setAlpha(dig ? 1f : 0.35f);                                  // the Digital mode is off: "All" and the submodes are inactive
+        for (int i = 1; i < cDxSub.length; i++) { cDxSub[i].setEnabled(dig && !all); cDxSub[i].setAlpha(dig && !all ? 1f : 0.35f); }
     }
 
     // the own offset is greyed out (inactive) while the phone's time zone is chosen

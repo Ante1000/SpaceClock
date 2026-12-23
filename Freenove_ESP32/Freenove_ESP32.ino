@@ -4110,7 +4110,8 @@ static void settingsRefreshRows()
                 if (tsz.x <= maxW) { strcpy(v, t); break; }
             }
         }
-        const bool greyed = (i >= SI_DX_S1 && i <= SI_DX_S9 && (cfg.dxSub & 1));      // "all" is on: the single submodes are inactive
+        const bool digOff  = !((cfg.dxModes >> 2) & 1);                                // the Digital mode is off: "all" and the submodes are inactive
+        const bool greyed  = (i >= SI_DX_S0 && i <= SI_DX_S9 && digOff) || (i >= SI_DX_S1 && i <= SI_DX_S9 && (cfg.dxSub & 1));   // ... and "all" is on: the single submodes are inactive
         if (setRowName[i]) lv_obj_set_style_text_color(setRowName[i], lv_color_hex(greyed ? 0x4A5A4E : 0xFFFFFF), 0);
         lv_obj_set_style_text_color(setRowVal[i], lv_color_hex(greyed ? 0x4A5A4E : COL_SET_TEXT), 0);
         lv_label_set_long_mode(setRowVal[i], LV_LABEL_LONG_CLIP);
@@ -4580,6 +4581,7 @@ static void settingActivate(int id)
     case SI_DX_M0: case SI_DX_M1: case SI_DX_M2:
         cfg.dxModes ^= (uint8_t)(1u << (id - SI_DX_M0)); settingsSave(); settingsRefreshRows(); break;
     case SI_DX_S0: case SI_DX_S1: case SI_DX_S2: case SI_DX_S3: case SI_DX_S4: case SI_DX_S5: case SI_DX_S6: case SI_DX_S7: case SI_DX_S8: case SI_DX_S9:
+        if (!((cfg.dxModes >> 2) & 1)) break;                           // inactive (greyed) while the Digital mode is off
         if (id != SI_DX_S0 && (cfg.dxSub & 1)) break;                   // inactive (greyed) while "all" is on
         cfg.dxSub ^= (uint16_t)(1u << (id - SI_DX_S0)); settingsSave(); settingsRefreshRows(); break;
     case SI_VC_R0: case SI_VC_R1: case SI_VC_R2: case SI_VC_R3: case SI_VC_R4: case SI_VC_R5:
