@@ -440,7 +440,9 @@ final class Renderer {
             String country = DxCountry.of(s.call);
             while (country.length() > 1 && width(country, 12) > 92) country = country.substring(0, country.length() - 1);   // cut off at the edge
             text(c, String.format(Locale.ENGLISH, "%.1f", s.khz), 26, y, 12, BLUE_CAP, 0, 56);      // QRG (blue), the columns are left aligned
-            text(c, s.call, 86, y, 12, VALUE, 0, 84);                                               // callsign (white)
+            String call = s.call;
+            while (call.length() > 1 && width(call, 12) > 84) call = call.substring(0, call.length() - 1);   // a long (special event) call is cut off at the right
+            text(c, call, 86, y, 12, VALUE, 0, 84);                                                 // callsign (white)
             text(c, modeShort[s.mode], 172, y, 12, MAXIM, 0, 32);                                   // mode (yellow)
             text(c, country, 206, y, 12, HIGH, 0, 92);                                              // country (orange)
             shown++;
@@ -644,8 +646,7 @@ final class Renderer {
         f.setTimeZone(m.useLocal ? Config.zone() : TimeZone.getTimeZone("UTC"));
         String d = f.format(new Date(now));
         if (m.dateOnly) {                                                              // wider letter spacing: the digits of the date are not squeezed
-            if (Config.dateUS) textSp(c, d, 80, 26, 13, VALUE, 1, 160, 1f);          // the US order is wider: one size smaller so that it keeps clear of LUF / MUF
-            else textSp(c, d, 80, 25, 15, VALUE, 1, 160, 2f);
+            textSp(c, d, 80, 26, 13, VALUE, 1, 160, 1f);                              // both orders (DD.MM.YYYY and MM/DD/YYYY) in the same size and place
             return;
         }
         textSp(c, d, 80, 16, 14, VALUE, 1, 160, 1f);
@@ -659,7 +660,7 @@ final class Renderer {
         float wT = width(temp, 12), wP = width(press, 12), wS = width(sky, 12);
         float wTr = tr == 2 ? 0 : ARROW_W;
         float total = wT + wP + wTr + wS + 3 * GAP;             // four items, as in the row on the Freenove (an empty one still takes a gap)
-        float x = 96 + (128 - total) / 2f;
+        float x = 96 + 6 + (128 - total) / 2f;                  // 6 px to the right of the middle
         text(c, temp, x, 36, 12, VALUE, 0, wT); x += wT + GAP;
         text(c, press, x, 36, 12, VALUE, 0, wP); x += wP + GAP;
         if (tr == 0) {                                            // no change: a thick bar (9 x 3 px)
@@ -698,15 +699,20 @@ final class Renderer {
         boolean[] green = { false, true, true, false, false };        // SFI and SN: green = excellent propagation, K / B / X-ray: orange = disturbed
         boolean hideCap4 = !xr.isEmpty() && (xr.charAt(0) == 'X' || xr.charAt(0) == 'x');   // an X-class flare: only the reading
         float[] wCap = new float[5], wVal = new float[5];
+        boolean[] on = { true, true, (Config.statMode & 1) == 0, (Config.statMode & 2) == 0, true };   // long press on the row: all / without SN / without B / without SN and B
+        int n = 0;
         float sum = 0;
         for (int i = 0; i < 5; i++) {
             wCap[i] = (i == 4 && hideCap4) ? 0 : width(cap[i], 16);
             wVal[i] = width(val[i], 16);
+            if (!on[i]) continue;
+            n++;
             sum += wCap[i] + (wCap[i] > 0 ? 2 : 0) + wVal[i];
         }
-        float gap = (296 - 24 - sum) / 4f;                         // equal gaps between the groups (SPACE_BETWEEN)
+        float gap = (296 - 24 - sum) / (n - 1);                    // equal gaps between the groups (SPACE_BETWEEN)
         float x = 24;
         for (int i = 0; i < 5; i++) {
+            if (!on[i]) continue;
             if (wCap[i] > 0) { text(c, cap[i], x, 65, 16, BLUE_CAP, 0, wCap[i]); x += wCap[i] + 2; }
             text(c, val[i], x, 65, 16, high[i] ? (green[i] ? OK : HIGH) : VALUE, 0, wVal[i]);
             x += wVal[i] + gap;

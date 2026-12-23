@@ -62,6 +62,7 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 | Tap on the clock | UTC <-> local time |
 | Long press on the hours of the clock (0.6 s) | normal <-> SAN digits |
 | Long press on the minutes or seconds of the clock (0.6 s) | `HH:MM:SS` <-> `HH:MM` on both digital clocks (the main one and the one on the logo page) |
+| Hold the K / SFI / SN / B / X-ray row (about 1 s) | the row loops: all -> without SN -> without B -> without SN and B (saved) |
 | Hold the K / SFI / SN / B / X-ray row (5 s) | demo of all the alerts |
 | Tap the small gear (bottom left, above the line over the NCDXF field) | settings menu (see below) |
 | Tap the `?` (bottom right, same height) | About screen (any tap or 60 s closes it) |

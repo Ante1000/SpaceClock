@@ -21,6 +21,7 @@ final class SpaceView extends View {
     int zone = -1;
     boolean longDone;
     boolean ignoreTouch;                          // the touch that only woke the blank screen
+    long downMs;                                  // when the finger touched down
     float downX;                                  // x of the touch in virtual coordinates
 
     final Runnable tick;
@@ -95,7 +96,7 @@ final class SpaceView extends View {
         if (m.aboutOpen && ms - m.aboutMs >= ABOUT_MS) { m.aboutOpen = false; m.aboutEgg = false; }
         if (m.dxPage > 0 && ms - m.dxPageMs > 60000L) m.dxPage = 0;                                       // the history is left alone: back to the newest spots
         if (!Config.dxcOn && m.bottomPage == 2) m.bottomPage = 0;                                       // the DX cluster page was switched off in Settings
-        if ((Config.bottomCombined || m.bottomPage == 1) && ms % 20000L >= 300 && ms / 20000L != m.maximChangeMs) m.maximPick(ms);   // a new maxim every 20 s (:00, :20, :40), 300 ms after the beacon changes
+        if ((Config.bottomCombined || m.bottomPage == 1) && ms / 20000L != m.maximChangeMs) m.maximPick(ms);   // a new maxim every 20 s (:00, :20, :40), together with the beacon change
         if (m.topMode == 3) {                                                                              // the chart goes through the regions
             if (m.vcGet(m.vcShown, ms) == null) m.vcNext(ms);
             if (ms - m.vcSwitchMs >= VC_CHART_PERIOD_MS) { m.vcSwitchMs = ms; m.vcNext(ms); }
@@ -141,6 +142,7 @@ final class SpaceView extends View {
                 downX = (e.getX() - (getWidth() - Renderer.W * Math.min(getWidth() / (float) Renderer.W, getHeight() / (float) Renderer.H)) / 2f)
                         / Math.min(getWidth() / (float) Renderer.W, getHeight() / (float) Renderer.H);
                 longDone = false;
+                downMs = System.currentTimeMillis();
                 h.removeCallbacks(longPress);
                 if (m.aboutOpen) return true;                                                  // About: only a tap (closes it)
                 int delay = (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : zone == Z_BAR_MID ? LONG_BAR_MS : zone == Z_STATS ? (int) Demo.PRESS_MS : LONG_MID_MS;
@@ -159,6 +161,9 @@ final class SpaceView extends View {
                     else if (zone == Z_MID && m.topMode == 3) { m.vcSwitchMs = System.currentTimeMillis(); m.vcNext(m.vcSwitchMs); }   // the next region
                     else if (zone == Z_GEAR) openSettings(0);
                     else if (zone == Z_ABOUT) { m.aboutOpen = true; m.aboutMs = System.currentTimeMillis(); }
+                    else if (zone == Z_STATS) {                                                 // a longer press on the indices row: all -> without SN -> without B -> without both (5 s = the demo)
+                        if (System.currentTimeMillis() - downMs >= LONG_MS) { Config.statMode = (Config.statMode + 1) & 3; Config.saveFlags(getContext()); }
+                    }
                     else if (zone == Z_CLOCK) m.useLocal = !m.useLocal;                       // UTC <-> local time
                     else if (zone == Z_BAR_L && Config.dxcOn && m.bottomPage == 2) m.dxPageStep(+1, System.currentTimeMillis());   // DX spots: back in the history
                     else if (zone == Z_BAR_R && Config.dxcOn && m.bottomPage == 2) m.dxPageStep(-1, System.currentTimeMillis());   // DX spots: towards the present

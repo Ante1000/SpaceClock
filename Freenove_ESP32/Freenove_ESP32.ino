@@ -618,6 +618,7 @@ static lv_color_t        *frame_buf = nullptr;
 
 static lv_obj_t *capsule, *sepA, *sepB;
 static lv_obj_t *lblLufCap, *lblLuf, *lblMufCap, *lblMuf, *lblUnit, *lblUnit2, *lblAlert;
+static uint8_t statMode = 0;                       // indices row (long press): 0 all, 1 without SN, 2 without B, 3 without SN and B
 static lv_obj_t *statsRow, *lblKCap, *lblK, *lblSfiCap, *lblSfi, *lblSnCap, *lblSn, *lblBCap, *lblB, *lblXrCap, *lblXr;
 static lv_obj_t *timeRow, *lblHH, *lblC1, *lblMM, *lblC2, *lblSS;   // clock with wider spaces around the colons
 static lv_obj_t *lblTime, *sanBox, *lblTimeCap, *lblTimeCap2;
@@ -2255,6 +2256,7 @@ static void bottomStep()
 }
 
 static void saveDisplayFlags();
+static void statsApplyMode();
 
 // Long press on the middle of the bottom field: two pages (NCDXF / maxims) <-> one combined page
 static void bottomToggleCombined()
@@ -2267,20 +2269,16 @@ static void bottomToggleCombined()
     lv_obj_invalidate(lv_scr_act());
 }
 
-// A new maxim every 20 s (at the seconds 00, 20 and 40), 300 ms after the NCDXF beacon has changed
+// A new maxim every 20 s (at the seconds 00, 20 and 40), together with the NCDXF beacon change
 static void maximTick()
 {
-    static time_t   lastSlot = (time_t)-1;
-    static bool     pending  = false;
-    static uint32_t dueMs    = 0;
+    static time_t lastSlot = (time_t)-1;
     const time_t now = time(nullptr);
     if (!timeIsValid(now)) return;
     const time_t slot = now / 20;
-    if (slot != lastSlot) { lastSlot = slot; pending = true; dueMs = millis() + 300; }
-    if (pending && (int32_t)(millis() - dueMs) >= 0) {
-        pending = false;
-        if (bottomCombined || bottomPage == 1) maximPick();
-    }
+    if (slot == lastSlot) return;
+    lastSlot = slot;
+    if (bottomCombined || bottomPage == 1) maximPick();
 }
 
 // Normal view <-> diagnostic mode: colours, visibility and the vertical position of the clock
@@ -2338,10 +2336,9 @@ static void applyTopMid()
       setHidden(dgH, !dg); setHidden(dgC1, !dg); setHidden(dgM, !dg); setHidden(dgC2, !(dg && showSec)); setHidden(dgS, !(dg && showSec)); setHidden(dgZone, !dg); }
     setHidden(lblDate,    !(show && topMode == TM_DATE));
     setHidden(wxRow,      !(show && topMode == TM_DATE && !dateOnly));
-    const bool bigDate = dateOnly && !dateUS;                              // the US order (MM/DD/YYYY) is wider: it keeps the smaller font so that it clears LUF / MUF
-    lv_obj_set_style_text_font(lblDate, bigDate ? FONT_STAT : FONT_UNIT, 0);
-    lv_obj_set_style_text_letter_space(lblDate, bigDate ? 2 : 1, 0);       // the digits of the date are not squeezed together
-    lv_obj_set_y(lblDate, bigDate ? 20 : (dateOnly ? 21 : 16));
+    lv_obj_set_style_text_font(lblDate, FONT_UNIT, 0);                     // both orders (DD.MM.YYYY and MM/DD/YYYY) have the same font and position
+    lv_obj_set_style_text_letter_space(lblDate, 1, 0);
+    lv_obj_set_y(lblDate, dateOnly ? 21 : 16);
     setHidden(bandRow[0], !(show && topMode == TM_BANDS));
     setHidden(bandRow[1], !(show && topMode == TM_BANDS));
     setHidden(chartBox,    !(ch && data));
@@ -2534,7 +2531,7 @@ static void buildTopMid()
     // 1. date + weather (the date label is wider than the weather row: the bigger font of the "date alone" view needs it)
     lblDate = mkLabel(FONT_UNIT, COL_VALUE, 80, 16, 160, LV_TEXT_ALIGN_CENTER, "");
     lv_label_set_long_mode(lblDate, LV_LABEL_LONG_CLIP);
-    wxRow   = mkRow(MID_X, 36, MID_W, 16, 5);
+    wxRow   = mkRow(MID_X + 6, 36, MID_W, 16, 5);
     lblWxT   = mkRowLabel(wxRow, FONT_SMALL, COL_VALUE, "--");
     lblWxP   = mkRowLabel(wxRow, FONT_SMALL, COL_VALUE, "----");
     wxTri = lv_obj_create(wxRow);                                       // the trend triangle (drawn, see wxTriDrawCb)
@@ -2673,6 +2670,7 @@ static void buildUi()
     mkStat(statsRow, "SN",  &lblSnCap,  &lblSn);
     mkStat(statsRow, "B",   &lblBCap,   &lblB);
     mkStat(statsRow, "X",   &lblXrCap,  &lblXr);
+    statsApplyMode();
 
     bootStep("ui: stats row");
 
@@ -2980,6 +2978,14 @@ static void updateAlert()
 }
 
 // Sets the text and the colour of one value in the indices row: white, or bright orange (K, B, X-ray) / green (SFI, SN) when high
+static void statsApplyMode()                         // hidden groups drop out of the flex row, the rest is spread over the whole row again
+{
+    if (!lblSnCap || !lblBCap || !statsRow) return;
+    setHidden(lv_obj_get_parent(lblSnCap), (statMode & 1) != 0);
+    setHidden(lv_obj_get_parent(lblBCap),  (statMode & 2) != 0);
+    lv_obj_invalidate(statsRow);
+}
+
 static void setStat(lv_obj_t *lbl, const char *text, bool high, uint32_t highCol = COL_HIGH)
 {
     lv_label_set_text(lbl, text);
@@ -3870,6 +3876,7 @@ static void settingsLoad()
     dateUS  = prefs.getUChar("dateUS", 0) != 0;
     useF    = prefs.getUChar("useF", 0) != 0;
     bottomCombined = prefs.getUChar("btmComb", 0) != 0;
+    statMode = prefs.getUChar("statMode", 0) & 3;
     prefs.end();
     // sanity of the stored values
     if (cfg.vcPower < 1 || cfg.vcPower > 1500) cfg.vcPower = 100;
@@ -3904,6 +3911,7 @@ static void saveDisplayFlags()                       // the three long-press tog
     pf.putUChar("dateUS", dateUS ? 1 : 0);
     pf.putUChar("useF", useF ? 1 : 0);
     pf.putUChar("btmComb", bottomCombined ? 1 : 0);
+    pf.putUChar("statMode", statMode);
     pf.end();
 }
 
@@ -4981,6 +4989,12 @@ static void handleTouch()
                 logoHandsUpdate();
                 logoDigitalUpdate(true);
             }                                       // bands page: nothing
+        } else if (zone == Z_STATS) {
+            if (nowMs - pressMs >= LONG_PRESS_MS) {  // a longer press on the indices row: all -> without SN -> without B -> without SN and B
+                statMode = (statMode + 1) & 3;
+                statsApplyMode();
+                saveDisplayFlags();
+            }                                       // (5 s = the demo, see above)
         } else if (zone == Z_CLOCK) {
             useLocal = !useLocal;                   // UTC <-> local time
         } else if (zone == Z_BAR_LEFT) {
