@@ -437,9 +437,12 @@ static const lv_coord_t UI_H = 240;
 #define COL_STORM_BAND 0x6E0000                 // background of a level 3 storm warning
 
 #define CAPTION_X_ADJ 8                         // px: moves the LUF / MUF captions (together with their "MHz") to the right
+#define READING_X_ADJ 3                         // px: moves the big LUF / MUF readings to the left
+#define UNIT_X_ADJ    2                         // px: moves the small "MHz" to the right (relative to the caption)
 #define UNIT_Y_ADJ    12                        // px: moves the small "MHz" down (+) / up (-) against the LUF / MUF captions
 #define FONT_TINY     (&lv_font_montserrat_8)   // "MHz" behind the LUF / MUF captions
 #define FONT_CAPTION  (&lv_font_montserrat_10)  // LUF / MUF / K / SFI captions
+#define FONT_LUFCAP   (&lv_font_montserrat_12)  // the blue LUF / MUF captions (one size above FONT_CAPTION)
 #define FONT_SMALL    (&lv_font_montserrat_12)  // clock caption, band frequency, QTH
 #define FONT_UNIT     (&lv_font_montserrat_14)  // "MHz", alerts
 #define FONT_STAT     (&lv_font_montserrat_16)  // K / SFI / SN / B / X-ray values
@@ -2007,7 +2010,7 @@ static void placeCaption(lv_obj_t *cap, lv_obj_t *unit, lv_obj_t *val, bool righ
 {
     lv_point_t v, c, u;
     lv_txt_get_size(&v, lv_label_get_text(val),  FONT_VALUE,   0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    lv_txt_get_size(&c, lv_label_get_text(cap),  FONT_CAPTION, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&c, lv_label_get_text(cap),  FONT_LUFCAP,  0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     lv_txt_get_size(&u, lv_label_get_text(unit), FONT_TINY,    0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     const lv_coord_t gap = 4;
     const lv_coord_t cx  = rightAligned ? (UI_W - SIDE_MARGIN - v.x / 2) : (SIDE_MARGIN + v.x / 2);
@@ -2015,8 +2018,8 @@ static void placeCaption(lv_obj_t *cap, lv_obj_t *unit, lv_obj_t *val, bool righ
     lv_obj_set_width(cap, c.x + 2);
     lv_obj_set_x(cap, x0);
     lv_obj_set_width(unit, u.x + 2);
-    lv_obj_set_x(unit, x0 + c.x + gap);
-    const lv_coord_t capBase = lv_obj_get_y(cap) + FONT_CAPTION->line_height - FONT_CAPTION->base_line;
+    lv_obj_set_x(unit, x0 + c.x + gap + UNIT_X_ADJ);
+    const lv_coord_t capBase = lv_obj_get_y(cap) + FONT_LUFCAP->line_height - FONT_LUFCAP->base_line;
     lv_obj_set_y(unit, capBase - (FONT_TINY->line_height - FONT_TINY->base_line) + UNIT_Y_ADJ);   // same baseline as the caption (+ fine tuning)
 }
 
@@ -2474,10 +2477,12 @@ static void buildUi()
 
     // ---- top row: LUF - MUF  MHz ----
     const lv_coord_t R = UI_W - SIDE_MARGIN;                       // right edge of the content
-    lblLufCap = inNormal(mkLabel(FONT_CAPTION, COL_BLUE_CAPTION, SIDE_MARGIN, 12, 40, LV_TEXT_ALIGN_LEFT, "LUF"));
-    lblLuf    = inNormal(mkLabel(FONT_VALUE,   COL_VALUE,        SIDE_MARGIN, 22, 80, LV_TEXT_ALIGN_LEFT, "--"));
-    lblMufCap = inNormal(mkLabel(FONT_CAPTION, COL_BLUE_CAPTION, R - 40, 12, 40, LV_TEXT_ALIGN_LEFT, "MUF"));
-    lblMuf    = inNormal(mkLabel(FONT_VALUE,   COL_VALUE,        R - 80, 22, 80, LV_TEXT_ALIGN_RIGHT, "--"));
+    // the captions keep their baseline: the larger font grows upwards
+    const lv_coord_t capY = 12 - ((FONT_LUFCAP->line_height - FONT_LUFCAP->base_line) - (FONT_CAPTION->line_height - FONT_CAPTION->base_line));
+    lblLufCap = inNormal(mkLabel(FONT_LUFCAP, COL_BLUE_CAPTION, SIDE_MARGIN, capY, 40, LV_TEXT_ALIGN_LEFT, "LUF"));
+    lblLuf    = inNormal(mkLabel(FONT_VALUE,  COL_VALUE,        SIDE_MARGIN - READING_X_ADJ, 22, 80, LV_TEXT_ALIGN_LEFT, "--"));
+    lblMufCap = inNormal(mkLabel(FONT_LUFCAP, COL_BLUE_CAPTION, R - 40, capY, 40, LV_TEXT_ALIGN_LEFT, "MUF"));
+    lblMuf    = inNormal(mkLabel(FONT_VALUE,  COL_VALUE,        R - 80 - READING_X_ADJ, 22, 80, LV_TEXT_ALIGN_RIGHT, "--"));
     lblUnit   = inNormal(mkLabel(FONT_TINY, COL_UNIT, SIDE_MARGIN, 14, 30, LV_TEXT_ALIGN_LEFT, "MHz"));   // small amber "MHz" right behind the caption
     lblUnit2  = inNormal(mkLabel(FONT_TINY, COL_UNIT, R - 40, 14, 30, LV_TEXT_ALIGN_LEFT, "MHz"));
     placeCaption(lblLufCap, lblUnit,  lblLuf, false);
