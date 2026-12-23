@@ -114,6 +114,8 @@ After a start the hourly pressure of the last hours is read once (Open-Meteo `pa
 ### DX spots settings
 **Callsign filter** (first page): shows only the spots of the callsigns you wait for, e.g. `P6` (a prefix), `P6*` or `3Y0?` (`*` = any text, `?` = one character), several patterns separated by spaces or commas; empty = all. Bands: only 20 m is on at first, the others are switched on in the settings.
 
+**Digital submodes** (last settings pages, after the modes): *all* (default, no filtering), FT4, FT8, RTTY, MFSK, SSTV, HELL, PSK and *other*. The submode is read from the comment of the spot (a spot on the usual FT8 frequency without a comment counts as FT8); a digital spot is shown when *all* is on or its submode is on. CW and SSB spots are not affected.
+
 Long press on the middle of the bottom field while the DX spots page is shown. Five pages: cluster host (default `hamqth.com`), port (7300), **your callsign** (needed to log in; the page asks for it while it is empty),
 update period (default 120 s, at least 30 s: the board sends `sh/dx 30` and also reads the spots the cluster sends by itself), maximum spot age, then ON / OFF for each band (<160 m, 160 ... 6 m, 4 m, 2 m, 1.25 m, 70 cm, 33 cm+) and mode (CW, SSB, digital;
 the mode is read from the comment of the spot, otherwise guessed from the place in the band). The telnet link is read only while the screen is on, and the WiFi is switched off while the screen is dark (outside the active hours). Not tested against every cluster software (DXSpider / CC Cluster / AR-Cluster).

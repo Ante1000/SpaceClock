@@ -255,8 +255,9 @@ struct Settings {
     uint16_t dxAge;
     uint32_t dxBands;             // bit i = band i is shown (<160 160 80 60 40 30 20 17 15 12 10 6 4 2 1.25 m, 70 cm, 33 cm+)
     uint8_t  dxModes;             // bit 0 = CW, 1 = SSB, 2 = digital
+    uint16_t dxSub;               // digital submodes: bit 0 = all (no filtering), 1 = FT4, 2 = FT8, 3 = RTTY, 4 = MFSK, 5 = SSTV, 6 = HELL, 7 = PSK, 8 = other
 };
-struct DxSpot { float khz; char call[13]; char by[13]; uint16_t hhmm; uint8_t band; uint8_t mode; };   // a DX cluster spot (defined early: the Arduino IDE puts the function prototypes above the code)
+struct DxSpot { float khz; char call[13]; char by[13]; uint16_t hhmm; uint8_t band; uint8_t mode; uint8_t sub; };   // a DX cluster spot (defined early: the Arduino IDE puts the function prototypes above the code)
 static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAULT, TZ_DEFAULT_INDEX,
                         "PQ052", "SO148", ON_HOUR_DEFAULT, OFF_HOUR_DEFAULT, 0, 1, 0,
                         VOACAP_URL_DEFAULT, 100, 0, 3.0f,
@@ -3858,6 +3859,7 @@ static void settingsLoad()
     cfg.dxAge   = prefs.getUShort("dxAge", 30);
     cfg.dxBands = prefs.getUInt("dxBnd2", 0x40);                // 20 m only, until the user chooses
     cfg.dxModes = prefs.getUChar("dxModes", 7);
+    cfg.dxSub   = prefs.getUShort("dxSub", 1);
     t = prefs.getString("vcUrl", cfg.vcUrl);
     if (t.length() > 0) snprintf(cfg.vcUrl, sizeof(cfg.vcUrl), "%s", t.c_str());   // an empty value (older versions) keeps the default
     cfg.vcPower = prefs.getUShort("vcPow", cfg.vcPower);
@@ -3901,6 +3903,7 @@ static void settingsLoad()
     if (cfg.dxAge < 1 || cfg.dxAge > 720) cfg.dxAge = 30;
     cfg.dxBands &= 0x1FFFF;
     cfg.dxModes &= 7;
+    cfg.dxSub &= 0x1FF;
 }
 
 static void saveDisplayFlags()                       // the three long-press toggles are stored at once (own handle)
@@ -3940,6 +3943,7 @@ static void settingsSave()
     prefs.putUShort("dxAge", cfg.dxAge);
     prefs.putUInt("dxBnd2", cfg.dxBands);
     prefs.putUChar("dxModes", cfg.dxModes);
+    prefs.putUShort("dxSub", cfg.dxSub);
     prefs.putString("vcUrl", cfg.vcUrl);
     prefs.putUShort("vcPow", cfg.vcPower);
     prefs.putUChar("vcMode", cfg.vcMode);
@@ -3973,7 +3977,8 @@ enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_
                  SI_DX_HOST, SI_DX_PORT, SI_DX_CALL, SI_DX_INT, SI_DX_AGE, SI_DX_FLT,
                  SI_DX_B0, SI_DX_B1, SI_DX_B2, SI_DX_B3, SI_DX_B4, SI_DX_B5, SI_DX_B6, SI_DX_B7, SI_DX_B8, SI_DX_B9, SI_DX_B10,
                  SI_DX_B11, SI_DX_B12, SI_DX_B13, SI_DX_B14, SI_DX_B15, SI_DX_B16,
-                 SI_DX_M0, SI_DX_M1, SI_DX_M2, SI_COUNT };
+                 SI_DX_M0, SI_DX_M1, SI_DX_M2,
+                 SI_DX_S0, SI_DX_S1, SI_DX_S2, SI_DX_S3, SI_DX_S4, SI_DX_S5, SI_DX_S6, SI_DX_S7, SI_DX_S8, SI_COUNT };
 #define IS_REGION_ITEM(i) ((i) >= SI_VC_R0 && (i) <= SI_VC_R5)
 #define DX_BANDS 17
 static const char *const dxBandName[DX_BANDS] = { "<160 m", "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m", "4 m", "2 m", "1.25 m", "70 cm", "33 cm+" };
@@ -3985,7 +3990,8 @@ static const char *const settingName[SI_COUNT] = {
     "Cluster host", "Port", "Your callsign", "Update every", "Max. spot age", "Callsign filter",
     "Band <160 m", "Band 160 m", "Band 80 m", "Band 60 m", "Band 40 m", "Band 30 m", "Band 20 m", "Band 17 m", "Band 15 m", "Band 12 m", "Band 10 m",
     "Band 6 m", "Band 4 m", "Band 2 m", "Band 1.25 m", "Band 70 cm", "Band 33 cm+",
-    "Mode CW", "Mode SSB", "Mode Digital"
+    "Mode CW", "Mode SSB", "Mode Digital",
+    "Digital: all", "Digital: FT4", "Digital: FT8", "Digital: RTTY", "Digital: MFSK", "Digital: SSTV", "Digital: HELL", "Digital: PSK", "Digital: other"
 };
 // What changed while the menu was open: decides which downloads are repeated when it is closed
 enum { CH_WIFI = 1, CH_STATION = 2, CH_QTH = 4, CH_ES = 8, CH_STORM = 16, CH_VOACAP = 32, CH_DXC = 64 };
@@ -4060,6 +4066,8 @@ static void settingValueText(int id, char *out, size_t n)
         snprintf(out, n, "%s", (cfg.dxBands >> (id - SI_DX_B0)) & 1 ? "ON" : "OFF"); break;
     case SI_DX_M0: case SI_DX_M1: case SI_DX_M2:
         snprintf(out, n, "%s", (cfg.dxModes >> (id - SI_DX_M0)) & 1 ? "ON" : "OFF"); break;
+    case SI_DX_S0: case SI_DX_S1: case SI_DX_S2: case SI_DX_S3: case SI_DX_S4: case SI_DX_S5: case SI_DX_S6: case SI_DX_S7: case SI_DX_S8:
+        snprintf(out, n, "%s", (cfg.dxSub >> (id - SI_DX_S0)) & 1 ? "ON" : "OFF"); break;
     default:        out[0] = '\0';
     }
 }
@@ -4558,6 +4566,8 @@ static void settingActivate(int id)
         cfg.dxBands ^= (uint32_t)(1u << (id - SI_DX_B0)); settingsSave(); settingsRefreshRows(); break;
     case SI_DX_M0: case SI_DX_M1: case SI_DX_M2:
         cfg.dxModes ^= (uint8_t)(1u << (id - SI_DX_M0)); settingsSave(); settingsRefreshRows(); break;
+    case SI_DX_S0: case SI_DX_S1: case SI_DX_S2: case SI_DX_S3: case SI_DX_S4: case SI_DX_S5: case SI_DX_S6: case SI_DX_S7: case SI_DX_S8:
+        cfg.dxSub ^= (uint16_t)(1u << (id - SI_DX_S0)); settingsSave(); settingsRefreshRows(); break;
     case SI_VC_R0: case SI_VC_R1: case SI_VC_R2: case SI_VC_R3: case SI_VC_R4: case SI_VC_R5:
         edStep = 0; openKeyboardEditor(id); break;                      // abbreviation -> name -> latitude -> longitude
     case SI_BRIGHT: openBrightness(); break;
@@ -5034,21 +5044,29 @@ static int dxBandOf(float k)
     return -1;
 }
 
-// 0 = CW, 1 = SSB, 2 = digital: from a mode word in the comment, otherwise from the place in the band (the usual FT8 frequency / the CW part)
-static int dxModeOf(char *const *tok, int from, int to, float khz, int band)
+// 0 = CW, 1 = SSB, 2 = digital: from a mode word in the comment, otherwise from the place in the band (the usual FT8 frequency / the CW part).
+// *sub (digital only): 0 FT4, 1 FT8, 2 RTTY, 3 MFSK, 4 SSTV, 5 HELL, 6 PSK, 7 other (WSPR, JT, FST4, MSK144, "DIGI" ...)
+static int dxModeOf(char *const *tok, int from, int to, float khz, int band, uint8_t *sub)
 {
+    *sub = 7;
     for (int i = from; i < to; i++) {
         char w[12];
         snprintf(w, sizeof(w), "%s", tok[i]);
         for (char *c = w; *c; c++) *c = (char)toupper((unsigned char)*c);
         if (!strcmp(w, "CW")) return 0;
         if (!strcmp(w, "SSB") || !strcmp(w, "USB") || !strcmp(w, "LSB") || !strcmp(w, "PHONE")) return 1;
-        if (!strcmp(w, "FT8") || !strcmp(w, "FT4") || !strcmp(w, "RTTY") || !strcmp(w, "FST4") || !strcmp(w, "MSK144") ||
-            !strcmp(w, "DIGI") || !strcmp(w, "WSPR") || !strncmp(w, "PSK", 3) || !strncmp(w, "JT", 2)) return 2;
+        if (!strcmp(w, "FT4"))  { *sub = 0; return 2; }
+        if (!strcmp(w, "FT8"))  { *sub = 1; return 2; }
+        if (!strcmp(w, "RTTY")) { *sub = 2; return 2; }
+        if (!strncmp(w, "MFSK", 4) || !strncmp(w, "OLIVIA", 6) || !strncmp(w, "CONTESTIA", 9) || !strncmp(w, "DOMINO", 6) || !strncmp(w, "THOR", 4)) { *sub = 3; return 2; }
+        if (!strcmp(w, "SSTV")) { *sub = 4; return 2; }
+        if (!strncmp(w, "HELL", 4) || !strncmp(w, "FELD", 4)) { *sub = 5; return 2; }
+        if (!strncmp(w, "PSK", 3) || !strncmp(w, "BPSK", 4) || !strncmp(w, "QPSK", 4)) { *sub = 6; return 2; }
+        if (!strcmp(w, "FST4") || !strcmp(w, "MSK144") || !strcmp(w, "DIGI") || !strcmp(w, "WSPR") || !strncmp(w, "JT", 2) || !strncmp(w, "JS8", 3) || !strncmp(w, "Q65", 3)) return 2;
     }
     static const float ft8[DX_BANDS]  = { 0, 1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313, 70154, 144174, 0, 432174, 0 };
     static const float cwTop[DX_BANDS] = { 1800, 1840, 3600, 5354, 7040, 10130, 14070, 18095, 21070, 24915, 28070, 50100, 70100, 144100, 222100, 432100, 0 };
-    if (ft8[band] > 0 && fabsf(khz - ft8[band]) < 4.0f) return 2;
+    if (ft8[band] > 0 && fabsf(khz - ft8[band]) < 4.0f) { *sub = 1; return 2; }          // the usual FT8 frequency
     return khz < cwTop[band] ? 0 : 1;
 }
 
@@ -5095,7 +5113,7 @@ static bool dxParse(const char *src, DxSpot &sp)
     snprintf(sp.by, sizeof(sp.by), "%s", by);
     sp.hhmm = (uint16_t)atoi(tok[ti]);
     sp.band = (uint8_t)band;
-    sp.mode = (uint8_t)dxModeOf(tok, f + 2, nt, khz, band);
+    sp.mode = (uint8_t)dxModeOf(tok, f + 2, nt, khz, band, &sp.sub);
     return true;
 }
 
@@ -5431,6 +5449,7 @@ static void dxcUiTick()
     for (int i = 0; i < n; i++) {
         const DxSpot &sp = loc[i];
         if (!((cfg.dxBands >> sp.band) & 1) || !((cfg.dxModes >> sp.mode) & 1)) continue;
+        if (sp.mode == 2 && !(cfg.dxSub & 1) && !((cfg.dxSub >> (1 + sp.sub)) & 1)) continue;      // digital submode filter ("all" = off)
         if (!dxFilterOk(sp.call)) continue;
         const int spMin = (sp.hhmm / 100) * 60 + sp.hhmm % 100;
         if (timeOk && (nowMin - spMin + 1440) % 1440 > (int)cfg.dxAge) continue;

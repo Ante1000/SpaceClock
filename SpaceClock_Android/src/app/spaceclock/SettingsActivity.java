@@ -39,7 +39,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     private CheckBox cStorm, cBlank, cDxc;
     private TextView dxHeader;
     private EditText eDxHost, eDxPort, eDxCall, eDxInt, eDxAge, eDxFlt;
-    private final CheckBox[] cDxBand = new CheckBox[Config.DX_BAND.length], cDxMode = new CheckBox[Config.DX_MODE.length];
+    private final CheckBox[] cDxBand = new CheckBox[Config.DX_BAND.length], cDxMode = new CheckBox[Config.DX_MODE.length], cDxSub = new CheckBox[Config.DX_SUB.length];
     private SeekBar sbBright;
     private final EditText[] eAbbr = new EditText[Config.VC_REGIONS], eName = new EditText[Config.VC_REGIONS];
     private final EditText[] eLa = new EditText[Config.VC_REGIONS], eLo = new EditText[Config.VC_REGIONS];
@@ -209,6 +209,14 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
             cDxMode[i].setChecked(((Config.dxModes >> i) & 1) != 0);
             box.addView(cDxMode[i]);
         }
+        box.addView(label("Digital submodes (from the comment of the spot; \"All\" = no filtering)", 14, false));
+        for (int i = 0; i < cDxSub.length; i++) {
+            cDxSub[i] = new CheckBox(this);
+            cDxSub[i].setText(Config.DX_SUB[i]);
+            cDxSub[i].setTextColor(TEXT);
+            cDxSub[i].setChecked(((Config.dxSub >> i) & 1) != 0);
+            box.addView(cDxSub[i]);
+        }
 
         section("Time zone (local time)");
         box.addView(label("Local time is taken from", 14, false));
@@ -365,8 +373,11 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         int bands = 0, modes = 0;
         for (int i = 0; i < cDxBand.length; i++) if (cDxBand[i].isChecked()) bands |= 1 << i;
         for (int i = 0; i < cDxMode.length; i++) if (cDxMode[i].isChecked()) modes |= 1 << i;
+        int subs = 0;
+        for (int i = 0; i < cDxSub.length; i++) if (cDxSub[i].isChecked()) subs |= 1 << i;
         Config.dxBands = bands;
         Config.dxModes = modes;
+        Config.dxSub = subs;
         Config.onHour = sOn.getSelectedItemPosition();
         Config.offHour = sOff.getSelectedItemPosition();
         Config.nightBlank = cBlank.isChecked();

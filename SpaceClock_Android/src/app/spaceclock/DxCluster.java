@@ -53,15 +53,22 @@ final class DxCluster {
     }
 
     /** 0 = CW, 1 = SSB, 2 = digital: a mode word in the comment, otherwise the place in the band. */
-    private static int modeOf(String[] t, int from, float khz, int band) {
+    private static int modeOf(String[] t, int from, float khz, int band, int[] sub) {
+        sub[0] = 7;                                                                    // digital submode: 0 FT4, 1 FT8, 2 RTTY, 3 MFSK, 4 SSTV, 5 HELL, 6 PSK, 7 other
         for (int i = from; i < t.length; i++) {
             String w = t[i].toUpperCase(Locale.ENGLISH);
             if (w.equals("CW")) return 0;
             if (w.equals("SSB") || w.equals("USB") || w.equals("LSB") || w.equals("PHONE")) return 1;
-            if (w.equals("FT8") || w.equals("FT4") || w.equals("RTTY") || w.equals("FST4") || w.equals("MSK144") || w.equals("DIGI") || w.equals("WSPR")
-                || w.startsWith("PSK") || w.startsWith("JT")) return 2;
+            if (w.equals("FT4")) { sub[0] = 0; return 2; }
+            if (w.equals("FT8")) { sub[0] = 1; return 2; }
+            if (w.equals("RTTY")) { sub[0] = 2; return 2; }
+            if (w.startsWith("MFSK") || w.startsWith("OLIVIA") || w.startsWith("CONTESTIA") || w.startsWith("DOMINO") || w.startsWith("THOR")) { sub[0] = 3; return 2; }
+            if (w.equals("SSTV")) { sub[0] = 4; return 2; }
+            if (w.startsWith("HELL") || w.startsWith("FELD")) { sub[0] = 5; return 2; }
+            if (w.startsWith("PSK") || w.startsWith("BPSK") || w.startsWith("QPSK")) { sub[0] = 6; return 2; }
+            if (w.equals("FST4") || w.equals("MSK144") || w.equals("DIGI") || w.equals("WSPR") || w.startsWith("JT") || w.startsWith("JS8") || w.startsWith("Q65")) return 2;
         }
-        if (FT8[band] > 0 && Math.abs(khz - FT8[band]) < 4f) return 2;
+        if (FT8[band] > 0 && Math.abs(khz - FT8[band]) < 4f) { sub[0] = 1; return 2; }   // the usual FT8 frequency
         return khz < CW_TOP[band] ? 0 : 1;
     }
 
@@ -89,7 +96,9 @@ final class DxCluster {
         if (band < 0) return null;
         Model.Spot s = new Model.Spot();
         s.khz = khz; s.call = call; s.by = by; s.hhmm = Integer.parseInt(t[ti].substring(0, 4)); s.band = band;
-        s.mode = modeOf(t, f + 2, khz, band);
+        int[] sub = new int[1];
+        s.mode = modeOf(t, f + 2, khz, band, sub);
+        s.sub = sub[0];
         return s;
     }
 

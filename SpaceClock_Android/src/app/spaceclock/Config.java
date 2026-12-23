@@ -59,6 +59,8 @@ final class Config {
     static volatile int dxPort = 7300, dxInt = 120, dxAge = 30, dxBands = 0x40, dxModes = 7;
     static final String[] DX_BAND = { "<160 m", "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m", "4 m", "2 m", "1.25 m", "70 cm", "33 cm+" };
     static final String[] DX_MODE = { "CW", "SSB", "Digital" };
+    static final String[] DX_SUB = { "All digital modes", "FT4", "FT8", "RTTY", "MFSK", "SSTV", "HELL", "PSK", "Other" };   // digital submodes (bit 0 = all: no filtering)
+    static volatile int dxSub = 1;
 
     /** True when the local hour of the time ms lies inside the active window (the window may wrap over midnight; on == off: always). */
     static boolean inWindow(long ms) {
@@ -112,6 +114,7 @@ final class Config {
         dxAge = p.getInt("dxAge", dxAge);
         dxBands = p.getInt("dxBnd2", dxBands);
         dxModes = p.getInt("dxModes", dxModes);
+        dxSub = p.getInt("dxSub", dxSub) & 0x1FF;
         if (dxHost.equals("dxc.ve7cc.net") && dxPort == 23) { dxHost = "hamqth.com"; dxPort = 7300; }   // the former default, never chosen by hand
         onHour = p.getInt("onHour", onHour);
         offHour = p.getInt("offHour", offHour);
@@ -133,7 +136,7 @@ final class Config {
         SharedPreferences.Editor e = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit();
         e.putFloat("lat", (float) lat).putFloat("lon", (float) lon).putBoolean("posSet", posSet).putBoolean("tzCustom", tzCustom).putInt("tzOff", tzOffsetMin).putString("st1", stPrimary).putString("st2", stBackup);
         e.putBoolean("esNA", esNA).putBoolean("stormOn", stormOn).putBoolean("dxcOn", dxcOn);
-        e.putString("dxHost", dxHost).putString("dxCall", dxCall).putString("dxFlt", dxFlt).putInt("dxPort", dxPort).putInt("dxInt", dxInt).putInt("dxAge", dxAge).putInt("dxBnd2", dxBands).putInt("dxModes", dxModes);
+        e.putString("dxHost", dxHost).putString("dxCall", dxCall).putString("dxFlt", dxFlt).putInt("dxPort", dxPort).putInt("dxInt", dxInt).putInt("dxAge", dxAge).putInt("dxBnd2", dxBands).putInt("dxModes", dxModes).putInt("dxSub", dxSub);
         e.putInt("onHour", onHour).putInt("offHour", offHour).putBoolean("nightBlank", nightBlank).putInt("brightness", brightness);
         e.putString("vcUrl", vcUrl).putInt("vcPower", vcPower).putInt("vcMode", vcMode).putFloat("vcToa", vcToa);
         for (int i = 0; i < VC_REGIONS; i++)
