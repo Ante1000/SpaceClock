@@ -54,8 +54,8 @@ final class Config {
     /** true: the (still empty) DX cluster page joins the loop of the bottom field pages (Settings; needs a permanent internet connection). */
     static volatile boolean dxcOn = false;
     // DX cluster (telnet): host, port, the callsign used to log in, poll period [s], max spot age [min], bands (bit i: 160 80 60 40 30 20 17 15 12 10 6 m), modes (bit 0 CW, 1 SSB, 2 digital)
-    static volatile String dxHost = "dxc.ve7cc.net", dxCall = "";
-    static volatile int dxPort = 23, dxInt = 120, dxAge = 30, dxBands = 0x7FF, dxModes = 7;
+    static volatile String dxHost = "hamqth.com", dxCall = "";
+    static volatile int dxPort = 7300, dxInt = 120, dxAge = 30, dxBands = 0x7FF, dxModes = 7;
     static final String[] DX_BAND = { "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m" };
     static final String[] DX_MODE = { "CW", "SSB", "Digital" };
 
@@ -109,6 +109,7 @@ final class Config {
         dxAge = p.getInt("dxAge", dxAge);
         dxBands = p.getInt("dxBands", dxBands);
         dxModes = p.getInt("dxModes", dxModes);
+        if (dxHost.equals("dxc.ve7cc.net") && dxPort == 23) { dxHost = "hamqth.com"; dxPort = 7300; }   // the former default, never chosen by hand
         onHour = p.getInt("onHour", onHour);
         offHour = p.getInt("offHour", offHour);
         nightBlank = p.getBoolean("nightBlank", nightBlank);

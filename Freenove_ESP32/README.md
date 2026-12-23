@@ -105,7 +105,7 @@ everything is stored in flash and survives a restart. Leaving the menu repeats t
 | DX cluster page | ON / OFF: adds the DX cluster page (the 4 newest spots) to the loop of the bottom field. In this mode the WiFi stays connected for good (a small orange WiFi mark appears right of the gear) and the cluster is read over telnet; a warning is shown under the row |
 
 ### DX cluster settings
-Long press on the middle of the bottom field while the DX cluster page is shown. Four pages: cluster host (default `dxc.ve7cc.net`), port (23), **your callsign** (needed to log in; the page asks for it while it is empty),
+Long press on the middle of the bottom field while the DX cluster page is shown. Four pages: cluster host (default `hamqth.com`), port (7300), **your callsign** (needed to log in; the page asks for it while it is empty),
 update period (default 120 s, at least 30 s: the board sends `sh/dx 30` and also reads the spots the cluster sends by itself), maximum spot age, then ON / OFF for each band (160 ... 6 m) and mode (CW, SSB, digital;
 the mode is read from the comment of the spot, otherwise guessed from the place in the band). The telnet link is read only while the screen is on, and the WiFi is switched off while the screen is dark (outside the active hours). Not tested against every cluster software (DXSpider / CC Cluster / AR-Cluster).
 

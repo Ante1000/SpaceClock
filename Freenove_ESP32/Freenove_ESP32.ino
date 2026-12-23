@@ -3690,8 +3690,9 @@ static void settingsLoad()
     cfg.esNA    = prefs.getUChar("esNA", cfg.esNA);
     cfg.stormOn = prefs.getUChar("stormOn", cfg.stormOn);
     cfg.dxcOn   = prefs.getUChar("dxcOn", cfg.dxcOn);
-    t = prefs.getString("dxHost", "dxc.ve7cc.net");   snprintf(cfg.dxHost, sizeof(cfg.dxHost), "%s", t.c_str());
-    cfg.dxPort  = prefs.getUShort("dxPort", 23);
+    t = prefs.getString("dxHost", "hamqth.com");   snprintf(cfg.dxHost, sizeof(cfg.dxHost), "%s", t.c_str());
+    cfg.dxPort  = prefs.getUShort("dxPort", 7300);
+    if (!strcmp(cfg.dxHost, "dxc.ve7cc.net") && cfg.dxPort == 23) { snprintf(cfg.dxHost, sizeof(cfg.dxHost), "hamqth.com"); cfg.dxPort = 7300; }   // the former default, never chosen by hand
     t = prefs.getString("dxCall", "");                snprintf(cfg.dxCall, sizeof(cfg.dxCall), "%s", t.c_str());
     cfg.dxInt   = prefs.getUShort("dxInt", 120);
     cfg.dxAge   = prefs.getUShort("dxAge", 30);
@@ -3733,8 +3734,8 @@ static void settingsLoad()
     cfg.esNA    = cfg.esNA ? 1 : 0;
     cfg.stormOn = cfg.stormOn ? 1 : 0;
     cfg.dxcOn   = cfg.dxcOn ? 1 : 0;
-    if (!cfg.dxHost[0]) snprintf(cfg.dxHost, sizeof(cfg.dxHost), "dxc.ve7cc.net");
-    if (cfg.dxPort < 1 || cfg.dxPort > 65535) cfg.dxPort = 23;
+    if (!cfg.dxHost[0]) snprintf(cfg.dxHost, sizeof(cfg.dxHost), "hamqth.com");
+    if (cfg.dxPort < 1) cfg.dxPort = 7300;
     if (cfg.dxInt < 30 || cfg.dxInt > 3600) cfg.dxInt = 120;
     if (cfg.dxAge < 1 || cfg.dxAge > 720) cfg.dxAge = 30;
     cfg.dxBands &= 0x7FF;
@@ -4274,7 +4275,7 @@ static void openKeyboardEditor(int id)
         hint = (id == SI_SSID) ? "WiFi SSID" : (id == SI_PASS) ? "WiFi password" :
                (id == SI_LAT) ? "QTH latitude, decimal, e.g. 50.040" : (id == SI_LON) ? "QTH longitude, decimal, e.g. 19.950" :
                (id == SI_VC_URL) ? "VOACAP server URL (http:// or https://)" : (id == SI_VC_POW) ? "Transmitter power [W], 1 ... 1500" :
-               (id == SI_DX_HOST) ? "DX cluster host (telnet), e.g. dxc.ve7cc.net" : (id == SI_DX_PORT) ? "DX cluster port, 1 ... 65535" :
+               (id == SI_DX_HOST) ? "DX cluster host (telnet), e.g. hamqth.com" : (id == SI_DX_PORT) ? "DX cluster port, 1 ... 65535" :
                (id == SI_DX_CALL) ? "Your callsign (the cluster asks for it to log in)" : (id == SI_DX_INT) ? "Update every [s], 30 ... 3600" :
                (id == SI_DX_AGE) ? "Show spots not older than [min], 1 ... 720" :
                "Minimum take-off angle [deg], 0 ... 60";
