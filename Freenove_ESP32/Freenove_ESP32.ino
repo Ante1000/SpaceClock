@@ -158,8 +158,9 @@ static const char *NTP_SERVER_2 = "pl.pool.ntp.org";
 #define QTH_LON_DEFAULT   19.950f
 // VOACAP band-conditions service (HamClock "fetchBandConditions" protocol), e.g. your own instance of
 // https://github.com/openhamclock/voacap-service (AGPLv3):  "http://your-server:8080/ham/HamClock/fetchBandConditions.pl"
-// Empty = the VOACAP chart is off. You can also type the URL in the VOACAP settings (long press on the middle of the top field).
-#define VOACAP_URL_DEFAULT ""
+// Default: the public server of the OpenHamClock / HamClock project (please keep the refresh rate low: about every 3 hours;
+// see the credits in the README). A URL typed in the VOACAP settings (long press on the middle of the top field) is kept in flash.
+#define VOACAP_URL_DEFAULT "https://ohb.hamclock.app/ham/HamClock/fetchBandConditions.pl"
 #define VC_REGIONS          6
 #define VC_BANDS            9                   // reliability columns of the service: 80 60 40 30 20 17 15 12 10 m
 #define ON_HOUR_DEFAULT    7                    // data downloads and the screen are ON from this local hour ...
@@ -436,6 +437,7 @@ static const lv_coord_t UI_H = 240;
 #define COL_HIGH       0xFF8C00                 // bright orange: a "high" value in the indices row
 #define COL_STORM_BAND 0x6E0000                 // background of a level 3 storm warning
 
+#define CAPTION_X_ADJ 8                         // px: moves the LUF / MUF captions (together with their "MHz") to the right
 #define UNIT_Y_ADJ    12                        // px: moves the small "MHz" down (+) / up (-) against the LUF / MUF captions
 #define FONT_TINY     (&lv_font_montserrat_8)   // "MHz" behind the LUF / MUF captions
 #define FONT_CAPTION  (&lv_font_montserrat_10)  // LUF / MUF / K / SFI captions
@@ -1521,7 +1523,7 @@ static bool readVoacapRegion(int r, int ssn, int year, int month)
     url += "YEAR=" + String(year) + "&MONTH=" + String(month);
     url += "&RXLAT=" + String(g.lat, 2) + "&RXLNG=" + String(g.lon, 2);          // receiver: the region
     url += "&TXLAT=" + String(qthLat, 3) + "&TXLNG=" + String(qthLong, 3);       // transmitter: home QTH
-    url += "&PATH=0&POW=" + String((int)cfg.vcPower) + "&MODE=" + String(vcMode[cfg.vcMode].code) + "&TOA=" + String(cfg.vcToa, 1);
+    url += "&PATH=0&POW=" + String((int)cfg.vcPower) + "&MODE=" + String(vcMode[cfg.vcMode].code) + "&TOA=" + String((int)lroundf(cfg.vcToa));
     if (ssn >= 0) url += "&ohb-ssn=" + String(ssn);
 
     WiFiClientSecure sslClient;
@@ -1987,7 +1989,7 @@ static void placeCaption(lv_obj_t *cap, lv_obj_t *unit, lv_obj_t *val, bool righ
     lv_txt_get_size(&u, lv_label_get_text(unit), FONT_TINY,    0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     const lv_coord_t gap = 4;
     const lv_coord_t cx  = rightAligned ? (UI_W - SIDE_MARGIN - v.x / 2) : (SIDE_MARGIN + v.x / 2);
-    const lv_coord_t x0  = cx - (c.x + gap + u.x) / 2;
+    const lv_coord_t x0  = cx - (c.x + gap + u.x) / 2 + CAPTION_X_ADJ;
     lv_obj_set_width(cap, c.x + 2);
     lv_obj_set_x(cap, x0);
     lv_obj_set_width(unit, u.x + 2);
@@ -3546,18 +3548,24 @@ static void stormTextUpdate()
 //  Settings (kept in flash) and the settings menu
 // ----------------------------------------------------------------------------
 // Loads the settings from flash (the defaults of cfg stay for everything that was never saved)
-static bool wifiFromMenu = false;                  // the WiFi name / password were typed in Settings (they win over the sketch)
+static bool wifiSsidMenu = false, wifiPassMenu = false;   // the name / the password were typed in Settings (they win over the sketch)
 
 static void settingsLoad()
 {
     prefs.begin("spaceclock", true);
-    wifiFromMenu = prefs.getUChar("wifiUser", 0) != 0;
-    String t;
-    if (wifiFromMenu) {                              // otherwise WIFI_SSID / WIFI_PASSWORD from the sketch are used (and a placeholder
-        t = prefs.getString("ssid", cfg.ssid);       // saved by an older version cannot hide the values typed into the sketch)
+    // Each of the two values is taken from the flash when it was typed in Settings, or when the sketch still holds the placeholder
+    // (so a value saved by an older version is not lost, and a placeholder saved in the flash cannot hide the sketch values).
+    wifiSsidMenu = prefs.getUChar("wUS", 0) != 0;
+    wifiPassMenu = prefs.getUChar("wUP", 0) != 0;
+    String t = prefs.getString("ssid", "");
+    if (t.length() > 0 && strcmp(t.c_str(), "YOUR_WIFI_SSID") != 0 && (wifiSsidMenu || strcmp(cfg.ssid, "YOUR_WIFI_SSID") == 0)) {
         snprintf(cfg.ssid, sizeof(cfg.ssid), "%s", t.c_str());
-        t = prefs.getString("pass", cfg.pass);
+        wifiSsidMenu = true;
+    }
+    t = prefs.getString("pass", "");
+    if (t.length() > 0 && strcmp(t.c_str(), "YOUR_WIFI_PASSWORD") != 0 && (wifiPassMenu || strcmp(cfg.pass, "YOUR_WIFI_PASSWORD") == 0)) {
         snprintf(cfg.pass, sizeof(cfg.pass), "%s", t.c_str());
+        wifiPassMenu = true;
     }
     cfg.lat = prefs.getFloat("qthLat", cfg.lat);
     cfg.lon = prefs.getFloat("qthLon", cfg.lon);
@@ -3571,7 +3579,7 @@ static void settingsLoad()
     cfg.esNA    = prefs.getUChar("esNA", cfg.esNA);
     cfg.stormOn = prefs.getUChar("stormOn", cfg.stormOn);
     t = prefs.getString("vcUrl", cfg.vcUrl);
-    snprintf(cfg.vcUrl, sizeof(cfg.vcUrl), "%s", t.c_str());
+    if (t.length() > 0) snprintf(cfg.vcUrl, sizeof(cfg.vcUrl), "%s", t.c_str());   // an empty value (older versions) keeps the default
     cfg.vcPower = prefs.getUShort("vcPow", cfg.vcPower);
     cfg.vcMode  = prefs.getUChar("vcMode", cfg.vcMode);
     cfg.vcToa   = prefs.getFloat("vcToa", cfg.vcToa);
@@ -3592,6 +3600,7 @@ static void settingsLoad()
     if (cfg.vcPower < 1 || cfg.vcPower > 1500) cfg.vcPower = 100;
     if (cfg.vcMode >= VC_MODE_COUNT)           cfg.vcMode = 0;
     if (!(cfg.vcToa >= 0.0f && cfg.vcToa <= 60.0f)) cfg.vcToa = 3.0f;
+    cfg.vcToa = floorf(cfg.vcToa + 0.5f);          // whole degrees (older versions stored decimals)
     for (int i = 0; i < VC_REGIONS; i++) {
         if (!(cfg.vcReg[i].lat >= -90.0f && cfg.vcReg[i].lat <= 90.0f))    cfg.vcReg[i].lat = 0.0f;
         if (!(cfg.vcReg[i].lon >= -180.0f && cfg.vcReg[i].lon <= 180.0f))  cfg.vcReg[i].lon = 0.0f;
@@ -3618,7 +3627,8 @@ static void saveDisplayFlags()                       // the three long-press tog
 static void settingsSave()
 {
     prefs.begin("spaceclock", false);
-    prefs.putUChar("wifiUser", wifiFromMenu ? 1 : 0);
+    prefs.putUChar("wUS", wifiSsidMenu ? 1 : 0);
+    prefs.putUChar("wUP", wifiPassMenu ? 1 : 0);
     prefs.putString("ssid", cfg.ssid);
     prefs.putString("pass", cfg.pass);
     prefs.putFloat("qthLat", cfg.lat);
@@ -3721,7 +3731,7 @@ static void settingValueText(int id, char *out, size_t n)
     }
     case SI_VC_POW:  snprintf(out, n, "%d W", (int)cfg.vcPower); break;
     case SI_VC_MODE: snprintf(out, n, "%s", vcMode[cfg.vcMode].name); break;
-    case SI_VC_TOA:  snprintf(out, n, "%.1f\xC2\xB0", cfg.vcToa); break;
+    case SI_VC_TOA:  snprintf(out, n, "%d\xC2\xB0", (int)lroundf(cfg.vcToa)); break;
     case SI_VC_R0: case SI_VC_R1: case SI_VC_R2: case SI_VC_R3: case SI_VC_R4: case SI_VC_R5:
         snprintf(out, n, "%.2f %.2f", cfg.vcReg[id - SI_VC_R0].lat, cfg.vcReg[id - SI_VC_R0].lon);
         break;
@@ -3879,13 +3889,13 @@ static void editorKeyboardOkCb(lv_event_t *)
     }
     case SI_VC_TOA: {
         float v;
-        if (!parseNumber(t, 0.0, 60.0, &v)) { editorError("Invalid: angle must be 0 ... 60 degrees"); return; }
-        cfg.vcToa = floorf(v * 10.0f + 0.5f) / 10.0f;
+        if (!parseNumber(t, 0.0, 60.0, &v)) { editorError("Invalid: angle must be 0 ... 60 whole degrees"); return; }
+        cfg.vcToa = floorf(v + 0.5f);                  // whole degrees
         settingsChanged |= CH_VOACAP;
         break;
     }
-    case SI_SSID: snprintf(cfg.ssid, sizeof(cfg.ssid), "%s", t); wifiFromMenu = true; settingsChanged |= CH_WIFI; break;
-    case SI_PASS: snprintf(cfg.pass, sizeof(cfg.pass), "%s", t); wifiFromMenu = true; settingsChanged |= CH_WIFI; break;
+    case SI_SSID: snprintf(cfg.ssid, sizeof(cfg.ssid), "%s", t); wifiSsidMenu = true; settingsChanged |= CH_WIFI; break;
+    case SI_PASS: snprintf(cfg.pass, sizeof(cfg.pass), "%s", t); wifiPassMenu = true; settingsChanged |= CH_WIFI; break;
     case SI_LAT:
     case SI_LON: {
         float v;
@@ -3995,7 +4005,7 @@ static void openKeyboardEditor(int id)
     case SI_LON:  snprintf(cur, sizeof(cur), "%.3f", cfg.lon); lv_textarea_set_max_length(edTa, 9); break;
     case SI_VC_URL: snprintf(cur, sizeof(cur), "%.69s", cfg.vcUrl); lv_textarea_set_max_length(edTa, sizeof(cfg.vcUrl) - 1); break;
     case SI_VC_POW: snprintf(cur, sizeof(cur), "%d", (int)cfg.vcPower); lv_textarea_set_max_length(edTa, 4); break;
-    case SI_VC_TOA: snprintf(cur, sizeof(cur), "%.1f", cfg.vcToa); lv_textarea_set_max_length(edTa, 4); break;
+    case SI_VC_TOA: snprintf(cur, sizeof(cur), "%d", (int)lroundf(cfg.vcToa)); lv_textarea_set_max_length(edTa, 2); break;
     default:
         if (region) {
             const VcRegion &g = cfg.vcReg[id - SI_VC_R0];

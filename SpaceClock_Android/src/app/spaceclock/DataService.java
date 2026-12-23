@@ -172,9 +172,9 @@ final class DataService {
         boolean reached = false;
         for (int r = 0; r < Config.VC_REGIONS && failures < 2 && running; r++) {
             String url = Config.vcUrl + (Config.vcUrl.indexOf('?') >= 0 ? "&" : "?")
-                    + String.format(Locale.ENGLISH, "YEAR=%d&MONTH=%d&RXLAT=%.2f&RXLNG=%.2f&TXLAT=%.3f&TXLNG=%.3f&PATH=0&POW=%d&MODE=%d&TOA=%.1f",
+                    + String.format(Locale.ENGLISH, "YEAR=%d&MONTH=%d&RXLAT=%.2f&RXLNG=%.2f&TXLAT=%.3f&TXLNG=%.3f&PATH=0&POW=%d&MODE=%d&TOA=%d",
                             year, month, Config.vcLat[r], Config.vcLon[r], Config.lat, Config.lon,
-                            Config.vcPower, Config.MODE_CODE[Config.vcMode], Config.vcToa)
+                            Config.vcPower, Config.MODE_CODE[Config.vcMode], Math.round(Config.vcToa))
                     + (ssn >= 0 ? "&ohb-ssn=" + ssn : "");
             Model.Vc d = null;
             for (int attempt = 0; attempt < 2 && d == null; attempt++) {

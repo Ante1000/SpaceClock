@@ -209,7 +209,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         sMode = spinner(Config.MODE_NAME, Config.vcMode);
         box.addView(sMode);
         box.addView(label("Minimum take-off angle [deg]", 14, false));
-        eToa = edit(String.format(Locale.ENGLISH, "%.1f", Config.vcToa), DEC);
+        eToa = edit(String.valueOf(Math.round(Config.vcToa)), InputType.TYPE_CLASS_NUMBER);   // whole degrees
         box.addView(eToa);
 
         section("VOACAP targets");
@@ -314,7 +314,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         Config.vcUrl = eUrl.getText().toString().trim();
         Config.vcPower = (int) num(ePower, Config.vcPower, 1, 1500);
         Config.vcMode = sMode.getSelectedItemPosition();
-        Config.vcToa = (float) num(eToa, Config.vcToa, 0, 45);
+        Config.vcToa = Math.round((float) num(eToa, Config.vcToa, 0, 45));
         for (int i = 0; i < Config.VC_REGIONS; i++) {
             String a = eAbbr[i].getText().toString().trim();
             if (!a.isEmpty()) Config.vcAbbr[i] = a.length() > 4 ? a.substring(0, 4) : a;
