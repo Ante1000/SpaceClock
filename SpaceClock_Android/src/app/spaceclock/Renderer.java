@@ -308,6 +308,11 @@ final class Renderer {
         else luf = Luf.withoutFoe(m.stLat, m.stLon, m.idxOk ? m.sfi : -1, m.idxOk ? m.k : -1, m.fof2, m.mufd, u);
     }
 
+    private static String fmtWhole(float v) {
+        if (Float.isNaN(v) || v <= 0) return "--";
+        return String.valueOf(Math.round(v));
+    }
+
     private static String fmtFreq(float v) {
         if (Float.isNaN(v) || v <= 0) return "--";
         String t = String.format(Locale.ENGLISH, "%.1f", v);
@@ -328,7 +333,7 @@ final class Renderer {
     private void drawTop(Canvas c, Model m) {
         String unit = (m.ionoOk && m.backupStation) ? "*MHz" : "MHz";           // "*" = the data come from the backup station
         reading(c, lufStar ? "*LUF" : "LUF", unit, fmtFreq(luf), false);
-        reading(c, mufStar ? "*MUF" : "MUF", unit, fmtFreq(muf), true);
+        reading(c, mufStar ? "*MUF" : "MUF", unit, fmtWhole(muf), true);          // the MUF is shown as a whole number
     }
 
     // ---- alerts (hamqsl.com): one blinks 2 s on / 2 s off in place of the middle field; several take turns ----
@@ -595,7 +600,7 @@ final class Renderer {
             sfi > 0 ? String.valueOf(sfi) : "--",
             ssn >= 0 ? String.valueOf(ssn) : "--",
             !Float.isNaN(bz) ? String.format(Locale.ENGLISH, "%.1f", bz) : "--",
-            !xr.isEmpty() ? xr : "--" };
+            !xr.isEmpty() ? (xr.endsWith(".0") ? xr.substring(0, xr.length() - 2) : xr) : "--" };     // "B2.0" is shown as "B2"
         boolean[] high = { k >= 5, sfi > 0 && sfi >= sfiLimit(now), ssn >= 0 && ssn >= snLimit(now),
                            !Float.isNaN(bz) && bz <= -5f, xrayHigh(xr) };
         boolean hideCap4 = !xr.isEmpty() && (xr.charAt(0) == 'X' || xr.charAt(0) == 'x');   // an X-class flare: only the reading
