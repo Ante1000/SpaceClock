@@ -199,7 +199,7 @@ final class Renderer {
             drawAbout(c, m, now);
         } else {
             fill(c, 22, 90, W - 44, 1, CAP_LINE);        // separators
-            fill(c, 22, 56, W - 44, 2, HIGH);            // TEST: the lower edge of the top touch field (LUF / MUF / date); the indices field runs from here down to the blue line at y = 90
+            fill(c, 22, 56, W - 44, 1, HIGH);            // TEST: the lower edge of the top touch field (LUF / MUF / date); the indices field runs from here down to the blue line at y = 90
             fill(c, 22, 168, W - 44, 1, CAP_LINE);
 
             solar(m, now);
@@ -712,8 +712,9 @@ final class Renderer {
             n++;
             sum += wCap[i] + (wCap[i] > 0 ? 2 : 0) + wVal[i];
         }
-        float gap = (296 - 24 - sum) / (n - 1);                    // equal gaps between the groups (SPACE_BETWEEN)
-        float x = 24;
+        float inset = n == 3 ? 15 : 0;                             // only 3 indicators (K, SFI, X): the row starts and ends 15 px further from the edge
+        float gap = (296 - 24 - 2 * inset - sum) / (n - 1);        // equal gaps between the groups (SPACE_BETWEEN)
+        float x = 24 + inset;
         for (int i = 0; i < 5; i++) {
             if (!on[i]) continue;
             if (wCap[i] > 0) { text(c, cap[i], x, 65, 16, BLUE_CAP, 0, wCap[i]); x += wCap[i] + 2; }

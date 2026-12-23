@@ -2792,7 +2792,7 @@ static void buildUi()
     {   // TEST: the real lower edge of the top touch field (ZONE_TOP_H): LUF / MUF / date and the page buttons above it, the indices below it down to the blue line (ZONE_STATS_Y1)
         lv_obj_t *t = inNormal(mkSep());
         lv_obj_set_size(t, UI_W - 2 * 22, 1);
-        lv_obj_set_pos(t, 22, ZONE_TOP_H - 25);                 // above the indices row (y 62 ... 86)
+        lv_obj_set_pos(t, 22, ZONE_TOP_H - 31);                 // above the indices row (y 62 ... 86)
         lv_obj_set_style_bg_color(t, lv_color_hex(COL_HIGH), 0);
         lv_obj_move_foreground(t);
     }
@@ -2991,6 +2991,9 @@ static void statsApplyMode()                         // hidden groups drop out o
     if (!lblSnCap || !lblBCap || !statsRow) return;
     setHidden(lv_obj_get_parent(lblSnCap), (statMode & 1) != 0);
     setHidden(lv_obj_get_parent(lblBCap),  (statMode & 2) != 0);
+    const lv_coord_t inset = (statMode == 3) ? 15 : 0;               // only 3 indicators (K, SFI, X): the row starts and ends 15 px further from the edge
+    lv_obj_set_x(statsRow, STATS_X0 + inset);
+    lv_obj_set_width(statsRow, STATS_X1 - STATS_X0 - 2 * inset);
     lv_obj_invalidate(statsRow);
 }
 
