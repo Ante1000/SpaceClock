@@ -47,7 +47,7 @@ public class PreviewHelper {
             else { m.stormMax = 3; m.stormSig = new int[] { 2, 3, 0, 0, 0 }; }
         }
         if (variant == 9) {
-            m.maximMode = true; m.maximIdx = 0;
+            m.bottomPage = 1; m.maximIdx = 0;
             try {
                 java.util.List<String> all = java.nio.file.Files.readAllLines(java.nio.file.Paths.get("assets/maxims.txt"));
                 String best = all.get(0);

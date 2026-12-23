@@ -50,6 +50,8 @@ final class Config {
     static volatile int tzOffsetMin = 60;      // the own offset from UTC in minutes
     static volatile int brightness = 0;        // app screen brightness 5..100 %, 0 = the system setting
     static final long WAKE_MS = 30000L;
+    /** true: the (still empty) DX cluster page joins the loop of the bottom field pages. */
+    static final boolean DXC_PAGE = false;
 
     /** True when the local hour of the time ms lies inside the active window (the window may wrap over midnight; on == off: always). */
     static boolean inWindow(long ms) {

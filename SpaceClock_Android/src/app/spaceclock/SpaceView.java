@@ -11,7 +11,6 @@ import android.view.View;
 final class SpaceView extends View {
     private static final int LONG_MS = 600;           // long press on the clock: SAN digits <-> normal digits; on the left quarter: *LUF
     private static final int LONG_MID_MS = 800;       // long press in the middle of the top line: hands UTC <-> local (logo page), VOACAP settings (chart page)
-    private static final int LONG_BAR_MS = 1200;      // long press on the bottom bar: maxims <-> beacon frequency and QTH
     private static final int PAGES = 4;               // 0 = logo, 1 = date + weather, 2 = bands, 3 = VOACAP chart
     private static final long VC_CHART_PERIOD_MS = 15000L;   // a new region in the chart every 15 s
     private static final long ABOUT_MS = 60000L;      // About closes by itself after 60 s
@@ -28,7 +27,7 @@ final class SpaceView extends View {
     final Runnable longPress;
 
     final Runnable redraw = () -> invalidate();
-    static final int Z_NONE = 0, Z_PREV = 1, Z_MID = 2, Z_NEXT = 3, Z_STATS = 4, Z_CLOCK = 5, Z_BAR = 6, Z_CLOSE = 7, Z_GEAR = 8, Z_ABOUT = 9;
+    static final int Z_NONE = 0, Z_PREV = 1, Z_MID = 2, Z_NEXT = 3, Z_STATS = 4, Z_CLOCK = 5, Z_BAR_L = 6, Z_CLOSE = 7, Z_GEAR = 8, Z_ABOUT = 9, Z_BAR_R = 10, Z_BAR_MID = 11;
 
     SpaceView(Context ctx, Model m, Renderer r) {
         super(ctx);
@@ -53,12 +52,7 @@ final class SpaceView extends View {
             }
             else if (zone == Z_MID && m.topMode == 2) { longDone = true; m.aboutOpen = true; m.aboutEgg = true; m.aboutMs = System.currentTimeMillis(); invalidate(); }   // the bands page: the picture
             else if (zone == Z_MID && m.topMode == 3) { longDone = true; openSettings(1); }                  // VOACAP settings
-            else if (zone == Z_BAR) {                                                                          // maxims <-> beacon frequency and QTH
-                longDone = true;
-                m.maximMode = !m.maximMode;
-                if (m.maximMode) m.maximPick(System.currentTimeMillis());
-                invalidate();
-            } else if (zone == Z_STATS && !Demo.active(m)) { longDone = true; m.demoStartMs = System.currentTimeMillis(); invalidate(); }   // demo of the warnings
+            else if (zone == Z_STATS && !Demo.active(m)) { longDone = true; m.demoStartMs = System.currentTimeMillis(); invalidate(); }   // demo of the warnings
         };
     }
 
@@ -89,7 +83,7 @@ final class SpaceView extends View {
             m.online = ni != null && ni.isConnected();
         } catch (RuntimeException e) { m.online = true; }
         if (m.aboutOpen && ms - m.aboutMs >= ABOUT_MS) { m.aboutOpen = false; m.aboutEgg = false; }
-        if (m.maximMode && ms - m.maximChangeMs >= Model.MAXIM_PERIOD_MS) m.maximPick(ms);                // a new maxim every 15 min
+        if (m.bottomPage == 1 && ms - m.maximChangeMs >= Model.MAXIM_PERIOD_MS) m.maximPick(ms);                // a new maxim every 15 min
         if (m.topMode == 3) {                                                                              // the chart goes through the regions
             if (m.vcGet(m.vcShown, ms) == null) m.vcNext(ms);
             if (ms - m.vcSwitchMs >= VC_CHART_PERIOD_MS) { m.vcSwitchMs = ms; m.vcNext(ms); }
@@ -118,7 +112,7 @@ final class SpaceView extends View {
         if (y >= 142 && y < 166 && x < 46) return Z_GEAR;                      // the small icons above the bottom separator
         if (y >= 142 && y < 166 && x >= 274) return Z_ABOUT;
         if (y < 166) return Z_CLOCK;
-        return Z_BAR;
+        return x < 80 ? Z_BAR_L : x >= 240 ? Z_BAR_R : Z_BAR_MID;               // bottom field: quarter 1 / quarter 4 = band down / up, the middle = next page
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
@@ -137,7 +131,7 @@ final class SpaceView extends View {
                 longDone = false;
                 h.removeCallbacks(longPress);
                 if (m.aboutOpen) return true;                                                  // About: only a tap (closes it)
-                int delay = (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : zone == Z_BAR ? LONG_BAR_MS : zone == Z_STATS ? (int) Demo.PRESS_MS : LONG_MID_MS;
+                int delay = (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : zone == Z_STATS ? (int) Demo.PRESS_MS : LONG_MID_MS;
                 h.postDelayed(longPress, delay);
                 return true;
             case MotionEvent.ACTION_UP:
@@ -154,7 +148,9 @@ final class SpaceView extends View {
                     else if (zone == Z_GEAR) openSettings(0);
                     else if (zone == Z_ABOUT) { m.aboutOpen = true; m.aboutMs = System.currentTimeMillis(); }
                     else if (zone == Z_CLOCK) m.useLocal = !m.useLocal;                       // UTC <-> local time
-                    else if (zone == Z_BAR) m.bandIdx = (m.bandIdx + (downX < Renderer.W / 2f ? -1 : 1) + 5) % 5;   // NCDXF band down / up
+                    else if (zone == Z_BAR_L) m.bandIdx = (m.bandIdx + 4) % 5;                // NCDXF band down
+                    else if (zone == Z_BAR_R) m.bandIdx = (m.bandIdx + 1) % 5;                // NCDXF band up
+                    else if (zone == Z_BAR_MID) m.bottomStep(System.currentTimeMillis());     // the next page of the bottom field
                     invalidate();
                 }
                 return true;

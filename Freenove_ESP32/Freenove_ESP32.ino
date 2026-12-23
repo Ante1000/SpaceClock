@@ -25,9 +25,9 @@
  *   - long press on LUF, the left quarter (0.6 s): show the "*LUF" (estimated without foE) for 3 s
  *   - tap on the clock                          : UTC <-> local time
  *   - long press on the clock (0.6 s)           : normal digits <-> SAN digits
- *   - tap on the left / right half of the bottom bar : NCDXF band down / up (20 -> 17 -> 15 -> 12 -> 10 m)
- *   - long press on the bottom bar (1.2 s)      : random ham radio maxims (italic, new one every 15 min) instead of the
- *                                                  beacon frequency / QTH; long press again to go back
+ *   - tap on the left / right quarter of the bottom field : NCDXF band down / up (20 -> 17 -> 15 -> 12 -> 10 m)
+ *   - tap on the middle of the bottom field (quarters 2 and 3) : next page: NCDXF beacon -> random ham radio maxims
+ *                                                  (italic, centred, a new one every 15 min) -> [DX cluster, reserved, if DXC_PAGE_ENABLED]
  *   - long press in the right quarter of the top line (1 s) : diagnostic mode on / off (it also ends after 60 s without a touch);
  *                                                  (also ends when a storm starts)
  *   - tap on the small gear (bottom left, above the line over the NCDXF field) : settings menu
@@ -107,7 +107,7 @@
 #error "Missing LVGL widgets: copy lvgl_config/lv_conf.h over libraries/lvgl/src/lv_conf.h (keyboard, textarea, roller, slider, chart, canvas are needed)."
 #endif
 #include "logo.h"          // SpaceClock logo (About screen)
-#include "ham_maxims.h"   // 180 ham radio maxims (long press on the bottom bar)
+#include "ham_maxims.h"   // 180 ham radio maxims (page 2 of the bottom field)
 
 // Boot trace on the serial monitor (115200): the last "[BOOT]" line before a reset shows the step that hangs or crashes
 #define DEBUG_NO_NET   0                        // 1 = do not start the network task (to find out whether it causes a reset loop)
@@ -117,7 +117,7 @@
         Serial.flush();                         /* so that the line is not lost when the board resets right after it */ \
     } while (0)
 
-extern "C" { extern const lv_font_t font_italic_12; }   // Montserrat Medium Italic 12 px (font_italic_12.c)
+extern "C" { extern const lv_font_t font_italic_16; }   // Montserrat Medium Italic 16 px (font_italic_16.c)
 extern "C" { extern const lv_font_t font_tiny_7; }      // Montserrat Medium 7 px, only L O C U T (font_tiny_7.c): "LOC" / "UTC" on the logo dial
 
 // ----------------------------------------------------------------------------
@@ -302,11 +302,10 @@ static const VcMode vcMode[] = { {"CW", 19}, {"SSB", 38}, {"AM", 49}, {"RTTY", 2
 #define STORM_LED_PERIOD_MS    2000
 #define STORM_TEXT_PERIOD_MS   10000            // warning text: shown for STORM_TEXT_SHOW_MS (4 s) every 10 s,
 #define STORM_TEXT_SHOW_MS     4000             // in the bottom (NCDXF) field instead of the beacon info
-#define MAXIM_PRESS_MS        1200              // long press on the bottom bar: maxims <-> beacon info
 #define MAXIM_PERIOD_MS     900000UL            // a new random maxim every 15 minutes
-#define MAXIM_Y                203              // two rows of the 15 px italic font: 203..233
+#define DXC_PAGE_ENABLED         0              // 1 = the (still empty) DX cluster page joins the loop of the bottom field pages
 #define COL_MAXIM         0xFFD400              // yellow
-#define FONT_MAXIM    (&font_italic_12)
+#define FONT_MAXIM    (&font_italic_16)
 #define STORM_CARD_X            22              // the warning field: below the separator, inside the capsule
 #define STORM_CARD_Y           172
 #define STORM_CARD_W           276
@@ -539,7 +538,7 @@ static int     clockHourEnd = 120;              // screen x where the hours of t
 
 // Touch zones. NOTE: must stay above the first function - the Arduino IDE inserts
 // auto-generated function prototypes there and they need this type.
-enum Zone { Z_NONE, Z_PREV, Z_MID, Z_NEXT, Z_STATS, Z_CLOCK, Z_BAR_LEFT, Z_BAR_RIGHT, Z_GEAR, Z_ABOUT };
+enum Zone { Z_NONE, Z_PREV, Z_MID, Z_NEXT, Z_STATS, Z_CLOCK, Z_BAR_LEFT, Z_BAR_RIGHT, Z_BAR_MID, Z_GEAR, Z_ABOUT };
 
 // ----------------------------------------------------------------------------
 #if DISPLAY_LOVYANGFX
@@ -609,8 +608,10 @@ static lv_obj_t *lblTime, *sanBox, *lblTimeCap, *lblTimeCap2;
 static lv_obj_t *lblBand, *lblBand2, *lblBeacon, *lblFreq, *lblQth;
 static lv_obj_t *lblDiagTag, *lblStormInfo, *lblTemp, *lblDriftCap, *lblDrift, *lblAdjCap, *lblAdj, *lblHint, *lblBright;
 static lv_obj_t *cardStorm, *lblStorm;          // storm warning in the bottom (NCDXF) field
-static lv_obj_t *lblMaxim;                      // ham radio maxim (two rows) instead of the beacon frequency / QTH
-static bool      maximMode = false;
+static lv_obj_t *lblMaxim;                      // ham radio maxim (2 - 3 rows, centred in the whole bottom field)
+// The bottom field is a loop of pages, a tap on its middle (quarters 2 and 3) goes to the next one:
+// 0 = NCDXF beacon (taps on quarters 1 and 4: band down / up), 1 = maxims, 2 = DX cluster (reserved, empty; only if DXC_PAGE_ENABLED)
+static int       bottomPage = 0;
 static bool      stormCardVisible = false;      // the storm warning covers the bottom field right now
 static int       maximIdx = -1;
 static uint32_t  maximChangeMs = 0;
@@ -2106,17 +2107,17 @@ static void sanDrawCb(lv_event_t *e)
     }
 }
 
-// Maxims: the frequency and QTH of the beacon are replaced by a random maxim (two rows); visible only in the normal view
-// and not while the storm warning covers the bottom field
+// The bottom field shows one page (see bottomPage); the storm warning card covers any of them (it is drawn on top)
 static void maximApply()
 {
     if (lblMaxim == nullptr) return;
-    const bool show = maximMode && !diagMode && !stormCardVisible;
-    setHidden(lblMaxim, !show);
-    if (maximMode) {                                  // the beacon frequency and QTH give way to the maxim
-        setHidden(lblFreq, true);
-        setHidden(lblQth,  true);
-    }
+    const bool beacon = !diagMode && bottomPage == 0;
+    setHidden(lblBand,   !beacon);
+    setHidden(lblBand2,  !beacon);
+    setHidden(lblBeacon, !beacon);
+    setHidden(lblFreq,   !beacon);
+    setHidden(lblQth,    !beacon);
+    setHidden(lblMaxim,  diagMode || bottomPage != 1 || stormCardVisible);
 }
 
 static void maximPick()
@@ -2126,19 +2127,20 @@ static void maximPick()
     if (hamRadioMaximsCount > 1 && idx == maximIdx) idx = (idx + 1) % (int)hamRadioMaximsCount;   // never the same twice in a row
     maximIdx = idx;
     lv_label_set_text(lblMaxim, hamRadioMaxims[idx]);
+    // centred in the whole bottom field: the box is exactly as high as the text, in the middle of the field
+    lv_point_t sz;
+    lv_txt_get_size(&sz, hamRadioMaxims[idx], FONT_MAXIM, 0, 0, STORM_CARD_W - 8, LV_TEXT_FLAG_NONE);
+    lv_obj_set_height(lblMaxim, sz.y);
+    lv_obj_set_y(lblMaxim, STORM_CARD_Y + (STORM_CARD_H - sz.y) / 2);
     maximChangeMs = millis();
 }
 
-// Long press on the bottom bar: maxims <-> beacon frequency and QTH
-static void maximToggle()
+// A tap on the middle of the bottom field: the next page of the loop
+static void bottomStep()
 {
-    maximMode = !maximMode;
-    if (maximMode) {
-        maximPick();
-    } else {
-        setHidden(lblFreq, diagMode);
-        setHidden(lblQth,  diagMode);
-    }
+    const int pages = DXC_PAGE_ENABLED ? 3 : 2;
+    bottomPage = (bottomPage + 1) % pages;
+    if (bottomPage == 1) maximPick();
     maximApply();
     lv_obj_invalidate(lv_scr_act());
 }
@@ -2146,7 +2148,7 @@ static void maximToggle()
 // A new maxim every MAXIM_PERIOD_MS
 static void maximTick()
 {
-    if (maximMode && (uint32_t)(millis() - maximChangeMs) >= MAXIM_PERIOD_MS) maximPick();
+    if (bottomPage == 1 && (uint32_t)(millis() - maximChangeMs) >= MAXIM_PERIOD_MS) maximPick();
 }
 
 // Normal view <-> diagnostic mode: colours, visibility and the vertical position of the clock
@@ -2437,7 +2439,7 @@ static void applyView()
     lv_obj_set_y(lblTimeCap2, diagMode ? 120 : 144);
     lv_obj_set_y(sepA, diagMode ? 62  : ZONE_STATS_Y1);
     lv_obj_set_y(sepB, diagMode ? 140 : SEP_B_Y);
-    maximApply();                                     // a visible maxim keeps the beacon frequency / QTH hidden
+    maximApply();                                     // the page of the bottom field
     lv_obj_invalidate(lv_scr_act());
 }
 
@@ -2573,9 +2575,9 @@ static void buildUi()
     lblNetStat = inNormal(mkLabel(FONT_TINY, COL_UNIT, 40, 157, 230, LV_TEXT_ALIGN_LEFT, ""));     // LOADING... / OK / errors, orange like "MHz"
     lv_label_set_long_mode(lblNetStat, LV_LABEL_LONG_CLIP);
     inNormal(mkLabel(FONT_SMALL, COL_BLUE_CAPTION, UI_W - 22 - 20, 150, 20, LV_TEXT_ALIGN_RIGHT, "?"));
-    lblMaxim  = mkLabel(FONT_MAXIM, COL_MAXIM, 24, MAXIM_Y, 272, LV_TEXT_ALIGN_CENTER, "");   // not in the normal list: shown on demand
+    lblMaxim  = mkLabel(FONT_MAXIM, COL_MAXIM, STORM_CARD_X + 4, STORM_CARD_Y, STORM_CARD_W - 8, LV_TEXT_ALIGN_CENTER, "");   // not in the normal list: shown on page 1
     lv_label_set_long_mode(lblMaxim, LV_LABEL_LONG_WRAP);
-    lv_obj_set_height(lblMaxim, 2 * FONT_MAXIM->line_height);
+    lv_obj_set_height(lblMaxim, FONT_MAXIM->line_height);
     lv_obj_add_flag(lblMaxim, LV_OBJ_FLAG_HIDDEN);
 
     bootStep("ui: bottom bar");
@@ -3507,7 +3509,7 @@ static void stormTextUpdate()
         if (shown) {
             shown = false;
             setHidden(cardStorm, true);
-            maximApply();                               // a maxim (if on) is visible again
+            maximApply();                               // the page of the bottom field is visible again
             lv_obj_invalidate(lv_scr_act());            // full repaint: no remnants of the warning
         }
         return;
@@ -3589,7 +3591,7 @@ static void stormTextUpdate()
         lv_obj_move_foreground(cardStorm);
         setHidden(cardStorm, false);
         shown = true;
-        maximApply();                                   // the maxim gives way to the warning
+        maximApply();                                   // the page gives way to the warning
         lv_obj_invalidate(lv_scr_act());
     }
 }
@@ -4503,7 +4505,9 @@ static Zone zoneOf(int x, int y)
     }
     if (y < ZONE_STATS_Y1) return Z_STATS;
     if (y < ZONE_BAR_Y)    return Z_CLOCK;
-    return (x < UI_W / 2) ? Z_BAR_LEFT : Z_BAR_RIGHT;
+    if (x < ZONE_PREV_X) return Z_BAR_LEFT;                  // bottom field: quarter 1 = band down, quarter 4 = band up,
+    if (x >= ZONE_NEXT_X) return Z_BAR_RIGHT;                // the middle (quarters 2 and 3) = the next page
+    return Z_BAR_MID;
 }
 
 static void handleTouch()
@@ -4591,9 +4595,6 @@ static void handleTouch()
                 applyTopMid();
                 logoDigitalUpdate(true);
             }
-        } else if ((zone == Z_BAR_LEFT || zone == Z_BAR_RIGHT) && !diagMode && held >= MAXIM_PRESS_MS) {   // maxims <-> beacon info
-            longHandled = true;
-            maximToggle();
         }
     }
 
@@ -4625,9 +4626,11 @@ static void handleTouch()
         } else if (zone == Z_CLOCK) {
             useLocal = !useLocal;                   // UTC <-> local time
         } else if (zone == Z_BAR_LEFT) {
-            bandStep(-1);                           // bottom bar, left half: band down
+            bandStep(-1);                           // bottom field, quarter 1: band down
         } else if (zone == Z_BAR_RIGHT) {
-            bandStep(+1);                           // bottom bar, right half: band up
+            bandStep(+1);                           // bottom field, quarter 4: band up
+        } else if (zone == Z_BAR_MID) {
+            bottomStep();                           // bottom field, the middle: the next page (NCDXF -> maxims -> [DX cluster])
         }
     }
     wasDown = down;

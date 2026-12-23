@@ -375,32 +375,33 @@ final class Renderer {
         Calendar u = Luf.utc(now);
         int b = m.bandIdx;
         int idx = Ncdxf.beacon(b, u.get(Calendar.MINUTE), u.get(Calendar.SECOND));
+        if (m.bottomPage == 1) {                                                      // page 1: a ham radio maxim in the middle of the whole field
+            if (m.maximIdx >= 0 && m.maximIdx < m.maxims.length) drawMaxim(c, m.maxims[m.maximIdx]);
+            return;
+        }
+        if (m.bottomPage != 0) return;                                                // page 2: the DX cluster (reserved, empty)
         text(c, Ncdxf.BAND[b], 30, 180, 16, VALUE, 0, 110);                       // bold = drawn twice, 1 px apart
         text(c, Ncdxf.BAND[b], 31, 180, 16, VALUE, 0, 110);
         text(c, Ncdxf.CALL[idx], 139, 174, 26, OK, 2, 150);
-        if (m.maximMode && m.maximIdx >= 0 && m.maximIdx < m.maxims.length) {
-            drawMaxim(c, m.maxims[m.maximIdx]);                                        // instead of the beacon frequency and QTH
-        } else {
-            text(c, Ncdxf.FREQ[b], 30, 210, 12, BLUE_CAP, 0, 90);
-            text(c, Ncdxf.QTH[idx], 119, 210, 12, VALUE, 2, 170);
-        }
+        text(c, Ncdxf.FREQ[b], 30, 210, 12, BLUE_CAP, 0, 90);
+        text(c, Ncdxf.QTH[idx], 119, 210, 12, VALUE, 2, 170);
     }
 
-    /** A maxim in italics, at most 2 rows (greedy word wrap), centred, yellow. */
+    /** A maxim in 16 px italics (greedy word wrap, 2 - 3 rows), centred horizontally and vertically in the bottom field (y 172 ... 228), yellow. */
     private void drawMaxim(Canvas c, String s) {
-        final float boxW = 272;
+        final float boxW = 268;
         p.setTypeface(tfItalic);
-        String[] w = s.split(" ");
-        String l1 = "", l2 = "";
-        boolean second = false;
-        for (String word : w) {
-            String t = second ? (l2.isEmpty() ? word : l2 + " " + word) : (l1.isEmpty() ? word : l1 + " " + word);
-            if (!second && width(t, 12) > boxW) { second = true; l2 = word; }
-            else if (second) l2 = t;
-            else l1 = t;
+        java.util.ArrayList<String> rows = new java.util.ArrayList<>();
+        String cur = "";
+        for (String word : s.split(" ")) {
+            String t = cur.isEmpty() ? word : cur + " " + word;
+            if (!cur.isEmpty() && width(t, 16) > boxW) { rows.add(cur); cur = word; }
+            else cur = t;
         }
-        text(c, l1, 24, 203, 12, MAXIM, 1, boxW);
-        text(c, l2, 24, 203 + lineH(12), 12, MAXIM, 1, boxW);
+        if (!cur.isEmpty()) rows.add(cur);
+        final int lh = lineH(16);
+        float y = 172 + (56 - rows.size() * lh) / 2f;
+        for (String row : rows) { text(c, row, 26, y, 16, MAXIM, 1, boxW); y += lh; }
         p.setTypeface(tf);
     }
 

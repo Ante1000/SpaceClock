@@ -74,13 +74,19 @@ final class Model {
         }
     }
 
-    // ham radio maxims (long press on the bottom bar): shown instead of the beacon frequency and QTH
+    // The bottom field is a loop of pages, a tap on its middle goes to the next one:
+    // 0 = NCDXF beacon (taps on quarters 1 and 4: band down / up), 1 = ham radio maxims, 2 = DX cluster (reserved, empty; only if Config.DXC_PAGE)
     static final long MAXIM_PERIOD_MS = 15L * 60000L;
     volatile String[] maxims = new String[0];
-    volatile boolean maximMode = false;
+    volatile int bottomPage = 0;
     volatile int maximIdx = -1;
     volatile long maximChangeMs = 0;
     final java.util.Random rnd = new java.util.Random();
+
+    void bottomStep(long now) {
+        bottomPage = (bottomPage + 1) % (Config.DXC_PAGE ? 3 : 2);
+        if (bottomPage == 1) maximPick(now);
+    }
 
     void maximPick(long now) {
         if (maxims.length == 0) return;

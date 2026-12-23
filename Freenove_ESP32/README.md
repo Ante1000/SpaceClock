@@ -55,11 +55,11 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 | Long press the two middle quarters (0.8 s) | VOACAP settings; on the logo page: dial <-> digital clock; on the date page: the date alone -> `DD.MM.YYYY` <-> `MM/DD/YYYY`, date + weather -> °C <-> °F |
 | Long press the left quarter, on LUF (0.6 s) | show the `*LUF` estimate (without foE) for 3 s |
 | Long press the right quarter of the top row (1 s) | diagnostic mode on / off (also ends after 60 s without touch) |
-| Tap left / right half of the bottom bar | beacon band down / up |
+| Tap the left / right quarter of the bottom field | beacon band down / up |
+| Tap the middle of the bottom field (quarters 2 and 3) | next page of the bottom field: NCDXF beacon -> ham radio maxims -> (DX cluster, reserved and empty; switched on by `DXC_PAGE_ENABLED` in the sketch) |
 | Tap on the clock | UTC <-> local time |
 | Long press on the hours of the clock (0.6 s) | normal <-> SAN digits |
 | Long press on the minutes or seconds of the clock (0.6 s) | `HH:MM:SS` <-> `HH:MM` on both digital clocks (the main one and the one on the logo page) |
-| Long press on the bottom bar (1.2 s) | random ham radio maxims (yellow italics, new one every 15 min) instead of the beacon frequency and QTH; long press again to go back |
 | Hold the K / SFI / SN / B / X-ray row (5 s) | demo of all the alerts |
 | Tap the small gear (bottom left, above the line over the NCDXF field) | settings menu (see below) |
 | Tap the `?` (bottom right, same height) | About screen (any tap or 60 s closes it) |
