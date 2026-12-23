@@ -2791,8 +2791,8 @@ static void buildUi()
 
     {   // TEST: the real lower edge of the top touch field (ZONE_TOP_H): LUF / MUF / date and the page buttons above it, the indices below it down to the blue line (ZONE_STATS_Y1)
         lv_obj_t *t = inNormal(mkSep());
-        lv_obj_set_size(t, UI_W - 2 * 22, 2);
-        lv_obj_set_pos(t, 22, ZONE_TOP_H);
+        lv_obj_set_size(t, UI_W - 2 * 22, 1);
+        lv_obj_set_pos(t, 22, ZONE_TOP_H - 25);                 // above the indices row (y 62 ... 86)
         lv_obj_set_style_bg_color(t, lv_color_hex(COL_HIGH), 0);
         lv_obj_move_foreground(t);
     }
