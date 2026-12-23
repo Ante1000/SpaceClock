@@ -58,6 +58,7 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 | Tap the left / right quarter of the bottom field | beacon band down / up |
 | Long press on the middle of the bottom field (1 s) | two pages (NCDXF / maxims) <-> one combined page: the beacon band and call with a maxim instead of its frequency and QTH (kept in flash) |
 | Tap the middle of the bottom field (quarters 2 and 3) | next page of the bottom field: NCDXF beacon -> ham radio maxims, a new one every minute -> (DX cluster, reserved and empty; switched on by `DXC_PAGE_ENABLED` in the sketch) |
+| Long press on the middle of the bottom field while the DX cluster page is shown (1 s) | the DX cluster settings (host, port, your callsign, update period, max. spot age, bands and modes) |
 | Tap on the clock | UTC <-> local time |
 | Long press on the hours of the clock (0.6 s) | normal <-> SAN digits |
 | Long press on the minutes or seconds of the clock (0.6 s) | `HH:MM:SS` <-> `HH:MM` on both digital clocks (the main one and the one on the logo page) |
@@ -101,7 +102,12 @@ everything is stored in flash and survives a restart. Leaving the menu repeats t
 | Screen / data ON from, Screen OFF from | local hours (default 07:00 and 01:00): data are downloaded from the ON hour to midnight, the screen is dark from the OFF hour to the ON hour |
 | E sporadic alert | Europe (`EsEU`) or North America |
 | Storm alert | ON / OFF (OFF switches off the storm mode and warnings; the weather is still downloaded from the same request) |
-| DX cluster page | ON / OFF: adds the (still empty, reserved) DX cluster page to the loop of the bottom field; needs a permanent internet connection (a warning is shown under the row) |
+| DX cluster page | ON / OFF: adds the DX cluster page (the 4 newest spots) to the loop of the bottom field. In this mode the WiFi stays connected for good (a small orange WiFi mark appears right of the gear) and the cluster is read over telnet; a warning is shown under the row |
+
+### DX cluster settings
+Long press on the middle of the bottom field while the DX cluster page is shown. Four pages: cluster host (default `dxc.ve7cc.net`), port (23), **your callsign** (needed to log in; the page asks for it while it is empty),
+update period (default 60 s: the board sends `sh/dx 30` and also reads the spots the cluster sends by itself), maximum spot age, then ON / OFF for each band (160 ... 6 m) and mode (CW, SSB, digital;
+the mode is read from the comment of the spot, otherwise guessed from the place in the band). The telnet link is read only while the screen is on. Not tested against every cluster software (DXSpider / CC Cluster / AR-Cluster).
 
 ### VOACAP settings
 

@@ -79,6 +79,8 @@
 #include <esp_sleep.h>
 #include <esp_system.h>
 #include <Preferences.h>
+#include <ctype.h>
+#include <strings.h>
 // The boot trace showed the board resetting (interrupt watchdog) inside Wire.begin() on the Freenove board, so the FT6336U
 // touch controller is read with a small software (bit-banged) I2C by default. 0 = the hardware I2C of the Arduino core (Wire).
 #define TOUCH_SOFT_I2C 1
@@ -245,6 +247,13 @@ struct Settings {
     uint8_t  vcMode;              // index in vcMode[]
     float    vcToa;               // minimum take-off angle [deg]
     VcRegion vcReg[VC_REGIONS];   // the 6 targets of the chart
+    char     dxHost[40];          // DX cluster (telnet): host, port, the callsign used to log in, poll period [s], max spot age [min]
+    uint16_t dxPort;
+    char     dxCall[12];
+    uint16_t dxInt;
+    uint16_t dxAge;
+    uint16_t dxBands;             // bit i = band i is shown (160 80 60 40 30 20 17 15 12 10 6 m)
+    uint8_t  dxModes;             // bit 0 = CW, 1 = SSB, 2 = digital
 };
 static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAULT, TZ_DEFAULT_INDEX,
                         "PQ052", "SO148", ON_HOUR_DEFAULT, OFF_HOUR_DEFAULT, 0, 1, 0,
@@ -614,8 +623,12 @@ static lv_obj_t *lblMaxim;                      // ham radio maxim (2 - 3 rows, 
 // The bottom field is a loop of pages, a tap on its middle (quarters 2 and 3) goes to the next one:
 // 0 = NCDXF beacon (taps on quarters 1 and 4: band down / up), 1 = maxims, 2 = DX cluster (reserved, empty; only if cfg.dxcOn, Settings)
 static int       bottomPage = 0;
+static volatile bool dxcRestart = false;        // the DX cluster settings changed: reconnect
+static volatile bool wifiReconnect = false;     // the WiFi name / password changed: connect again even if connected
 static bool      bottomCombined = false;        // one combined page: beacon band + call with a maxim instead of its frequency / QTH (long press toggles; kept in flash)
 static lv_obj_t *lblMaximS;                     // the maxim of the combined view
+static lv_obj_t *lblDxc;                        // DX cluster page: 4 spot lines
+static lv_obj_t *lblWifi;                       // small orange WiFi mark right of the gear: the permanent internet connection (DX cluster) is up
 static bool      stormCardVisible = false;      // the storm warning covers the bottom field right now
 static int       maximIdx = -1;
 static uint32_t  maximChangeMs = 0;
@@ -1644,6 +1657,8 @@ static const char *wifiStatusName(wl_status_t st)
 
 static bool connectToWiFi()
 {
+    if (!wifiReconnect && WiFi.status() == WL_CONNECTED) return true;    // the permanent connection (DX cluster mode) is still up
+    wifiReconnect = false;
     Serial.printf("[WIFI] SSID [%s] (%d chars), password %d chars\n", cfg.ssid, (int)strlen(cfg.ssid), (int)strlen(cfg.pass));
     if (!cfg.ssid[0] || strcmp(cfg.ssid, "YOUR_WIFI_SSID") == 0) {
         Serial.println("[WIFI] the SSID is still the placeholder YOUR_WIFI_SSID: enter your network in Settings (gear, bottom left)");
@@ -1738,8 +1753,10 @@ static void runNetSession(uint32_t req)
             if (!ok) netErrors |= NE_SOLAR;
         }
         if ((req & REQ_VOACAP) && !readVoacapAll()) netErrors |= NE_VOACAP;
-        WiFi.disconnect(true);
-        WiFi.mode(WIFI_OFF);
+        if (!cfg.dxcOn) {                            // with the DX cluster the connection stays up for good
+            WiFi.disconnect(true);
+            WiFi.mode(WIFI_OFF);
+        }
     }
     Serial.println("========== WIFI SESSION END ==========");
 }
@@ -2123,6 +2140,7 @@ static void maximApply()
     setHidden(lblQth,    !beacon || bottomCombined);
     setHidden(lblMaxim,  diagMode || bottomCombined || bottomPage != 1 || stormCardVisible);
     setHidden(lblMaximS, diagMode || !bottomCombined || stormCardVisible);
+    setHidden(lblDxc,    diagMode || bottomCombined || bottomPage != 2 || stormCardVisible);
 }
 
 static void maximPick()
@@ -2609,6 +2627,11 @@ static void buildUi()
     lv_label_set_long_mode(lblMaximS, LV_LABEL_LONG_WRAP);
     lv_obj_set_height(lblMaximS, 2 * FONT_MAXIM_S->line_height);
     lv_obj_add_flag(lblMaximS, LV_OBJ_FLAG_HIDDEN);
+    lblDxc = mkLabel(FONT_SMALL, 0xFFFFFF, STORM_CARD_X + 4, STORM_CARD_Y, STORM_CARD_W - 8, LV_TEXT_ALIGN_LEFT, "");   // DX cluster page: 4 lines
+    lv_label_set_long_mode(lblDxc, LV_LABEL_LONG_CLIP);
+    lv_obj_set_height(lblDxc, STORM_CARD_H);
+    lv_obj_add_flag(lblDxc, LV_OBJ_FLAG_HIDDEN);
+    lblWifi = inNormal(mkLabel(FONT_SMALL, COL_UNIT, UI_W - 22 - 20 - 20, 150, 18, LV_TEXT_ALIGN_RIGHT, ""));
 
     bootStep("ui: bottom bar");
     // ---- diagnostic mode (dark orange) ----
@@ -2872,11 +2895,11 @@ static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, int s
 
     // X-ray class: with an X-class flare only the reading is shown, without the "X" caption
     const bool haveXr = (xray != nullptr && xray[0] != '\0');
-    char xrShown[8] = "--";                                        // "B2.0" is shown as "B2"
+    char xrShown[8] = "--";                                        // the class as a whole number: "B2.5" is shown as "B2"
     if (haveXr) {
         snprintf(xrShown, sizeof(xrShown), "%s", xray);
-        const size_t xl = strlen(xrShown);
-        if (xl > 2 && xrShown[xl - 2] == '.' && xrShown[xl - 1] == '0') xrShown[xl - 2] = '\0';
+        char *dot = strchr(xrShown, '.');
+        if (dot) *dot = '\0';
     }
     setStat(lblXr, xrShown, haveXr && xrayHigh(xray));
     setHidden(lblXrCap, haveXr && (xray[0] == 'X' || xray[0] == 'x'));
@@ -3443,6 +3466,11 @@ static void netStatusTick()
         }
     }
     if (strcmp(buf, shown)) { strcpy(shown, buf); lv_label_set_text(lblNetStat, buf); }
+    {   // the WiFi mark: the permanent connection of the DX cluster mode is up
+        static bool markOn = false;
+        const bool on = cfg.dxcOn && WiFi.status() == WL_CONNECTED;
+        if (on != markOn) { markOn = on; lv_label_set_text(lblWifi, on ? LV_SYMBOL_WIFI : ""); }
+    }
 }
 
 static void scheduler()
@@ -3661,6 +3689,13 @@ static void settingsLoad()
     cfg.esNA    = prefs.getUChar("esNA", cfg.esNA);
     cfg.stormOn = prefs.getUChar("stormOn", cfg.stormOn);
     cfg.dxcOn   = prefs.getUChar("dxcOn", cfg.dxcOn);
+    t = prefs.getString("dxHost", "dxc.ve7cc.net");   snprintf(cfg.dxHost, sizeof(cfg.dxHost), "%s", t.c_str());
+    cfg.dxPort  = prefs.getUShort("dxPort", 23);
+    t = prefs.getString("dxCall", "");                snprintf(cfg.dxCall, sizeof(cfg.dxCall), "%s", t.c_str());
+    cfg.dxInt   = prefs.getUShort("dxInt", 60);
+    cfg.dxAge   = prefs.getUShort("dxAge", 30);
+    cfg.dxBands = prefs.getUShort("dxBands", 0x7FF);
+    cfg.dxModes = prefs.getUChar("dxModes", 7);
     t = prefs.getString("vcUrl", cfg.vcUrl);
     if (t.length() > 0) snprintf(cfg.vcUrl, sizeof(cfg.vcUrl), "%s", t.c_str());   // an empty value (older versions) keeps the default
     cfg.vcPower = prefs.getUShort("vcPow", cfg.vcPower);
@@ -3697,6 +3732,12 @@ static void settingsLoad()
     cfg.esNA    = cfg.esNA ? 1 : 0;
     cfg.stormOn = cfg.stormOn ? 1 : 0;
     cfg.dxcOn   = cfg.dxcOn ? 1 : 0;
+    if (!cfg.dxHost[0]) snprintf(cfg.dxHost, sizeof(cfg.dxHost), "dxc.ve7cc.net");
+    if (cfg.dxPort < 1 || cfg.dxPort > 65535) cfg.dxPort = 23;
+    if (cfg.dxInt < 10 || cfg.dxInt > 3600) cfg.dxInt = 60;
+    if (cfg.dxAge < 1 || cfg.dxAge > 720) cfg.dxAge = 30;
+    cfg.dxBands &= 0x7FF;
+    cfg.dxModes &= 7;
 }
 
 static void saveDisplayFlags()                       // the three long-press toggles are stored at once (own handle)
@@ -3727,6 +3768,13 @@ static void settingsSave()
     prefs.putUChar("esNA", cfg.esNA);
     prefs.putUChar("stormOn", cfg.stormOn);
     prefs.putUChar("dxcOn", cfg.dxcOn);
+    prefs.putString("dxHost", cfg.dxHost);
+    prefs.putUShort("dxPort", cfg.dxPort);
+    prefs.putString("dxCall", cfg.dxCall);
+    prefs.putUShort("dxInt", cfg.dxInt);
+    prefs.putUShort("dxAge", cfg.dxAge);
+    prefs.putUShort("dxBands", cfg.dxBands);
+    prefs.putUChar("dxModes", cfg.dxModes);
     prefs.putString("vcUrl", cfg.vcUrl);
     prefs.putUShort("vcPow", cfg.vcPower);
     prefs.putUChar("vcMode", cfg.vcMode);
@@ -3756,14 +3804,24 @@ static void settingsSave()
 
 // Main menu: SI_SSID ... SI_STORM (2 pages). VOACAP menu: SI_VC_URL ... SI_VC_TOA (page 1) and the 6 regions (page 2).
 enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_ST2, SI_ON, SI_OFF, SI_ES, SI_STORM, SI_DXC,
-                 SI_VC_URL, SI_VC_POW, SI_VC_MODE, SI_VC_TOA, SI_VC_R0, SI_VC_R1, SI_VC_R2, SI_VC_R3, SI_VC_R4, SI_VC_R5, SI_COUNT };
+                 SI_VC_URL, SI_VC_POW, SI_VC_MODE, SI_VC_TOA, SI_VC_R0, SI_VC_R1, SI_VC_R2, SI_VC_R3, SI_VC_R4, SI_VC_R5,
+                 SI_DX_HOST, SI_DX_PORT, SI_DX_CALL, SI_DX_INT, SI_DX_AGE,
+                 SI_DX_B0, SI_DX_B1, SI_DX_B2, SI_DX_B3, SI_DX_B4, SI_DX_B5, SI_DX_B6, SI_DX_B7, SI_DX_B8, SI_DX_B9, SI_DX_B10,
+                 SI_DX_M0, SI_DX_M1, SI_DX_M2, SI_COUNT };
+#define IS_REGION_ITEM(i) ((i) >= SI_VC_R0 && (i) <= SI_VC_R5)
+#define DX_BANDS 11
+static const char *const dxBandName[DX_BANDS] = { "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m" };
+static const char *const dxModeName[3] = { "CW", "SSB", "Digital" };
 static const char *const settingName[SI_COUNT] = {
     "WiFi SSID", "WiFi password", "Background brightness", "QTH latitude", "QTH longitude", "Local time zone",
     "Ionosonde", "Backup ionosonde", "Screen / data ON from", "Screen OFF from", "E sporadic alert", "Storm alert", "DX cluster page",
-    "Server", "Power", "Emission", "Min. take-off angle", "", "", "", "", "", ""
+    "Server", "Power", "Emission", "Min. take-off angle", "", "", "", "", "", "",
+    "Cluster host", "Port", "Your callsign", "Update every", "Max. spot age",
+    "Band 160 m", "Band 80 m", "Band 60 m", "Band 40 m", "Band 30 m", "Band 20 m", "Band 17 m", "Band 15 m", "Band 12 m", "Band 10 m", "Band 6 m",
+    "Mode CW", "Mode SSB", "Mode Digital"
 };
 // What changed while the menu was open: decides which downloads are repeated when it is closed
-enum { CH_WIFI = 1, CH_STATION = 2, CH_QTH = 4, CH_ES = 8, CH_STORM = 16, CH_VOACAP = 32 };
+enum { CH_WIFI = 1, CH_STATION = 2, CH_QTH = 4, CH_ES = 8, CH_STORM = 16, CH_VOACAP = 32, CH_DXC = 64 };
 static uint8_t   settingsChanged = 0;
 
 static lv_obj_t *setRoot = nullptr;              // the settings screen (capsule + the current page)
@@ -3771,7 +3829,7 @@ static lv_obj_t *setPageBox = nullptr;           // title, rows and buttons of t
 static int       setPage = 0;                    // 0 .. setPages() - 1
 static lv_obj_t *setRowVal[SI_COUNT];            // value label of every row
 static lv_obj_t *setRowName[SI_COUNT];           // name label of every row (the region rows show "abbreviation  name")
-static int       setMenu = 0;                    // 0 = main menu, 1 = VOACAP menu
+static int       setMenu = 0;                    // 0 = main menu, 1 = VOACAP menu, 2 = DX cluster menu
 static int       edStep = 0;                     // region editor: 0 abbreviation, 1 name, 2 latitude, 3 longitude
 static lv_obj_t *ovRoot  = nullptr;              // editor on top of the list (keyboard / picker / brightness)
 static lv_obj_t *edTa = nullptr, *edKb = nullptr, *edRoller = nullptr, *edSlider = nullptr, *edValLbl = nullptr, *edErr = nullptr;
@@ -3823,6 +3881,16 @@ static void settingValueText(int id, char *out, size_t n)
     case SI_VC_R0: case SI_VC_R1: case SI_VC_R2: case SI_VC_R3: case SI_VC_R4: case SI_VC_R5:
         snprintf(out, n, "%.2f %.2f", cfg.vcReg[id - SI_VC_R0].lat, cfg.vcReg[id - SI_VC_R0].lon);
         break;
+    case SI_DX_HOST: snprintf(out, n, "%s", cfg.dxHost); break;
+    case SI_DX_PORT: snprintf(out, n, "%d", (int)cfg.dxPort); break;
+    case SI_DX_CALL: snprintf(out, n, "%s", cfg.dxCall[0] ? cfg.dxCall : "(not set)"); break;
+    case SI_DX_INT:  snprintf(out, n, "%d s", (int)cfg.dxInt); break;
+    case SI_DX_AGE:  snprintf(out, n, "%d min", (int)cfg.dxAge); break;
+    case SI_DX_B0: case SI_DX_B1: case SI_DX_B2: case SI_DX_B3: case SI_DX_B4: case SI_DX_B5:
+    case SI_DX_B6: case SI_DX_B7: case SI_DX_B8: case SI_DX_B9: case SI_DX_B10:
+        snprintf(out, n, "%s", (cfg.dxBands >> (id - SI_DX_B0)) & 1 ? "ON" : "OFF"); break;
+    case SI_DX_M0: case SI_DX_M1: case SI_DX_M2:
+        snprintf(out, n, "%s", (cfg.dxModes >> (id - SI_DX_M0)) & 1 ? "ON" : "OFF"); break;
     default:        out[0] = '\0';
     }
 }
@@ -3834,7 +3902,7 @@ static void settingsRefreshRows()
         if (!setRowVal[i]) continue;
         char v[100];
         settingValueText(i, v, sizeof(v));
-        if (i >= SI_VC_R0 && setRowName[i]) {                       // region rows: "NAE  New York"
+        if (IS_REGION_ITEM(i) && setRowName[i]) {                    // region rows: "NAE  New York"
             char nm[28];
             snprintf(nm, sizeof(nm), "%s  %s", cfg.vcReg[i - SI_VC_R0].abbr, cfg.vcReg[i - SI_VC_R0].name);
             lv_label_set_text(setRowName[i], nm);
@@ -3988,7 +4056,7 @@ static void editorKeyboardOkCb(lv_event_t *)
 {
     if (!edTa) return;
     const char *t = lv_textarea_get_text(edTa);
-    if (editItem >= SI_VC_R0) { regionEditorOk(t); return; }
+    if (IS_REGION_ITEM(editItem)) { regionEditorOk(t); return; }
     switch (editItem) {
     case SI_VC_URL: {
         char buf[sizeof(cfg.vcUrl)];
@@ -4013,8 +4081,41 @@ static void editorKeyboardOkCb(lv_event_t *)
         settingsChanged |= CH_VOACAP;
         break;
     }
-    case SI_SSID: snprintf(cfg.ssid, sizeof(cfg.ssid), "%s", t); wifiSsidMenu = true; settingsChanged |= CH_WIFI; break;
-    case SI_PASS: snprintf(cfg.pass, sizeof(cfg.pass), "%s", t); wifiPassMenu = true; settingsChanged |= CH_WIFI; break;
+    case SI_SSID: snprintf(cfg.ssid, sizeof(cfg.ssid), "%s", t); wifiSsidMenu = true; wifiReconnect = true; settingsChanged |= CH_WIFI; break;
+    case SI_PASS: snprintf(cfg.pass, sizeof(cfg.pass), "%s", t); wifiPassMenu = true; wifiReconnect = true; settingsChanged |= CH_WIFI; break;
+    case SI_DX_HOST:
+    case SI_DX_CALL: {
+        char buf[40];
+        snprintf(buf, sizeof(buf), "%s", t);
+        size_t len = strlen(buf);
+        while (len > 0 && buf[len - 1] == ' ') buf[--len] = '\0';
+        if (editItem == SI_DX_CALL) for (size_t i = 0; i < len; i++) buf[i] = (char)toupper((unsigned char)buf[i]);
+        if (editItem == SI_DX_HOST) {
+            if (len == 0) { editorError("Invalid: the host must not be empty"); return; }
+            snprintf(cfg.dxHost, sizeof(cfg.dxHost), "%s", buf);
+        } else snprintf(cfg.dxCall, sizeof(cfg.dxCall), "%s", buf);
+        dxcRestart = true;
+        break;
+    }
+    case SI_DX_PORT: {
+        float v;
+        if (!parseNumber(t, 1.0, 65535.0, &v)) { editorError("Invalid: port must be 1 ... 65535"); return; }
+        cfg.dxPort = (uint16_t)(v + 0.5f);
+        dxcRestart = true;
+        break;
+    }
+    case SI_DX_INT: {
+        float v;
+        if (!parseNumber(t, 10.0, 3600.0, &v)) { editorError("Invalid: 10 ... 3600 s"); return; }
+        cfg.dxInt = (uint16_t)(v + 0.5f);
+        break;
+    }
+    case SI_DX_AGE: {
+        float v;
+        if (!parseNumber(t, 1.0, 720.0, &v)) { editorError("Invalid: 1 ... 720 min"); return; }
+        cfg.dxAge = (uint16_t)(v + 0.5f);
+        break;
+    }
     case SI_LAT:
     case SI_LON: {
         float v;
@@ -4102,8 +4203,8 @@ static void openKeyboardEditor(int id)
 {
     editItem = id;
     ovRoot = setOverlay();
-    const bool region = (id >= SI_VC_R0);
-    const bool number = region ? (edStep >= 2) : (id == SI_LAT || id == SI_LON || id == SI_VC_POW || id == SI_VC_TOA);
+    const bool region = IS_REGION_ITEM(id);
+    const bool number = region ? (edStep >= 2) : (id == SI_LAT || id == SI_LON || id == SI_VC_POW || id == SI_VC_TOA || id == SI_DX_PORT || id == SI_DX_INT || id == SI_DX_AGE);
 
     edTa = lv_textarea_create(ovRoot);
     lv_obj_set_pos(edTa, 6, 22);
@@ -4123,6 +4224,11 @@ static void openKeyboardEditor(int id)
     case SI_LAT:  snprintf(cur, sizeof(cur), "%.3f", cfg.lat); lv_textarea_set_max_length(edTa, 9); break;
     case SI_LON:  snprintf(cur, sizeof(cur), "%.3f", cfg.lon); lv_textarea_set_max_length(edTa, 9); break;
     case SI_VC_URL: snprintf(cur, sizeof(cur), "%.69s", cfg.vcUrl); lv_textarea_set_max_length(edTa, sizeof(cfg.vcUrl) - 1); break;
+    case SI_DX_HOST: snprintf(cur, sizeof(cur), "%s", cfg.dxHost); lv_textarea_set_max_length(edTa, sizeof(cfg.dxHost) - 1); break;
+    case SI_DX_CALL: snprintf(cur, sizeof(cur), "%s", cfg.dxCall); lv_textarea_set_max_length(edTa, sizeof(cfg.dxCall) - 1); break;
+    case SI_DX_PORT: snprintf(cur, sizeof(cur), "%d", (int)cfg.dxPort); lv_textarea_set_max_length(edTa, 5); break;
+    case SI_DX_INT:  snprintf(cur, sizeof(cur), "%d", (int)cfg.dxInt);  lv_textarea_set_max_length(edTa, 4); break;
+    case SI_DX_AGE:  snprintf(cur, sizeof(cur), "%d", (int)cfg.dxAge);  lv_textarea_set_max_length(edTa, 3); break;
     case SI_VC_POW: snprintf(cur, sizeof(cur), "%d", (int)cfg.vcPower); lv_textarea_set_max_length(edTa, 4); break;
     case SI_VC_TOA: snprintf(cur, sizeof(cur), "%d", (int)lroundf(cfg.vcToa)); lv_textarea_set_max_length(edTa, 2); break;
     default:
@@ -4150,7 +4256,7 @@ static void openKeyboardEditor(int id)
     lv_obj_set_pos(edKb, 0, 0); 
     lv_obj_set_style_pad_all(edKb, 2, 0);
     lv_obj_set_style_pad_gap(edKb, 2, 0);
-    lv_keyboard_set_mode(edKb, number ? LV_KEYBOARD_MODE_NUMBER : ((region && edStep == 0) ? LV_KEYBOARD_MODE_TEXT_UPPER : LV_KEYBOARD_MODE_TEXT_LOWER));
+    lv_keyboard_set_mode(edKb, number ? LV_KEYBOARD_MODE_NUMBER : ((region && edStep == 0) || id == SI_DX_CALL ? LV_KEYBOARD_MODE_TEXT_UPPER : LV_KEYBOARD_MODE_TEXT_LOWER));
     lv_keyboard_set_textarea(edKb, edTa);
     styleKeyboard(edKb);
     lv_obj_add_event_cb(edKb, editorKeyboardOkCb, LV_EVENT_READY, nullptr);
@@ -4167,6 +4273,9 @@ static void openKeyboardEditor(int id)
         hint = (id == SI_SSID) ? "WiFi SSID" : (id == SI_PASS) ? "WiFi password" :
                (id == SI_LAT) ? "QTH latitude, decimal, e.g. 50.040" : (id == SI_LON) ? "QTH longitude, decimal, e.g. 19.950" :
                (id == SI_VC_URL) ? "VOACAP server URL (http:// or https://)" : (id == SI_VC_POW) ? "Transmitter power [W], 1 ... 1500" :
+               (id == SI_DX_HOST) ? "DX cluster host (telnet), e.g. dxc.ve7cc.net" : (id == SI_DX_PORT) ? "DX cluster port, 1 ... 65535" :
+               (id == SI_DX_CALL) ? "Your callsign (the cluster asks for it to log in)" : (id == SI_DX_INT) ? "Update every [s], 10 ... 3600" :
+               (id == SI_DX_AGE) ? "Show spots not older than [min], 1 ... 720" :
                "Minimum take-off angle [deg], 0 ... 60";
     }
     edErr = setLabel(ovRoot, FONT_SMALL, COL_SET_TEXT, hint);
@@ -4260,14 +4369,20 @@ static void settingActivate(int id)
 {
     switch (id) {
     case SI_SSID: case SI_PASS: case SI_LAT: case SI_LON: case SI_VC_URL: case SI_VC_POW: case SI_VC_TOA:
+    case SI_DX_HOST: case SI_DX_PORT: case SI_DX_CALL: case SI_DX_INT: case SI_DX_AGE:
         edStep = 0; openKeyboardEditor(id); break;
+    case SI_DX_B0: case SI_DX_B1: case SI_DX_B2: case SI_DX_B3: case SI_DX_B4: case SI_DX_B5:
+    case SI_DX_B6: case SI_DX_B7: case SI_DX_B8: case SI_DX_B9: case SI_DX_B10:
+        cfg.dxBands ^= (uint16_t)(1u << (id - SI_DX_B0)); settingsSave(); settingsRefreshRows(); break;
+    case SI_DX_M0: case SI_DX_M1: case SI_DX_M2:
+        cfg.dxModes ^= (uint8_t)(1u << (id - SI_DX_M0)); settingsSave(); settingsRefreshRows(); break;
     case SI_VC_R0: case SI_VC_R1: case SI_VC_R2: case SI_VC_R3: case SI_VC_R4: case SI_VC_R5:
         edStep = 0; openKeyboardEditor(id); break;                      // abbreviation -> name -> latitude -> longitude
     case SI_BRIGHT: openBrightness(); break;
     case SI_TZ: case SI_ST1: case SI_ST2: case SI_ON: case SI_OFF: case SI_VC_MODE: openPicker(id); break;
     case SI_ES:    cfg.esNA = cfg.esNA ? 0 : 1;       settingsChanged |= CH_ES;    settingsSave(); settingsRefreshRows(); break;
     case SI_STORM: cfg.stormOn = cfg.stormOn ? 0 : 1; settingsChanged |= CH_STORM; settingsSave(); settingsRefreshRows(); break;
-    case SI_DXC:   cfg.dxcOn = cfg.dxcOn ? 0 : 1;     settingsSave(); settingsRefreshRows();
+    case SI_DXC:   cfg.dxcOn = cfg.dxcOn ? 0 : 1;     settingsChanged |= CH_DXC; settingsSave(); settingsRefreshRows();
                    if (!cfg.dxcOn && bottomPage == 2) { bottomPage = 0; maximApply(); }    // the page is gone from the loop
                    break;
     default: break;
@@ -4290,6 +4405,7 @@ static void settingsClose(bool applyNet)
     setPageBox = nullptr;                        // deleted together with setRoot
     for (int i = 0; i < SI_COUNT; i++) { setRowVal[i] = nullptr; setRowName[i] = nullptr; }
     settingsOpen = false;
+    if (setMenu == 2) dxcRestart = true;                          // the filters / the host may have changed
     if (touchIndev) lv_indev_enable(touchIndev, false);
     touchIgnore = true;                               // the finger that pressed "Back" must not act on the diagnostic screen
     if (applyNet && settingsChanged) {
@@ -4298,6 +4414,7 @@ static void settingsClose(bool applyNet)
         if (settingsChanged & CH_STATION)          req |= REQ_IONO;
         if (settingsChanged & CH_ES)               req |= REQ_INDICES;
         if (settingsChanged & (CH_QTH | CH_STORM)) req |= REQ_STORM;
+        if (settingsChanged & CH_DXC)              req |= REQ_INDICES;      // connects the WiFi for good (switched on) or lets the session turn it off
         if (settingsChanged & (CH_VOACAP | CH_QTH)) {             // new target / link / home position: the old chart data are void,
             portENTER_CRITICAL(&g_mux);                            // they are downloaded again as soon as the chart page is shown
             for (int r = 0; r < VC_REGIONS; r++) g_vc[r].valid = false;
@@ -4319,7 +4436,7 @@ static void settingsBackCb(lv_event_t *)
 
 static void settingsBuildPage();
 
-static int setPages() { return setMenu ? 2 : SET_PAGES; }
+static int setPages() { return setMenu == 0 ? SET_PAGES : setMenu == 1 ? 2 : (SI_COUNT - SI_DX_HOST + SET_PER_PAGE - 1) / SET_PER_PAGE; }
 
 static void settingsPageCb(lv_event_t *)
 {
@@ -4342,7 +4459,7 @@ static void settingsBuildPage()
     lv_obj_clear_flag(setPageBox, LV_OBJ_FLAG_CLICKABLE);
 
     char t[32];
-    snprintf(t, sizeof(t), setMenu ? "Settings VOACAP (%d/%d)" : "Settings (%d/%d)", setPage + 1, setPages());
+    snprintf(t, sizeof(t), setMenu == 2 ? "DX cluster settings (%d/%d)" : setMenu ? "Settings VOACAP (%d/%d)" : "Settings (%d/%d)", setPage + 1, setPages());
     lv_obj_t *title = setLabel(setPageBox, FONT_STAT, COL_SET_TEXT, t);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 10);
 
@@ -4356,6 +4473,7 @@ static void settingsBuildPage()
     lv_obj_set_style_pad_row(list, 0, 0);
     int rowFrom, rowTo;                                           // the rows of this page of the current menu
     if (setMenu == 0) { rowFrom = setPage * SET_PER_PAGE; rowTo = rowFrom + SET_PER_PAGE; if (rowTo > SI_VC_URL) rowTo = SI_VC_URL; }
+    else if (setMenu == 2) { rowFrom = SI_DX_HOST + setPage * SET_PER_PAGE; rowTo = rowFrom + SET_PER_PAGE; if (rowTo > SI_COUNT) rowTo = SI_COUNT; }
     else if (setPage == 0) { rowFrom = SI_VC_URL; rowTo = SI_VC_TOA + 1; }
     else                   { rowFrom = SI_VC_R0;  rowTo = SI_VC_R5 + 1; }
     for (int i = rowFrom; i < rowTo; i++) {
@@ -4397,7 +4515,7 @@ static void settingsBuildPage()
     setButton(setPageBox, (setPage + 1 < setPages()) ? "next page  >" : "< page 1", 170, 194, 110, 32, settingsPageCb, 0);
 }
 
-static void settingsOpenMenu(int menu)                      // 0 = main menu, 1 = VOACAP menu
+static void settingsOpenMenu(int menu)                      // 0 = main menu, 1 = VOACAP menu, 2 = DX cluster menu
 {
     if (settingsOpen) return;
     setMenu = menu;
@@ -4634,7 +4752,8 @@ static void handleTouch()
             }
         } else if (zone == Z_BAR_MID && !diagMode && held >= MAXIM_PRESS_MS) {   // two pages <-> one combined page
             longHandled = true;
-            bottomToggleCombined();
+            if (cfg.dxcOn && bottomPage == 2 && !bottomCombined) settingsOpenMenu(2);    // the DX cluster page: its settings
+            else bottomToggleCombined();
         } else if (zone == Z_CLOCK && !diagMode && held >= LONG_PRESS_MS) {
             longHandled = true;
             if (pressX < clockHourEnd) {            // the hours: SAN digits <-> normal digits
@@ -4692,6 +4811,265 @@ static void handleTouch()
 }
 
 // ----------------------------------------------------------------------------
+// ----------------------------------------------------------------------------
+//  DX cluster (telnet): the spots in the bottom field (page 3), only with "DX cluster page" ON.
+//  The WiFi stays connected for good in this mode. The task logs in with your callsign and sends "sh/dx 30" every dxInt seconds
+//  (the lines of the answer and the spots the cluster sends by itself are both read); the 4 newest spots that pass the
+//  band / mode / age filters are shown.
+// ----------------------------------------------------------------------------
+struct DxSpot { float khz; char call[13]; char by[13]; uint16_t hhmm; uint8_t band; uint8_t mode; };
+#define DX_KEEP 40
+static DxSpot g_dx[DX_KEEP];
+static int    g_dxN = 0;
+static volatile uint8_t dxState = 0;       // 0 off, 1 connecting, 2 connected, 3 failed, 4 no callsign
+
+static int dxBandOf(float k)
+{
+    static const float lo[DX_BANDS] = { 1800, 3500, 5250, 7000, 10100, 14000, 18068, 21000, 24890, 28000, 50000 };
+    static const float hi[DX_BANDS] = { 2000, 4000, 5450, 7300, 10150, 14350, 18168, 21450, 24990, 29700, 54000 };
+    for (int i = 0; i < DX_BANDS; i++) if (k >= lo[i] && k <= hi[i]) return i;
+    return -1;
+}
+
+// 0 = CW, 1 = SSB, 2 = digital: from a mode word in the comment, otherwise from the place in the band (the usual FT8 frequency / the CW part)
+static int dxModeOf(char *const *tok, int from, int to, float khz, int band)
+{
+    for (int i = from; i < to; i++) {
+        char w[12];
+        snprintf(w, sizeof(w), "%s", tok[i]);
+        for (char *c = w; *c; c++) *c = (char)toupper((unsigned char)*c);
+        if (!strcmp(w, "CW")) return 0;
+        if (!strcmp(w, "SSB") || !strcmp(w, "USB") || !strcmp(w, "LSB") || !strcmp(w, "PHONE")) return 1;
+        if (!strcmp(w, "FT8") || !strcmp(w, "FT4") || !strcmp(w, "RTTY") || !strcmp(w, "FST4") || !strcmp(w, "MSK144") ||
+            !strcmp(w, "DIGI") || !strcmp(w, "WSPR") || !strncmp(w, "PSK", 3) || !strncmp(w, "JT", 2)) return 2;
+    }
+    static const float ft8[DX_BANDS]  = { 1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313 };
+    static const float cwTop[DX_BANDS] = { 1840, 3600, 5354, 7040, 10130, 14070, 18095, 21070, 24915, 28070, 50100 };
+    if (fabsf(khz - ft8[band]) < 4.0f) return 2;
+    return khz < cwTop[band] ? 0 : 1;
+}
+
+// One line of the cluster: "DX de SP1XYZ:  14025.0  DL1ABC  CW 599  1015Z JO90" or (answer of sh/dx) "14025.0  DL1ABC  23-Dec-2026 1015Z  CW <SP1XYZ>"
+static bool dxParse(const char *src, DxSpot &sp)
+{
+    char line[200];
+    snprintf(line, sizeof(line), "%s", src);
+    char *tok[24];
+    int nt = 0;
+    for (char *p = strtok(line, " \t\r"); p && nt < 24; p = strtok(nullptr, " \t\r")) tok[nt++] = p;
+    if (nt < 4) return false;
+    int f = 0;
+    char by[13] = "";
+    if (!strcasecmp(tok[0], "DX") && !strcasecmp(tok[1], "de")) {
+        snprintf(by, sizeof(by), "%s", tok[2]);
+        char *c = strchr(by, ':');
+        if (c) *c = '\0';
+        f = (strchr(tok[2], ':') == nullptr && !strcmp(tok[3], ":")) ? 4 : 3;
+    }
+    if (f + 2 >= nt) return false;
+    const float khz = (float)atof(tok[f]);
+    if (khz < 1000.0f || khz > 60000.0f) return false;
+    const char *call = tok[f + 1];
+    const size_t cl = strlen(call);
+    if (cl < 3 || cl > 12) return false;
+    bool digit = false;
+    for (size_t i = 0; i < cl; i++) if (isdigit((unsigned char)call[i])) digit = true;
+    if (!digit) return false;
+    int ti = -1;
+    for (int i = f + 2; i < nt; i++)
+        if (strlen(tok[i]) == 5 && tok[i][4] == 'Z' && isdigit((unsigned char)tok[i][0]) && isdigit((unsigned char)tok[i][1]) &&
+            isdigit((unsigned char)tok[i][2]) && isdigit((unsigned char)tok[i][3])) { ti = i; break; }
+    if (ti < 0) return false;
+    if (!by[0] && tok[nt - 1][0] == '<') {                       // the spotter in <...> (answer of sh/dx)
+        snprintf(by, sizeof(by), "%s", tok[nt - 1] + 1);
+        char *c = strchr(by, '>');
+        if (c) *c = '\0';
+    }
+    const int band = dxBandOf(khz);
+    if (band < 0) return false;
+    sp.khz = khz;
+    snprintf(sp.call, sizeof(sp.call), "%s", call);
+    snprintf(sp.by, sizeof(sp.by), "%s", by);
+    sp.hhmm = (uint16_t)atoi(tok[ti]);
+    sp.band = (uint8_t)band;
+    sp.mode = (uint8_t)dxModeOf(tok, f + 2, nt, khz, band);
+    return true;
+}
+
+static DxSpot dxPend[DX_KEEP];                 // the spots of the last answer (newest first), moved to the list when it is complete
+static int    dxNPend = 0;
+
+static void dxcCommit()
+{
+    portENTER_CRITICAL(&g_mux);
+    for (int i = dxNPend - 1; i >= 0; i--) {     // the answer comes newest first: the oldest goes in first
+        bool dup = false;
+        for (int j = 0; j < g_dxN && !dup; j++)
+            dup = (fabsf(g_dx[j].khz - dxPend[i].khz) < 0.05f && g_dx[j].hhmm == dxPend[i].hhmm && !strcmp(g_dx[j].call, dxPend[i].call));
+        if (dup) continue;
+        const int keep = (g_dxN < DX_KEEP) ? g_dxN : DX_KEEP - 1;
+        memmove(&g_dx[1], &g_dx[0], keep * sizeof(DxSpot));
+        g_dx[0] = dxPend[i];
+        if (g_dxN < DX_KEEP) g_dxN++;
+    }
+    portEXIT_CRITICAL(&g_mux);
+    dxNPend = 0;
+}
+
+static int dxcReadWait(WiFiClient &cli)
+{
+    const uint32_t t0 = millis();
+    while (!cli.available() && cli.connected() && (uint32_t)(millis() - t0) < 200) vTaskDelay(pdMS_TO_TICKS(5));
+    return cli.available() ? cli.read() : -1;
+}
+
+// One data byte of the telnet stream; the option negotiation (IAC ...) is answered with "I do not do any option" and dropped
+static int dxcRead(WiFiClient &cli)
+{
+    const int c = cli.read();
+    if (c != 255) return c;
+    const int cmd = dxcReadWait(cli);
+    if (cmd == 251 || cmd == 253) {                                           // WILL / DO -> DONT / WONT
+        const int opt = dxcReadWait(cli);
+        const uint8_t r[3] = { 255, (uint8_t)(cmd == 253 ? 252 : 254), (uint8_t)opt };
+        cli.write(r, 3);
+    } else if (cmd == 252 || cmd == 254) {
+        dxcReadWait(cli);
+    } else if (cmd == 250) {                                                  // subnegotiation: up to IAC SE
+        int prev = 0;
+        for (;;) { const int b = dxcReadWait(cli); if (b < 0 || (prev == 255 && b == 240)) break; prev = b; }
+    }
+    return -1;
+}
+
+static bool dxcLogin(WiFiClient &cli)
+{
+    char acc[240] = "";
+    size_t n = 0;
+    const uint32_t t0 = millis();
+    while ((uint32_t)(millis() - t0) < 10000 && cli.connected()) {
+        while (cli.available()) {
+            const int c = dxcRead(cli);
+            if (c < 0) continue;
+            if (n >= sizeof(acc) - 1) { memmove(acc, acc + 120, n - 120); n -= 120; }
+            acc[n++] = (char)tolower(c);
+            acc[n] = '\0';
+        }
+        if (strstr(acc, "login:") || strstr(acc, "call:") || strstr(acc, "callsign") || strstr(acc, "your call")) {
+            cli.print(cfg.dxCall);
+            cli.print("\r\n");
+            vTaskDelay(pdMS_TO_TICKS(1500));
+            while (cli.available()) dxcRead(cli);                               // the welcome text
+            return true;
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    return false;
+}
+
+static void dxcTask(void *)
+{
+    WiFiClient cli;
+    uint32_t lastPoll = 0, lastRx = 0, lastWifi = 0, lastModeOff = 0;
+    char line[200];
+    int ln = 0;
+    for (;;) {
+        const bool want = cfg.dxcOn && backlightApplied != 0;                   // not with the screen dark at night
+        if (dxcRestart) { dxcRestart = false; cli.stop(); ln = 0; dxNPend = 0; }
+        if (!want) {
+            if (cli.connected()) cli.stop();
+            dxState = 0;
+            vTaskDelay(pdMS_TO_TICKS(500));
+            continue;
+        }
+        if (WiFi.status() != WL_CONNECTED) {
+            dxState = 1;
+            if (!netBusy) {
+                if (WiFi.getMode() == WIFI_OFF) {                                // no session has brought the WiFi up (yet)
+                    if (millis() - lastModeOff > 120000UL) { lastModeOff = millis(); requestNet(REQ_INDICES); }
+                } else if (millis() - lastWifi > 20000UL) { lastWifi = millis(); WiFi.reconnect(); }
+            }
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            continue;
+        }
+        if (!cfg.dxCall[0]) { dxState = 4; vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+        if (!cli.connected()) {
+            dxState = 1;
+            ln = 0;
+            dxNPend = 0;
+            if (!cli.connect(cfg.dxHost, cfg.dxPort, 6000) || !dxcLogin(cli)) {
+                cli.stop();
+                dxState = 3;
+                for (int i = 0; i < 15 && !dxcRestart && cfg.dxcOn; i++) vTaskDelay(pdMS_TO_TICKS(1000));   // try again in 15 s
+                continue;
+            }
+            dxState = 2;
+            lastPoll = 0;
+        }
+        int guard = 0;
+        while (cli.available() && guard++ < 800) {
+            const int c = dxcRead(cli);
+            if (c < 0) continue;
+            lastRx = millis();
+            if (c == '\n') {
+                line[ln] = '\0';
+                ln = 0;
+                DxSpot sp;
+                if (dxNPend < DX_KEEP && dxParse(line, sp)) dxPend[dxNPend++] = sp;
+            } else if (c != '\r' && ln < (int)sizeof(line) - 1) line[ln++] = (char)c;
+        }
+        if (dxNPend > 0 && (uint32_t)(millis() - lastRx) > 600) dxcCommit();     // the answer is complete
+        if (lastPoll == 0 || (uint32_t)(millis() - lastPoll) >= (uint32_t)cfg.dxInt * 1000UL) {
+            cli.print("sh/dx 30\r\n");
+            lastPoll = millis();
+            if (lastPoll == 0) lastPoll = 1;
+        }
+        vTaskDelay(pdMS_TO_TICKS(40));
+    }
+}
+
+// The 4 lines of the DX cluster page (once a second, only while the page is shown)
+static void dxcUiTick()
+{
+    static uint32_t last = 0;
+    if ((uint32_t)(millis() - last) < 1000) return;
+    last = millis();
+    if (lblDxc == nullptr || lv_obj_has_flag(lblDxc, LV_OBJ_FLAG_HIDDEN)) return;
+    DxSpot loc[DX_KEEP];
+    int n;
+    portENTER_CRITICAL(&g_mux);
+    n = g_dxN;
+    memcpy(loc, g_dx, n * sizeof(DxSpot));
+    portEXIT_CRITICAL(&g_mux);
+    const time_t now = time(nullptr);
+    struct tm tm;
+    gmtime_r(&now, &tm);
+    const int nowMin = tm.tm_hour * 60 + tm.tm_min;
+    const bool timeOk = timeIsValid(now);
+    static const char *const modeShort[3] = { "CW", "SSB", "DIG" };
+    char buf[400] = "";
+    int shown = 0;
+    for (int i = 0; i < n && shown < 4; i++) {
+        const DxSpot &sp = loc[i];
+        if (!((cfg.dxBands >> sp.band) & 1) || !((cfg.dxModes >> sp.mode) & 1)) continue;
+        const int spMin = (sp.hhmm / 100) * 60 + sp.hhmm % 100;
+        if (timeOk && (nowMin - spMin + 1440) % 1440 > (int)cfg.dxAge) continue;
+        const size_t len = strlen(buf);
+        snprintf(buf + len, sizeof(buf) - len, "%s%7.1f  %-9s %-3s %02d:%02dZ  %s", shown ? "\n" : "", sp.khz, sp.call, modeShort[sp.mode],
+                 sp.hhmm / 100, sp.hhmm % 100, sp.by);
+        shown++;
+    }
+    if (!shown) {
+        switch (dxState) {
+        case 4:  snprintf(buf, sizeof(buf), "Enter your callsign:\nlong press here ->\nDX cluster settings"); break;
+        case 3:  snprintf(buf, sizeof(buf), "DX cluster: no connection\nto %s:%d", cfg.dxHost, (int)cfg.dxPort); break;
+        case 2:  snprintf(buf, sizeof(buf), "No spots for the chosen bands,\nmodes and age"); break;
+        default: snprintf(buf, sizeof(buf), "DX cluster: connecting..."); break;
+        }
+    }
+    if (strcmp(buf, lv_label_get_text(lblDxc))) lv_label_set_text(lblDxc, buf);
+}
+
 void setup()
 {
     Serial.begin(115200);
@@ -4750,6 +5128,7 @@ void setup()
     // Background network task; first session: set the RTC and download all the data
 #if !DEBUG_NO_NET
     xTaskCreatePinnedToCore(netTask, "net", 16384, NULL, 1, &netTaskHandle, 0);
+    xTaskCreatePinnedToCore(dxcTask, "dxc", 8192, NULL, 1, NULL, 0);
     requestNet(REQ_NTP | REQ_IONO | REQ_INDICES | REQ_STORM);   // the first check also fills CAPE / LI and the weather (VOACAP: only when its page is shown)
 #endif
     bootStep("net task");
@@ -4821,6 +5200,7 @@ void loop()
     demoUpdate();
     updateAlert();
     maximTick();
+    dxcUiTick();
     updateDiag();
     stormProcessResult();
     topMidTick();

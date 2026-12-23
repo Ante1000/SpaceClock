@@ -1,0 +1,216 @@
+package app.spaceclock;
+
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.util.ArrayList;
+import java.util.Locale;
+
+/**
+ * DX cluster over telnet (only with "DX cluster page" ON). Logs in with the callsign from the settings and sends "sh/dx 30" every
+ * Config.dxInt seconds; the lines of the answer and the spots the cluster sends by itself are both read:
+ * "DX de SP1XYZ:  14025.0  DL1ABC  CW 599  1015Z JO90" or (answer of sh/dx) "14025.0  DL1ABC  23-Dec-2026 1015Z  CW <SP1XYZ>".
+ */
+final class DxCluster {
+    private static final int KEEP = 40;
+    private static final float[] LO = { 1800, 3500, 5250, 7000, 10100, 14000, 18068, 21000, 24890, 28000, 50000 };
+    private static final float[] HI = { 2000, 4000, 5450, 7300, 10150, 14350, 18168, 21450, 24990, 29700, 54000 };
+    private static final float[] FT8 = { 1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313 };
+    private static final float[] CW_TOP = { 1840, 3600, 5354, 7040, 10130, 14070, 18095, 21070, 24915, 28070, 50100 };
+
+    private final Model m;
+    private volatile boolean running;
+    private Thread thread;
+    private Socket sock;
+
+    DxCluster(Model m) { this.m = m; }
+
+    synchronized void start() {
+        if (running) return;
+        running = true;
+        thread = new Thread(this::loop, "dxcluster");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    synchronized void stop() {
+        running = false;
+        close();
+        if (thread != null) thread.interrupt();
+        thread = null;
+    }
+
+    private synchronized void close() {
+        try { if (sock != null) sock.close(); } catch (Exception e) { /* nothing */ }
+        sock = null;
+    }
+
+    // ---- parsing ----
+    static int bandOf(float k) {
+        for (int i = 0; i < LO.length; i++) if (k >= LO[i] && k <= HI[i]) return i;
+        return -1;
+    }
+
+    /** 0 = CW, 1 = SSB, 2 = digital: a mode word in the comment, otherwise the place in the band. */
+    private static int modeOf(String[] t, int from, float khz, int band) {
+        for (int i = from; i < t.length; i++) {
+            String w = t[i].toUpperCase(Locale.ENGLISH);
+            if (w.equals("CW")) return 0;
+            if (w.equals("SSB") || w.equals("USB") || w.equals("LSB") || w.equals("PHONE")) return 1;
+            if (w.equals("FT8") || w.equals("FT4") || w.equals("RTTY") || w.equals("FST4") || w.equals("MSK144") || w.equals("DIGI") || w.equals("WSPR")
+                || w.startsWith("PSK") || w.startsWith("JT")) return 2;
+        }
+        if (Math.abs(khz - FT8[band]) < 4f) return 2;
+        return khz < CW_TOP[band] ? 0 : 1;
+    }
+
+    static Model.Spot parse(String line) {
+        String[] t = line.trim().split("\\s+");
+        if (t.length < 4) return null;
+        int f = 0;
+        String by = "";
+        if (t[0].equalsIgnoreCase("DX") && t[1].equalsIgnoreCase("de")) {
+            by = t[2].replace(":", "");
+            f = (!t[2].contains(":") && t[3].equals(":")) ? 4 : 3;
+        }
+        if (f + 2 >= t.length) return null;
+        float khz;
+        try { khz = Float.parseFloat(t[f]); } catch (NumberFormatException e) { return null; }
+        if (khz < 1000f || khz > 60000f) return null;
+        String call = t[f + 1];
+        if (call.length() < 3 || call.length() > 12 || !call.matches(".*\\d.*")) return null;
+        int ti = -1;
+        for (int i = f + 2; i < t.length; i++) if (t[i].matches("\\d{4}[Zz]")) { ti = i; break; }
+        if (ti < 0) return null;
+        String last = t[t.length - 1];
+        if (by.isEmpty() && last.startsWith("<")) by = last.replace("<", "").replace(">", "");
+        int band = bandOf(khz);
+        if (band < 0) return null;
+        Model.Spot s = new Model.Spot();
+        s.khz = khz; s.call = call; s.by = by; s.hhmm = Integer.parseInt(t[ti].substring(0, 4)); s.band = band;
+        s.mode = modeOf(t, f + 2, khz, band);
+        return s;
+    }
+
+    // ---- telnet ----
+    private static int readByte(InputStream in) throws java.io.IOException {
+        return in.read();                                              // -1 = end of the stream; a timeout throws SocketTimeoutException
+    }
+
+    /** One data byte; the option negotiation (IAC ...) is answered with "I do not do any option" and dropped (-2 = nothing to return). */
+    private static int data(InputStream in, OutputStream out) throws java.io.IOException {
+        int c = readByte(in);
+        if (c != 255) return c;
+        int cmd = readByte(in);
+        if (cmd == 251 || cmd == 253) { int opt = readByte(in); out.write(new byte[] { (byte) 255, (byte) (cmd == 253 ? 252 : 254), (byte) opt }); out.flush(); }
+        else if (cmd == 252 || cmd == 254) readByte(in);
+        else if (cmd == 250) { int prev = 0, b; while ((b = readByte(in)) >= 0 && !(prev == 255 && b == 240)) prev = b; }
+        return -2;
+    }
+
+    private void commit(ArrayList<Model.Spot> pend) {
+        synchronized (m.spots) {
+            for (int i = pend.size() - 1; i >= 0; i--) {                // the answer is newest first: the oldest goes in first
+                Model.Spot n = pend.get(i);
+                boolean dup = false;
+                for (Model.Spot o : m.spots) if (o.hhmm == n.hhmm && Math.abs(o.khz - n.khz) < 0.05f && o.call.equals(n.call)) { dup = true; break; }
+                if (dup) continue;
+                m.spots.add(0, n);
+                while (m.spots.size() > KEEP) m.spots.remove(m.spots.size() - 1);
+            }
+        }
+        pend.clear();
+    }
+
+    private void loop() {
+        int cfgVersion = Config.version;
+        ArrayList<Model.Spot> pend = new ArrayList<>();
+        StringBuilder line = new StringBuilder();
+        long lastPoll = 0, lastRx = 0;
+        try {
+            while (running) {
+                long now = System.currentTimeMillis();
+                if (cfgVersion != Config.version) { cfgVersion = Config.version; close(); }       // the settings were saved: connect again
+                if (!Config.dxcOn || Config.blank(m, now)) { close(); m.dxState = 0; Thread.sleep(1000); continue; }
+                if (!m.online) { m.dxState = 1; Thread.sleep(2000); continue; }
+                if (Config.dxCall.trim().isEmpty()) { m.dxState = 4; Thread.sleep(1000); continue; }
+                if (sock == null) {
+                    m.dxState = 1;
+                    line.setLength(0);
+                    pend.clear();
+                    try {
+                        Socket s = new Socket();
+                        s.connect(new InetSocketAddress(Config.dxHost, Config.dxPort), 6000);
+                        s.setSoTimeout(300);
+                        synchronized (this) { sock = s; }
+                        if (!login(s)) throw new java.io.IOException("no login prompt");
+                        m.dxState = 2;
+                        lastPoll = 0;
+                    } catch (java.io.IOException e) {
+                        close();
+                        m.dxState = 3;
+                        for (int i = 0; i < 15 && running && cfgVersion == Config.version; i++) Thread.sleep(1000);   // try again in 15 s
+                        continue;
+                    }
+                }
+                Socket s = sock;
+                if (s == null) continue;
+                try {
+                    InputStream in = s.getInputStream();
+                    OutputStream out = s.getOutputStream();
+                    try {
+                        for (int guard = 0; guard < 4000; guard++) {
+                            int c = data(in, out);
+                            if (c == -1) throw new java.io.IOException("closed");
+                            if (c == -2) continue;
+                            lastRx = System.currentTimeMillis();
+                            if (c == '\n') {
+                                Model.Spot sp = parse(line.toString());
+                                line.setLength(0);
+                                if (sp != null && pend.size() < KEEP) pend.add(sp);
+                            } else if (c != '\r' && line.length() < 200) line.append((char) c);
+                        }
+                    } catch (java.net.SocketTimeoutException e) { /* nothing more to read now */ }
+                    if (!pend.isEmpty() && System.currentTimeMillis() - lastRx > 600) commit(pend);   // the answer is complete
+                    if (System.currentTimeMillis() - lastPoll >= Config.dxInt * 1000L) {
+                        out.write("sh/dx 30\r\n".getBytes("US-ASCII"));
+                        out.flush();
+                        lastPoll = System.currentTimeMillis();
+                    }
+                } catch (java.io.IOException e) {
+                    close();
+                    m.dxState = 3;
+                    Thread.sleep(5000);
+                }
+            }
+        } catch (InterruptedException e) {
+            // stopped
+        } finally {
+            close();
+        }
+    }
+
+    private boolean login(Socket s) throws java.io.IOException {
+        InputStream in = s.getInputStream();
+        OutputStream out = s.getOutputStream();
+        StringBuilder acc = new StringBuilder();
+        long t0 = System.currentTimeMillis();
+        while (System.currentTimeMillis() - t0 < 10000) {
+            try {
+                int c = data(in, out);
+                if (c == -1) return false;
+                if (c >= 0) acc.append((char) Character.toLowerCase(c));
+            } catch (java.net.SocketTimeoutException e) { /* wait on */ }
+            String a = acc.toString();
+            if (a.contains("login:") || a.contains("call:") || a.contains("callsign") || a.contains("your call")) {
+                out.write((Config.dxCall.trim().toUpperCase(Locale.ENGLISH) + "\r\n").getBytes("US-ASCII"));
+                out.flush();
+                try { Thread.sleep(1500); } catch (InterruptedException e) { return false; }
+                try { while (in.available() > 0) data(in, out); } catch (java.net.SocketTimeoutException e) { /* welcome text read */ }
+                return true;
+            }
+        }
+        return false;
+    }
+}

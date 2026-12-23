@@ -78,6 +78,10 @@ final class Model {
     // 0 = NCDXF beacon (taps on quarters 1 and 4: band down / up), 1 = ham radio maxims, 2 = DX cluster (reserved, empty; only if Config.dxcOn)
     volatile String[] maxims = new String[0];
     volatile int bottomPage = 0;
+    // DX cluster spots (newest first) and the state of the telnet connection: 0 off, 1 connecting, 2 connected, 3 failed, 4 no callsign
+    static final class Spot { float khz; String call = "", by = ""; int hhmm, band, mode; }
+    final java.util.ArrayList<Spot> spots = new java.util.ArrayList<>();
+    volatile int dxState = 0;
     volatile int maximIdx = -1;
     volatile long maximChangeMs = 0;                   // the UTC minute (ms / 60000) of the last maxim: a new one every minute, when the seconds pass 00
     final java.util.Random rnd = new java.util.Random();

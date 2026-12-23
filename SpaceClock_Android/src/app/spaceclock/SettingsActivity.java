@@ -37,6 +37,9 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     private EditText eLat, eLon, eUrl, ePower, eToa, eTz;
     private Spinner sSt1, sSt2, sEs, sMode, sOn, sOff, sTz;
     private CheckBox cStorm, cBlank, cDxc;
+    private TextView dxHeader;
+    private EditText eDxHost, eDxPort, eDxCall, eDxInt, eDxAge;
+    private final CheckBox[] cDxBand = new CheckBox[Config.DX_BAND.length], cDxMode = new CheckBox[Config.DX_MODE.length];
     private SeekBar sbBright;
     private final EditText[] eAbbr = new EditText[Config.VC_REGIONS], eName = new EditText[Config.VC_REGIONS];
     private final EditText[] eLa = new EditText[Config.VC_REGIONS], eLo = new EditText[Config.VC_REGIONS];
@@ -65,6 +68,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
 
         build();
         if (getIntent().getIntExtra("page", 0) == 1) sv.post(() -> sv.scrollTo(0, vcHeader.getTop() + box.getTop()));   // straight to the VOACAP section
+        if (getIntent().getIntExtra("page", 0) == 2) sv.post(() -> sv.scrollTo(0, dxHeader.getTop() + box.getTop()));   // straight to the DX cluster section
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
@@ -169,6 +173,39 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         TextView dxcWarn = label("Warning: the DX cluster needs a permanent internet connection.", 12, false);
         dxcWarn.setTextColor(0xFFFFC878);
         box.addView(dxcWarn);
+
+        dxHeader = section("DX cluster (telnet)");
+        box.addView(label("Cluster host", 14, false));
+        eDxHost = edit(Config.dxHost, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        box.addView(eDxHost);
+        box.addView(label("Port", 14, false));
+        eDxPort = edit(String.valueOf(Config.dxPort), InputType.TYPE_CLASS_NUMBER);
+        box.addView(eDxPort);
+        box.addView(label("Your callsign (the cluster asks for it to log in)", 14, false));
+        eDxCall = edit(Config.dxCall, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        box.addView(eDxCall);
+        box.addView(label("Update every [s], 10 ... 3600", 14, false));
+        eDxInt = edit(String.valueOf(Config.dxInt), InputType.TYPE_CLASS_NUMBER);
+        box.addView(eDxInt);
+        box.addView(label("Show spots not older than [min], 1 ... 720", 14, false));
+        eDxAge = edit(String.valueOf(Config.dxAge), InputType.TYPE_CLASS_NUMBER);
+        box.addView(eDxAge);
+        box.addView(label("Bands", 14, false));
+        for (int i = 0; i < cDxBand.length; i++) {
+            cDxBand[i] = new CheckBox(this);
+            cDxBand[i].setText(Config.DX_BAND[i]);
+            cDxBand[i].setTextColor(TEXT);
+            cDxBand[i].setChecked(((Config.dxBands >> i) & 1) != 0);
+            box.addView(cDxBand[i]);
+        }
+        box.addView(label("Modes", 14, false));
+        for (int i = 0; i < cDxMode.length; i++) {
+            cDxMode[i] = new CheckBox(this);
+            cDxMode[i].setText(Config.DX_MODE[i]);
+            cDxMode[i].setTextColor(TEXT);
+            cDxMode[i].setChecked(((Config.dxModes >> i) & 1) != 0);
+            box.addView(cDxMode[i]);
+        }
 
         section("Time zone (local time)");
         box.addView(label("Local time is taken from", 14, false));
@@ -315,6 +352,17 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         Config.esNA = sEs.getSelectedItemPosition() == 1;
         Config.stormOn = cStorm.isChecked();
         Config.dxcOn = cDxc.isChecked();
+        String host = eDxHost.getText().toString().trim();
+        if (!host.isEmpty()) Config.dxHost = host;
+        Config.dxCall = eDxCall.getText().toString().trim().toUpperCase(java.util.Locale.ENGLISH);
+        Config.dxPort = (int) num(eDxPort, Config.dxPort, 1, 65535);
+        Config.dxInt = (int) num(eDxInt, Config.dxInt, 10, 3600);
+        Config.dxAge = (int) num(eDxAge, Config.dxAge, 1, 720);
+        int bands = 0, modes = 0;
+        for (int i = 0; i < cDxBand.length; i++) if (cDxBand[i].isChecked()) bands |= 1 << i;
+        for (int i = 0; i < cDxMode.length; i++) if (cDxMode[i].isChecked()) modes |= 1 << i;
+        Config.dxBands = bands;
+        Config.dxModes = modes;
         Config.onHour = sOn.getSelectedItemPosition();
         Config.offHour = sOff.getSelectedItemPosition();
         Config.nightBlank = cBlank.isChecked();

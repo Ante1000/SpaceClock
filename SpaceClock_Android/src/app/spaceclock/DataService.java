@@ -28,8 +28,9 @@ final class DataService {
     private volatile boolean running;
     private volatile boolean forceReq;                          // the screen has just been shown again (unlock, app opened): download everything once
     private Thread thread;
+    private final DxCluster dx;
 
-    DataService(Model m) { this.m = m; }
+    DataService(Model m) { this.m = m; this.dx = new DxCluster(m); }
 
     synchronized void start() {
         if (running) return;
@@ -37,10 +38,12 @@ final class DataService {
         thread = new Thread(this::loop, "data");
         thread.setDaemon(true);
         thread.start();
+        dx.start();
     }
 
     synchronized void stop() {
         running = false;
+        dx.stop();
         if (thread != null) thread.interrupt();
         thread = null;
     }

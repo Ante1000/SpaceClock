@@ -53,6 +53,7 @@ final class SpaceView extends View {
             }
             else if (zone == Z_MID && m.topMode == 2) { longDone = true; m.aboutOpen = true; m.aboutEgg = true; m.aboutMs = System.currentTimeMillis(); invalidate(); }   // the bands page: the picture
             else if (zone == Z_MID && m.topMode == 3) { longDone = true; openSettings(1); }                  // VOACAP settings
+            else if (zone == Z_BAR_MID && Config.dxcOn && m.bottomPage == 2 && !Config.bottomCombined) { longDone = true; openSettings(2); }   // the DX cluster page: its settings
             else if (zone == Z_BAR_MID) {                                                                      // two pages <-> one combined page
                 longDone = true;
                 Config.bottomCombined = !Config.bottomCombined;

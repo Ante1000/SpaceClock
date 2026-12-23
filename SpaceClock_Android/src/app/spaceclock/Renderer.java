@@ -87,6 +87,24 @@ final class Renderer {
         for (int i = 0; i < s.length(); i++) { c.drawText(s.substring(i, i + 1), tx, by, p); tx += adv[i] + extra; }
     }
 
+    /** A small WiFi mark (three arcs and a dot), orange, centred on (cx, cy). */
+    private void drawWifi(Canvas c, float cx, float cy) {
+        p.setColor(UNIT);
+        p.setStyle(Paint.Style.FILL);
+        c.drawCircle(cx, cy + 4, 1.2f, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.2f);
+        for (int r = 3; r <= 8; r += 2) {
+            Path path = new Path();
+            for (int a = -135; a <= -45; a += 15) {
+                float x = cx + (float) (r * Math.cos(Math.toRadians(a))), y = cy + 4 + (float) (r * Math.sin(Math.toRadians(a)));
+                if (a == -135) path.moveTo(x, y); else path.lineTo(x, y);
+            }
+            c.drawPath(path, p);
+        }
+        p.setStyle(Paint.Style.FILL);
+    }
+
     /** A small aeroplane (no network), pointing right, centred on (cx, cy). */
     private void drawPlane(Canvas c, float cx, float cy) {
         final float[][] up = { { 6, 0 }, { 2, -1.2f }, { -1, -5.5f }, { -2.6f, -5.5f }, { -1.6f, -1.2f }, { -4.5f, -0.9f }, { -5.5f, -2.8f }, { -6.8f, -2.8f }, { -6, 0 } };
@@ -200,7 +218,8 @@ final class Renderer {
             String net = m.netText == null ? "" : m.netText;
             if (net.isEmpty()) net = warning(now);                                // ENTER POSITION / CHOOSE IONOSOND take turns when nothing is loading
             if (!m.online) drawPlane(c, 46, 158);                                 // no network: the messages start to the right of the aeroplane
-            text(c, net, m.online ? 40 : 58, 157, 8, UNIT, 0, 230);               // LOADING... / OK / errors, orange like "MHz"
+            else if (Config.dxcOn) drawWifi(c, 46, 158);                          // the permanent connection of the DX cluster mode is up
+            text(c, net, (m.online && !Config.dxcOn) ? 40 : 58, 157, 8, UNIT, 0, 230);               // LOADING... / OK / errors, orange like "MHz"
             // the blue dot instead of the blue LED of the Freenove board: a short flash every 2 s in the storm mode
             boolean stormOn = (m.stormMode && m.stormMax > 0) || Demo.stormPhase(m, now);
             if (stormOn && now % 2000L < 150L) {
@@ -386,12 +405,47 @@ final class Renderer {
             if (m.maximIdx >= 0 && m.maximIdx < m.maxims.length) drawMaxim(c, m.maxims[m.maximIdx]);
             return;
         }
-        if (m.bottomPage != 0) return;                                                // page 2: the DX cluster (reserved, empty)
+        if (m.bottomPage == 2) { drawDx(c, m, now); return; }                         // page 2: the DX cluster
+        if (m.bottomPage != 0) return;
         text(c, Ncdxf.BAND[b], 30, 180, 16, VALUE, 0, 110);                       // bold = drawn twice, 1 px apart
         text(c, Ncdxf.BAND[b], 31, 180, 16, VALUE, 0, 110);
         text(c, Ncdxf.CALL[idx], 139, 174, 26, OK, 2, 150);
         text(c, Ncdxf.FREQ[b], 30, 210, 12, BLUE_CAP, 0, 90);
         text(c, Ncdxf.QTH[idx], 119, 210, 12, VALUE, 2, 170);
+    }
+
+    /** The DX cluster page: the 4 newest spots that pass the band / mode / age filters (frequency, call, mode, time, spotter). */
+    private void drawDx(Canvas c, Model m, long now) {
+        Calendar u = Luf.utc(now);
+        int nowMin = u.get(Calendar.HOUR_OF_DAY) * 60 + u.get(Calendar.MINUTE);
+        java.util.ArrayList<Model.Spot> list;
+        synchronized (m.spots) { list = new java.util.ArrayList<>(m.spots); }
+        final String[] modeShort = { "CW", "SSB", "DIG" };
+        int shown = 0;
+        for (Model.Spot s : list) {
+            if (shown >= 4) break;
+            if (((Config.dxBands >> s.band) & 1) == 0 || ((Config.dxModes >> s.mode) & 1) == 0) continue;
+            int spMin = (s.hhmm / 100) * 60 + s.hhmm % 100;
+            if ((nowMin - spMin + 1440) % 1440 > Config.dxAge) continue;
+            float y = 172 + shown * 14;
+            text(c, String.format(Locale.ENGLISH, "%.1f", s.khz), 24, y, 12, VALUE, 2, 54);
+            text(c, s.call, 86, y, 12, OK, 0, 80);
+            text(c, modeShort[s.mode], 170, y, 12, BLUE_CAP, 0, 30);
+            text(c, String.format(Locale.ENGLISH, "%02d:%02dZ", s.hhmm / 100, s.hhmm % 100), 204, y, 12, VALUE, 0, 44);
+            text(c, s.by, 252, y, 12, UNIT, 0, 46);
+            shown++;
+        }
+        if (shown == 0) {
+            String[] msg;
+            switch (m.dxState) {
+                case 4: msg = new String[] { "Enter your callsign:", "long press here ->", "DX cluster settings" }; break;
+                case 3: msg = new String[] { "DX cluster: no connection", "to " + Config.dxHost + ":" + Config.dxPort }; break;
+                case 2: msg = new String[] { "No spots for the chosen bands,", "modes and age" }; break;
+                default: msg = new String[] { "DX cluster: connecting..." }; break;
+            }
+            float y = 172 + (56 - msg.length * 14) / 2f;
+            for (String l : msg) { text(c, l, 24, y, 12, VALUE, 1, 272); y += 14; }
+        }
     }
 
     /** A maxim in 12 px italics, at most 2 rows (greedy word wrap), centred, yellow: the combined view. */
@@ -625,7 +679,7 @@ final class Renderer {
             sfi > 0 ? String.valueOf(sfi) : "--",
             ssn >= 0 ? String.valueOf(ssn) : "--",
             !Float.isNaN(bz) ? String.format(Locale.ENGLISH, "%.1f", bz) : "--",
-            !xr.isEmpty() ? (xr.endsWith(".0") ? xr.substring(0, xr.length() - 2) : xr) : "--" };     // "B2.0" is shown as "B2"
+            !xr.isEmpty() ? (xr.indexOf('.') > 0 ? xr.substring(0, xr.indexOf('.')) : xr) : "--" };     // the class as a whole number: "B2.5" is shown as "B2"
         boolean[] high = { k >= 5, sfi > 0 && sfi >= sfiLimit(now), ssn >= 0 && ssn >= snLimit(now),
                            !Float.isNaN(bz) && bz <= -5f, xrayHigh(xr) };
         boolean hideCap4 = !xr.isEmpty() && (xr.charAt(0) == 'X' || xr.charAt(0) == 'x');   // an X-class flare: only the reading

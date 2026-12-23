@@ -53,6 +53,11 @@ final class Config {
     static final long WAKE_MS = 30000L;
     /** true: the (still empty) DX cluster page joins the loop of the bottom field pages (Settings; needs a permanent internet connection). */
     static volatile boolean dxcOn = false;
+    // DX cluster (telnet): host, port, the callsign used to log in, poll period [s], max spot age [min], bands (bit i: 160 80 60 40 30 20 17 15 12 10 6 m), modes (bit 0 CW, 1 SSB, 2 digital)
+    static volatile String dxHost = "dxc.ve7cc.net", dxCall = "";
+    static volatile int dxPort = 23, dxInt = 60, dxAge = 30, dxBands = 0x7FF, dxModes = 7;
+    static final String[] DX_BAND = { "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m" };
+    static final String[] DX_MODE = { "CW", "SSB", "Digital" };
 
     /** True when the local hour of the time ms lies inside the active window (the window may wrap over midnight; on == off: always). */
     static boolean inWindow(long ms) {
@@ -97,6 +102,13 @@ final class Config {
         esNA = p.getBoolean("esNA", esNA);
         stormOn = p.getBoolean("stormOn", stormOn);
         dxcOn = p.getBoolean("dxcOn", dxcOn);
+        dxHost = p.getString("dxHost", dxHost);
+        dxCall = p.getString("dxCall", dxCall);
+        dxPort = p.getInt("dxPort", dxPort);
+        dxInt = p.getInt("dxInt", dxInt);
+        dxAge = p.getInt("dxAge", dxAge);
+        dxBands = p.getInt("dxBands", dxBands);
+        dxModes = p.getInt("dxModes", dxModes);
         onHour = p.getInt("onHour", onHour);
         offHour = p.getInt("offHour", offHour);
         nightBlank = p.getBoolean("nightBlank", nightBlank);
@@ -117,6 +129,7 @@ final class Config {
         SharedPreferences.Editor e = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit();
         e.putFloat("lat", (float) lat).putFloat("lon", (float) lon).putBoolean("posSet", posSet).putBoolean("tzCustom", tzCustom).putInt("tzOff", tzOffsetMin).putString("st1", stPrimary).putString("st2", stBackup);
         e.putBoolean("esNA", esNA).putBoolean("stormOn", stormOn).putBoolean("dxcOn", dxcOn);
+        e.putString("dxHost", dxHost).putString("dxCall", dxCall).putInt("dxPort", dxPort).putInt("dxInt", dxInt).putInt("dxAge", dxAge).putInt("dxBands", dxBands).putInt("dxModes", dxModes);
         e.putInt("onHour", onHour).putInt("offHour", offHour).putBoolean("nightBlank", nightBlank).putInt("brightness", brightness);
         e.putString("vcUrl", vcUrl).putInt("vcPower", vcPower).putInt("vcMode", vcMode).putFloat("vcToa", vcToa);
         for (int i = 0; i < VC_REGIONS; i++)
