@@ -374,6 +374,7 @@ static const char *HTTP_USER_AGENT  = "ESP32-SpaceClock";
 #define RTC_TEMP_REF_C  38.0f
 #define RTC_TEMP_COEF   1.0f                     // ms per degree C per hour
 
+#define STATS_CYCLE_MS  500                      // hold on the indices row: the row cycles (all / without SN / without B / without both)
 #define LONG_PRESS_MS   600                      // long press threshold on the clock
 #define DIAG_TIMEOUT_MS 60000                    // diagnostic mode ends after this long without a touch
 #define DIAG_PRESS_MS   1000                     // long press in the top right corner: diagnostic mode on / off
@@ -4899,6 +4900,7 @@ static void handleTouch()
     static int      pressY      = 0;
     static Zone     zone        = Z_NONE;
     static uint32_t lastTouchMs = 0;
+    static bool     statsCycled = false;        // the indices row was cycled during this touch
 
     int x = 0, y = 0;
     const bool     down  = readTouch(&x, &y);
@@ -4936,6 +4938,14 @@ static void handleTouch()
         pressX      = x;
         pressY      = y;
         longHandled = false;
+        statsCycled = false;
+    }
+
+    if (down && !demoActive && !diagMode && !statsCycled && zone == Z_STATS && (uint32_t)(nowMs - pressMs) >= STATS_CYCLE_MS) {
+        statsCycled = true;                          // 0.5 s on the indices row: all -> without SN -> without B -> without SN and B, at once (not when the finger is lifted)
+        statMode = (statMode + 1) & 3;
+        statsApplyMode();
+        saveDisplayFlags();
     }
 
     if (down && !longHandled && !demoActive) {
@@ -4951,6 +4961,7 @@ static void handleTouch()
             lufAltUntilMs = nowMs + LUF_ALT_MS;
         } else if ((zone == Z_STATS || (topZone && !upper)) && !diagMode && !stormMode && held >= DEMO_PRESS_MS) {   // demo (the indices row)
             longHandled = true;
+            if (statsCycled) { statMode = (statMode + 3) & 3; statsApplyMode(); saveDisplayFlags(); }   // the demo (5 s): the cycle of the first 0.5 s is taken back
             demoStart();
         } else if (zone == Z_MID && upper && !diagMode && held >= VC_PRESS_MS) {
             longHandled = true;
@@ -5008,12 +5019,6 @@ static void handleTouch()
                 logoHandsUpdate();
                 logoDigitalUpdate(true);
             }                                       // bands page: nothing
-        } else if (zone == Z_STATS) {
-            if (nowMs - pressMs >= LONG_PRESS_MS) {  // a longer press on the indices row: all -> without SN -> without B -> without SN and B
-                statMode = (statMode + 1) & 3;
-                statsApplyMode();
-                saveDisplayFlags();
-            }                                       // (5 s = the demo, see above)
         } else if (zone == Z_CLOCK) {
             useLocal = !useLocal;                   // UTC <-> local time
         } else if (zone == Z_BAR_LEFT) {
@@ -5075,6 +5080,8 @@ static int dxModeOf(char *const *tok, int from, int to, float khz, int band, uin
     }
     static const float ft8[DX_BANDS]  = { 0, 1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313, 70154, 144174, 0, 432174, 0 };
     static const float cwTop[DX_BANDS] = { 1800, 1840, 3600, 5354, 7040, 10130, 14070, 18095, 21070, 24915, 28070, 50100, 70100, 144100, 222100, 432100, 0 };
+    static const float ft4[DX_BANDS]  = { 0, 0, 3575, 0, 7047.5f, 10140, 14080, 18104, 21140, 24919, 28180, 50318, 0, 144170, 0, 0, 0 };
+    if (ft4[band] > 0 && fabsf(khz - ft4[band]) < 1.5f) { *sub = 0; return 2; }          // the usual FT4 frequency (the cluster spots of the digital modes carry no mode word)
     if (ft8[band] > 0 && fabsf(khz - ft8[band]) < 4.0f) { *sub = 1; return 2; }          // the usual FT8 frequency
     return khz < cwTop[band] ? 0 : 1;
 }

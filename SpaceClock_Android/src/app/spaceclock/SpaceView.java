@@ -26,6 +26,8 @@ final class SpaceView extends View {
 
     final Runnable tick;
     final Runnable longPress;
+    final Runnable statCycle;                     // 0.5 s on the indices row: the row cycles at once
+    boolean statsCycled;
 
     final Runnable redraw = () -> invalidate();
     private static final int LONG_BAR_MS = 1000;      // long press on the middle of the bottom field: two pages <-> one combined page
@@ -37,6 +39,9 @@ final class SpaceView extends View {
         this.r = r;
         // lambdas, not anonymous classes: d8 8.2 fails on the MethodParameters attribute that javac 21 writes for them
         tick = this::onTick;
+        statCycle = () -> {
+            if (zone == Z_STATS && !Demo.active(m)) { statsCycled = true; Config.statMode = (Config.statMode + 1) & 3; Config.saveFlags(getContext()); invalidate(); }
+        };
         longPress = () -> {
             if (zone == Z_CLOCK) {                                                                            // the hours: SAN <-> normal digits; the minutes / seconds: HH:MM:SS <-> HH:MM on both digital clocks
                 longDone = true;
@@ -62,7 +67,7 @@ final class SpaceView extends View {
                 if (Config.bottomCombined) m.maximPick(System.currentTimeMillis());
                 Config.saveFlags(getContext());
                 invalidate();
-            } else if (zone == Z_STATS && !Demo.active(m)) { longDone = true; m.demoStartMs = System.currentTimeMillis(); invalidate(); }   // demo of the warnings
+            } else if (zone == Z_STATS && !Demo.active(m)) { longDone = true; if (statsCycled) { Config.statMode = (Config.statMode + 3) & 3; Config.saveFlags(getContext()); } m.demoStartMs = System.currentTimeMillis(); invalidate(); }   // demo of the warnings
         };
     }
 
@@ -107,7 +112,7 @@ final class SpaceView extends View {
     }
 
     void startTicks() { h.removeCallbacks(tick); h.post(tick); }
-    void stopTicks() { h.removeCallbacks(tick); h.removeCallbacks(longPress); h.removeCallbacks(redraw); }
+    void stopTicks() { h.removeCallbacks(tick); h.removeCallbacks(longPress); h.removeCallbacks(statCycle); h.removeCallbacks(redraw); }
 
     @Override protected void onDraw(Canvas c) {
         m.nowMs = System.currentTimeMillis();
@@ -143,13 +148,17 @@ final class SpaceView extends View {
                         / Math.min(getWidth() / (float) Renderer.W, getHeight() / (float) Renderer.H);
                 longDone = false;
                 downMs = System.currentTimeMillis();
+                statsCycled = false;
                 h.removeCallbacks(longPress);
+                h.removeCallbacks(statCycle);
                 if (m.aboutOpen) return true;                                                  // About: only a tap (closes it)
+                if (zone == Z_STATS) h.postDelayed(statCycle, 500);                            // the indices row cycles after 0.5 s of touching
                 int delay = (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : zone == Z_BAR_MID ? LONG_BAR_MS : zone == Z_STATS ? (int) Demo.PRESS_MS : LONG_MID_MS;
                 h.postDelayed(longPress, delay);
                 return true;
             case MotionEvent.ACTION_UP:
                 h.removeCallbacks(longPress);
+                h.removeCallbacks(statCycle);
                 if (ignoreTouch) { ignoreTouch = false; return true; }
                 if (!longDone) {
                     if (m.aboutOpen) { m.aboutOpen = false; m.aboutEgg = false; invalidate(); return true; }       // any tap closes About (there is no x there)
@@ -161,9 +170,6 @@ final class SpaceView extends View {
                     else if (zone == Z_MID && m.topMode == 3) { m.vcSwitchMs = System.currentTimeMillis(); m.vcNext(m.vcSwitchMs); }   // the next region
                     else if (zone == Z_GEAR) openSettings(0);
                     else if (zone == Z_ABOUT) { m.aboutOpen = true; m.aboutMs = System.currentTimeMillis(); }
-                    else if (zone == Z_STATS) {                                                 // a longer press on the indices row: all -> without SN -> without B -> without both (5 s = the demo)
-                        if (System.currentTimeMillis() - downMs >= LONG_MS) { Config.statMode = (Config.statMode + 1) & 3; Config.saveFlags(getContext()); }
-                    }
                     else if (zone == Z_CLOCK) m.useLocal = !m.useLocal;                       // UTC <-> local time
                     else if (zone == Z_BAR_L && Config.dxcOn && m.bottomPage == 2) m.dxPageStep(+1, System.currentTimeMillis());   // DX spots: back in the history
                     else if (zone == Z_BAR_R && Config.dxcOn && m.bottomPage == 2) m.dxPageStep(-1, System.currentTimeMillis());   // DX spots: towards the present
@@ -175,6 +181,7 @@ final class SpaceView extends View {
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 h.removeCallbacks(longPress);
+                h.removeCallbacks(statCycle);
                 ignoreTouch = false;
                 return true;
             default:

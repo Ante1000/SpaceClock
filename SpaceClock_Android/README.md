@@ -36,7 +36,7 @@ a **settings** screen and **About**.
 | tap the clock | UTC <-> local time |
 | long press the hours of the clock | SAN digits <-> normal digits |
 | long press the minutes or seconds of the clock | `HH:MM:SS` <-> `HH:MM` on both digital clocks |
-| hold the K / SFI / SN / B / X row for about 1 s | the row loops: all -> without SN -> without B -> without SN and B (saved) |
+| hold the K / SFI / SN / B / X row for 0.5 s (it changes while you hold) | the row loops: all -> without SN -> without B -> without SN and B (saved) |
 | hold the K / SFI / SN / B / X row for 5 s | demo of the alerts and the storm warnings |
 | tap the gear (left, above the lower line) | settings |
 | tap the `?` (right, above the lower line) | About (any tap closes it) |
