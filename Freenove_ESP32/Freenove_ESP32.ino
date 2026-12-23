@@ -439,8 +439,8 @@ static const lv_coord_t UI_H = 240;
 
 #define CAPTION_X_ADJ 8                         // px: moves the LUF / MUF captions (together with their "MHz") to the right
 #define READING_X_ADJ 3                         // px: moves the big LUF / MUF readings to the left
-#define UNIT_X_ADJ    2                         // px: moves the small "MHz" to the right (relative to the caption)
-#define UNIT_Y_ADJ    12                        // px: moves the small "MHz" down (+) / up (-) against the LUF / MUF captions
+#define UNIT_X_ADJ    3                         // px: moves the small "MHz" to the right (relative to the caption)
+#define UNIT_Y_ADJ    25                        // px: moves the small "MHz" down (+) / up (-) against the LUF / MUF captions
 #define FONT_TINY     (&lv_font_montserrat_8)   // "MHz" behind the LUF / MUF captions
 #define FONT_CAPTION  (&lv_font_montserrat_10)  // LUF / MUF / K / SFI captions
 #define FONT_LUFCAP   (&lv_font_montserrat_12)  // the blue LUF / MUF captions (one size above FONT_CAPTION)
