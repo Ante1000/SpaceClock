@@ -103,7 +103,7 @@ everything is stored in flash and survives a restart. Leaving the menu repeats t
 | Screen / data ON from, Screen OFF from | local hours (default 07:00 and 01:00): data are downloaded from the ON hour to midnight, the screen is dark from the OFF hour to the ON hour |
 | E sporadic alert | Europe (`EsEU`) or North America |
 | Storm alert | ON / OFF (OFF switches off the storm mode and warnings; the weather is still downloaded from the same request) |
-| DX spots page | ON / OFF: adds the DX spots page (the 4 newest spots) to the loop of the bottom field. While the DX spots page is shown (and for 5 minutes after you leave it) the WiFi stays connected (a small orange WiFi mark appears right of the gear) and the cluster is read over telnet; after that the WiFi is switched off and used only in the usual short sessions, until you open the page again; a warning is shown under the row |
+| DX spots page | ON / OFF: adds the DX spots page (the 4 newest spots) to the loop of the bottom field. While the DX spots page is shown (and for 5 minutes after you leave it) the WiFi stays connected and the cluster is read over telnet; after that the WiFi is switched off and used only in the usual short sessions, until you open the page again; a warning is shown under the row |
 
 In every settings menu the buttons are: first page `OK` + `next >`, pages between `< prev` + `next >`, last page `< prev` + `OK`.
 

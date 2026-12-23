@@ -645,7 +645,7 @@ static bool dxLive() { return cfg.dxcOn && dxSeenMs != 0 && (uint32_t)(millis() 
 static uint32_t  dxPageMs = 0;                  // last touch of the history (it returns to page 0 after 60 s)
 static bool      dxUiForce = false;             // redraw the DX spots page at once
 static lv_obj_t *lblDxP;                        // DX spots page: the small page number (0 ... 9) at the right edge
-static lv_obj_t *lblWifi;                       // small orange WiFi mark right of the gear: the permanent internet connection (DX cluster) is up
+static lv_obj_t *lblWifi;                       // small orange WiFi mark right of the gear: shown while the WiFi is connected
 static bool      stormCardVisible = false;      // the storm warning covers the bottom field right now
 static int       maximIdx = -1;
 static uint32_t  maximChangeMs = 0;
@@ -3635,9 +3635,9 @@ static void netStatusTick()
         }
     }
     if (strcmp(buf, shown)) { strcpy(shown, buf); lv_label_set_text(lblNetStat, buf); }
-    {   // the WiFi mark: the permanent connection of the DX cluster mode is up
+    {   // the WiFi mark: shown whenever the WiFi is really connected (a short session or the permanent DX spots connection)
         static bool markOn = false;
-        const bool on = dxLive() && WiFi.status() == WL_CONNECTED;
+        const bool on = WiFi.status() == WL_CONNECTED;
         if (on != markOn) { markOn = on; lv_label_set_text(lblWifi, on ? LV_SYMBOL_WIFI : ""); }
     }
 }
