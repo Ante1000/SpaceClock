@@ -657,13 +657,16 @@ final class Renderer {
         String sky = fresh ? Parse.wmoText(m.wxWmo) : "";
         final int GAP = 5, ARROW_W = 9;
         float wT = width(temp, 12), wP = width(press, 12), wS = width(sky, 12);
-        float wTr = tr == 2 ? 0 : tr == 0 ? width("-", 12) : ARROW_W;
+        float wTr = tr == 2 ? 0 : ARROW_W;
         float total = wT + wP + wTr + wS + 3 * GAP;             // four items, as in the row on the Freenove (an empty one still takes a gap)
         float x = 96 + (128 - total) / 2f;
         text(c, temp, x, 36, 12, VALUE, 0, wT); x += wT + GAP;
         text(c, press, x, 36, 12, VALUE, 0, wP); x += wP + GAP;
-        if (tr == 0) text(c, "-", x, 36, 12, VALUE, 0, wTr);
-        else if (tr != 2) {                                       // a small filled triangle: up = rising (green), down = falling (orange)
+        if (tr == 0) {                                            // no change: a thick bar (9 x 3 px)
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(VALUE);
+            c.drawRect(x, 36 + 7.5f - 1.5f, x + ARROW_W, 36 + 7.5f + 1.5f, p);
+        } else if (tr != 2) {                                       // a small filled triangle: up = rising (green), down = falling (orange)
             Path path = new Path();
             float ty = 36 + 7.5f;
             if (tr == 1) { path.moveTo(x, ty + 4); path.lineTo(x + ARROW_W, ty + 4); path.lineTo(x + ARROW_W / 2f, ty - 5); }

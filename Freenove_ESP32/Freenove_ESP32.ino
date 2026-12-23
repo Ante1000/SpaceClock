@@ -2425,20 +2425,25 @@ static lv_obj_t *mkRowLabel(lv_obj_t *row, const lv_font_t *font, uint32_t color
     return l;
 }
 
-// The pressure trend: a small filled triangle (up = rising, down = falling); "-" (a label) means no change
+// The pressure trend: a small filled triangle (up = rising, down = falling); a thick bar means no change
 static void wxTriDrawCb(lv_event_t *e)
 {
     lv_obj_t *obj = lv_event_get_target(e);
     lv_area_t a;
     lv_obj_get_coords(obj, &a);
     const int cx = (a.x1 + a.x2) / 2, cy = (a.y1 + a.y2) / 2;
-    lv_point_t pts[3];
-    if (wxTriDir > 0) { pts[0] = { (lv_coord_t)(cx - 4), (lv_coord_t)(cy + 3) }; pts[1] = { (lv_coord_t)(cx + 4), (lv_coord_t)(cy + 3) }; pts[2] = { (lv_coord_t)cx, (lv_coord_t)(cy - 4) }; }
-    else              { pts[0] = { (lv_coord_t)(cx - 4), (lv_coord_t)(cy - 3) }; pts[1] = { (lv_coord_t)(cx + 4), (lv_coord_t)(cy - 3) }; pts[2] = { (lv_coord_t)cx, (lv_coord_t)(cy + 4) }; }
     lv_draw_rect_dsc_t d;
     lv_draw_rect_dsc_init(&d);
     d.bg_color = lv_obj_get_style_bg_color(obj, LV_PART_MAIN);
     d.bg_opa = LV_OPA_COVER;
+    if (wxTriDir == 0) {                                          // no change: a thick bar (9 x 3 px)
+        lv_area_t bar = { (lv_coord_t)(cx - 4), (lv_coord_t)(cy - 1), (lv_coord_t)(cx + 4), (lv_coord_t)(cy + 1) };
+        lv_draw_rect(lv_event_get_draw_ctx(e), &d, &bar);
+        return;
+    }
+    lv_point_t pts[3];
+    if (wxTriDir > 0) { pts[0] = { (lv_coord_t)(cx - 4), (lv_coord_t)(cy + 3) }; pts[1] = { (lv_coord_t)(cx + 4), (lv_coord_t)(cy + 3) }; pts[2] = { (lv_coord_t)cx, (lv_coord_t)(cy - 4) }; }
+    else              { pts[0] = { (lv_coord_t)(cx - 4), (lv_coord_t)(cy - 3) }; pts[1] = { (lv_coord_t)(cx + 4), (lv_coord_t)(cy - 3) }; pts[2] = { (lv_coord_t)cx, (lv_coord_t)(cy + 4) }; }
     lv_draw_polygon(lv_event_get_draw_ctx(e), &d, pts, 3);
 }
 
@@ -3573,10 +3578,10 @@ static void topMidTick()
     const int tr = (fresh && wxPress > 0) ? pressureTrend() : 2;
     if (tr != lastTr) {
         lastTr = tr;
-        lv_label_set_text(lblWxTr, tr == 0 ? "-" : "");
-        if (tr == 1 || tr == -1) {
+        lv_label_set_text(lblWxTr, "");
+        if (tr == 1 || tr == -1 || tr == 0) {
             wxTriDir = tr;
-            lv_obj_set_style_bg_color(wxTri, lv_color_hex(tr == 1 ? COL_OK : COL_WARN), LV_PART_MAIN);
+            lv_obj_set_style_bg_color(wxTri, lv_color_hex(tr == 1 ? COL_OK : tr == -1 ? COL_WARN : COL_VALUE), LV_PART_MAIN);
             lv_obj_clear_flag(wxTri, LV_OBJ_FLAG_HIDDEN);
             lv_obj_invalidate(wxTri);
         } else lv_obj_add_flag(wxTri, LV_OBJ_FLAG_HIDDEN);
