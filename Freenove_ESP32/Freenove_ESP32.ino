@@ -2267,7 +2267,7 @@ static void bottomToggleCombined()
     lv_obj_invalidate(lv_scr_act());
 }
 
-// A new maxim every 20 s (at the seconds 00, 20 and 40), 150 ms after the NCDXF beacon has changed
+// A new maxim every 20 s (at the seconds 00, 20 and 40), 300 ms after the NCDXF beacon has changed
 static void maximTick()
 {
     static time_t   lastSlot = (time_t)-1;
@@ -2276,7 +2276,7 @@ static void maximTick()
     const time_t now = time(nullptr);
     if (!timeIsValid(now)) return;
     const time_t slot = now / 20;
-    if (slot != lastSlot) { lastSlot = slot; pending = true; dueMs = millis() + 150; }
+    if (slot != lastSlot) { lastSlot = slot; pending = true; dueMs = millis() + 300; }
     if (pending && (int32_t)(millis() - dueMs) >= 0) {
         pending = false;
         if (bottomCombined || bottomPage == 1) maximPick();
@@ -2341,7 +2341,7 @@ static void applyTopMid()
     const bool bigDate = dateOnly && !dateUS;                              // the US order (MM/DD/YYYY) is wider: it keeps the smaller font so that it clears LUF / MUF
     lv_obj_set_style_text_font(lblDate, bigDate ? FONT_STAT : FONT_UNIT, 0);
     lv_obj_set_style_text_letter_space(lblDate, bigDate ? 2 : 1, 0);       // the digits of the date are not squeezed together
-    lv_obj_set_y(lblDate, bigDate ? 23 : (dateOnly ? 24 : 16));
+    lv_obj_set_y(lblDate, bigDate ? 20 : (dateOnly ? 21 : 16));
     setHidden(bandRow[0], !(show && topMode == TM_BANDS));
     setHidden(bandRow[1], !(show && topMode == TM_BANDS));
     setHidden(chartBox,    !(ch && data));
