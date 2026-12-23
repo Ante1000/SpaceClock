@@ -2635,12 +2635,6 @@ static void buildUi()
 
     sepA = mkSep();
     sepB = mkSep();
-    {   // TEST: a line between the top touch field (LUF / MUF / date) and the indices row below it
-        lv_obj_t *t = inNormal(mkSep());
-        lv_obj_set_size(t, STATS_X1 - STATS_X0, 1);
-        lv_obj_set_pos(t, STATS_X0, ZONE_STATS_Y0);
-        lv_obj_set_style_bg_color(t, lv_color_hex(COL_HIGH), 0);
-    }
     bootStep("ui: capsule");
 
     // ---- top row: LUF - MUF  MHz ----
@@ -2795,6 +2789,13 @@ static void buildUi()
     lv_obj_set_style_text_align(lblStorm, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_add_flag(cardStorm, LV_OBJ_FLAG_HIDDEN);
 
+    {   // TEST: the real lower edge of the top touch field (ZONE_TOP_H): LUF / MUF / date and the page buttons above it, the indices below it down to the blue line (ZONE_STATS_Y1)
+        lv_obj_t *t = inNormal(mkSep());
+        lv_obj_set_size(t, UI_W - 2 * 22, 2);
+        lv_obj_set_pos(t, 22, ZONE_TOP_H);
+        lv_obj_set_style_bg_color(t, lv_color_hex(COL_HIGH), 0);
+        lv_obj_move_foreground(t);
+    }
     applyView();
 }
 
