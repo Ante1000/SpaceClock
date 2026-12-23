@@ -50,6 +50,11 @@ final class Luf {
         return ceiling((float) est, mufd, fof2);
     }
 
+    /** True between dusk and dawn at the QTH: the sun is below the horizon (zenith > 90.83 deg). */
+    static boolean dark(long nowMs) {
+        return zenithRad((float) Config.lat, (float) Config.lon, utc(nowMs)) > 1.4208f;
+    }
+
     /** Solar zenith angle [rad] (NOAA approximation, about 1 degree). */
     static float zenithRad(float latDeg, float lonDeg, Calendar u) {
         final float hours = u.get(Calendar.HOUR_OF_DAY) + u.get(Calendar.MINUTE) / 60.0f + u.get(Calendar.SECOND) / 3600.0f;

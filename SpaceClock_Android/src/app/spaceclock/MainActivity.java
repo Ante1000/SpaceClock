@@ -56,12 +56,33 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean brightDark = false;
+
+    /** The app brightness (or the system one), multiplied by 0.8 between dusk and dawn. Called when the app resumes and when dusk / dawn passes. */
+    void applyBrightness() {
+        brightDark = Luf.dark(System.currentTimeMillis());
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        float b = Config.brightness > 0 ? Config.brightness / 100f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;   // the app brightness or the system one
+        if (brightDark) {
+            if (Config.brightness <= 0) {
+                try { b = android.provider.Settings.System.getInt(getContentResolver(), android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f; }
+                catch (Exception e) { b = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE; }
+            }
+            if (b >= 0f) b = Math.max(0.01f, b * 0.8f);
+        }
+        lp.screenBrightness = b;
+        getWindow().setAttributes(lp);
+    }
+
+    /** Called every second: dusk or dawn has passed -> the brightness is set again. */
+    void brightnessTick() {
+        if (Luf.dark(System.currentTimeMillis()) != brightDark) applyBrightness();
+    }
+
     @Override protected void onResume() {
         super.onResume();
         hideBars();
-        WindowManager.LayoutParams lp = getWindow().getAttributes();
-        lp.screenBrightness = Config.brightness > 0 ? Config.brightness / 100f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;   // the app brightness or the system one
-        getWindow().setAttributes(lp);
+        applyBrightness();
         view.startTicks();
         model.vcWanted = (model.topMode == 3);
         data.start();
