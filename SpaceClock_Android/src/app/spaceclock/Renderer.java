@@ -283,12 +283,21 @@ final class Renderer {
 
     // ---- LUF / MUF from the ionosonde data ----
     private float luf = Float.NaN, muf = Float.NaN;
-    private boolean lufStar = false;
+    private boolean lufStar = false, mufStar = false;
 
     /** Computes LUF and MUF for this frame. "*LUF" = computed without foE (no foE, or forced by a long press for a few seconds). */
     private void solar(Model m, long now) {
-        luf = Float.NaN; muf = Float.NaN; lufStar = false;
-        if (!(m.ionoOk && now - m.ionoMs < Model.IONO_STALE_MS)) return;         // the data are shown for 2 h after the observation, then "--"
+        luf = Float.NaN; muf = Float.NaN; lufStar = false; mufStar = false;
+        if (!(m.ionoOk && now - m.ionoMs < Model.IONO_STALE_MS)) {                // the data are shown for 2 h after the observation, then:
+            // no fresh ionosonde data: LUF and MUF are estimated for the QTH ("*LUF", "*MUF"), they change with the time of day
+            Calendar e = Luf.utc(now);
+            float sfiE = m.idxOk ? (float) m.sfi : Float.NaN;
+            muf = Luf.mufAny((float) Config.lat, (float) Config.lon, sfiE, e);
+            luf = Luf.withoutFoe((float) Config.lat, (float) Config.lon, m.idxOk ? m.sfi : -1, m.idxOk ? m.k : -1, Float.NaN, muf, e);
+            lufStar = true;
+            mufStar = !Float.isNaN(muf);
+            return;
+        }
         boolean haveFoe = !Float.isNaN(m.foe) && m.foe > 0.0f;
         boolean alt = m.lufAltUntilMs > now && haveFoe;
         lufStar = !haveFoe || alt;
@@ -319,7 +328,7 @@ final class Renderer {
     private void drawTop(Canvas c, Model m) {
         String unit = (m.ionoOk && m.backupStation) ? "*MHz" : "MHz";           // "*" = the data come from the backup station
         reading(c, lufStar ? "*LUF" : "LUF", unit, fmtFreq(luf), false);
-        reading(c, "MUF", unit, fmtFreq(muf), true);
+        reading(c, mufStar ? "*MUF" : "MUF", unit, fmtFreq(muf), true);
     }
 
     // ---- alerts (hamqsl.com): one blinks 2 s on / 2 s off in place of the middle field; several take turns ----
