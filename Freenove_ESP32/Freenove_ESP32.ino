@@ -2635,6 +2635,12 @@ static void buildUi()
 
     sepA = mkSep();
     sepB = mkSep();
+    {   // TEST: a line between the top touch field (LUF / MUF / date) and the indices row below it
+        lv_obj_t *t = inNormal(mkSep());
+        lv_obj_set_size(t, STATS_X1 - STATS_X0, 1);
+        lv_obj_set_pos(t, STATS_X0, ZONE_STATS_Y0);
+        lv_obj_set_style_bg_color(t, lv_color_hex(COL_HIGH), 0);
+    }
     bootStep("ui: capsule");
 
     // ---- top row: LUF - MUF  MHz ----
