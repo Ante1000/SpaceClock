@@ -255,7 +255,7 @@ struct Settings {
     uint16_t dxAge;
     uint32_t dxBands;             // bit i = band i is shown (<160 160 80 60 40 30 20 17 15 12 10 6 4 2 1.25 m, 70 cm, 33 cm+)
     uint8_t  dxModes;             // bit 0 = CW, 1 = SSB, 2 = digital
-    uint16_t dxSub;               // digital submodes: bit 0 = all (no filtering), 1 = FT4, 2 = FT8, 3 = RTTY, 4 = MFSK, 5 = SSTV, 6 = HELL, 7 = PSK, 8 = other
+    uint16_t dxSub;               // digital submodes: bit 0 = all (no filtering), 1 = FT4, 2 = FT8, 3 = RTTY, 4 = MFSK, 5 = SSTV, 6 = HELL, 7 = PSK, 8 = other, 9 = UNK (a digital spot without a mode word, shown as D?)
 };
 struct DxSpot { float khz; char call[13]; char by[13]; uint16_t hhmm; uint8_t band; uint8_t mode; uint8_t sub; };   // a DX cluster spot (defined early: the Arduino IDE puts the function prototypes above the code)
 static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAULT, TZ_DEFAULT_INDEX,
@@ -3913,7 +3913,7 @@ static void settingsLoad()
     if (cfg.dxAge < 1 || cfg.dxAge > 720) cfg.dxAge = 30;
     cfg.dxBands &= 0x1FFFF;
     cfg.dxModes &= 7;
-    cfg.dxSub &= 0x1FF;
+    cfg.dxSub &= 0x3FF;
 }
 
 static void saveDisplayFlags()                       // the three long-press toggles are stored at once (own handle)
@@ -3988,7 +3988,7 @@ enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_
                  SI_DX_B0, SI_DX_B1, SI_DX_B2, SI_DX_B3, SI_DX_B4, SI_DX_B5, SI_DX_B6, SI_DX_B7, SI_DX_B8, SI_DX_B9, SI_DX_B10,
                  SI_DX_B11, SI_DX_B12, SI_DX_B13, SI_DX_B14, SI_DX_B15, SI_DX_B16,
                  SI_DX_M0, SI_DX_M1, SI_DX_M2,
-                 SI_DX_S0, SI_DX_S1, SI_DX_S2, SI_DX_S3, SI_DX_S4, SI_DX_S5, SI_DX_S6, SI_DX_S7, SI_DX_S8, SI_COUNT };
+                 SI_DX_S0, SI_DX_S1, SI_DX_S2, SI_DX_S3, SI_DX_S4, SI_DX_S5, SI_DX_S6, SI_DX_S7, SI_DX_S8, SI_DX_S9, SI_COUNT };
 #define IS_REGION_ITEM(i) ((i) >= SI_VC_R0 && (i) <= SI_VC_R5)
 #define DX_BANDS 17
 static const char *const dxBandName[DX_BANDS] = { "<160 m", "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m", "4 m", "2 m", "1.25 m", "70 cm", "33 cm+" };
@@ -4001,7 +4001,7 @@ static const char *const settingName[SI_COUNT] = {
     "Band <160 m", "Band 160 m", "Band 80 m", "Band 60 m", "Band 40 m", "Band 30 m", "Band 20 m", "Band 17 m", "Band 15 m", "Band 12 m", "Band 10 m",
     "Band 6 m", "Band 4 m", "Band 2 m", "Band 1.25 m", "Band 70 cm", "Band 33 cm+",
     "Mode CW", "Mode SSB", "Mode Digital",
-    "Digital: all", "Digital: FT4", "Digital: FT8", "Digital: RTTY", "Digital: MFSK", "Digital: SSTV", "Digital: HELL", "Digital: PSK", "Digital: other"
+    "Digital: all", "Digital: FT4", "Digital: FT8", "Digital: RTTY", "Digital: MFSK", "Digital: SSTV", "Digital: HELL", "Digital: PSK", "Digital: other", "Digital: UNK (D?)"
 };
 // What changed while the menu was open: decides which downloads are repeated when it is closed
 enum { CH_WIFI = 1, CH_STATION = 2, CH_QTH = 4, CH_ES = 8, CH_STORM = 16, CH_VOACAP = 32, CH_DXC = 64 };
@@ -4076,7 +4076,7 @@ static void settingValueText(int id, char *out, size_t n)
         snprintf(out, n, "%s", (cfg.dxBands >> (id - SI_DX_B0)) & 1 ? "ON" : "OFF"); break;
     case SI_DX_M0: case SI_DX_M1: case SI_DX_M2:
         snprintf(out, n, "%s", (cfg.dxModes >> (id - SI_DX_M0)) & 1 ? "ON" : "OFF"); break;
-    case SI_DX_S0: case SI_DX_S1: case SI_DX_S2: case SI_DX_S3: case SI_DX_S4: case SI_DX_S5: case SI_DX_S6: case SI_DX_S7: case SI_DX_S8:
+    case SI_DX_S0: case SI_DX_S1: case SI_DX_S2: case SI_DX_S3: case SI_DX_S4: case SI_DX_S5: case SI_DX_S6: case SI_DX_S7: case SI_DX_S8: case SI_DX_S9:
         snprintf(out, n, "%s", (cfg.dxSub >> (id - SI_DX_S0)) & 1 ? "ON" : "OFF"); break;
     default:        out[0] = '\0';
     }
@@ -4110,7 +4110,7 @@ static void settingsRefreshRows()
                 if (tsz.x <= maxW) { strcpy(v, t); break; }
             }
         }
-        const bool greyed = (i >= SI_DX_S1 && i <= SI_DX_S8 && (cfg.dxSub & 1));      // "all" is on: the single submodes are inactive
+        const bool greyed = (i >= SI_DX_S1 && i <= SI_DX_S9 && (cfg.dxSub & 1));      // "all" is on: the single submodes are inactive
         if (setRowName[i]) lv_obj_set_style_text_color(setRowName[i], lv_color_hex(greyed ? 0x4A5A4E : 0xFFFFFF), 0);
         lv_obj_set_style_text_color(setRowVal[i], lv_color_hex(greyed ? 0x4A5A4E : COL_SET_TEXT), 0);
         lv_label_set_long_mode(setRowVal[i], LV_LABEL_LONG_CLIP);
@@ -4579,7 +4579,7 @@ static void settingActivate(int id)
         cfg.dxBands ^= (uint32_t)(1u << (id - SI_DX_B0)); settingsSave(); settingsRefreshRows(); break;
     case SI_DX_M0: case SI_DX_M1: case SI_DX_M2:
         cfg.dxModes ^= (uint8_t)(1u << (id - SI_DX_M0)); settingsSave(); settingsRefreshRows(); break;
-    case SI_DX_S0: case SI_DX_S1: case SI_DX_S2: case SI_DX_S3: case SI_DX_S4: case SI_DX_S5: case SI_DX_S6: case SI_DX_S7: case SI_DX_S8:
+    case SI_DX_S0: case SI_DX_S1: case SI_DX_S2: case SI_DX_S3: case SI_DX_S4: case SI_DX_S5: case SI_DX_S6: case SI_DX_S7: case SI_DX_S8: case SI_DX_S9:
         if (id != SI_DX_S0 && (cfg.dxSub & 1)) break;                   // inactive (greyed) while "all" is on
         cfg.dxSub ^= (uint16_t)(1u << (id - SI_DX_S0)); settingsSave(); settingsRefreshRows(); break;
     case SI_VC_R0: case SI_VC_R1: case SI_VC_R2: case SI_VC_R3: case SI_VC_R4: case SI_VC_R5:
@@ -5066,7 +5066,7 @@ static int dxBandOf(float k)
 // *sub (digital only): 0 FT4, 1 FT8, 2 RTTY, 3 MFSK, 4 SSTV, 5 HELL, 6 PSK, 7 other (WSPR, JT, FST4, MSK144, "DIGI" ...)
 static int dxModeOf(char *const *tok, int from, int to, float khz, int band, uint8_t *sub)
 {
-    *sub = 8;                                                    // 8 = no mode word (only the frequency says "digital"): shown only with "all"; 7 = a digital mode that is not in the list
+    *sub = 8;                                                    // 8 = no mode word (only the frequency says "digital"): shown as D? with UNK (or "all") on; 7 = a digital mode that is not in the list
     for (int i = from; i < to; i++) {
         char w[12];
         snprintf(w, sizeof(w), "%s", tok[i]);
@@ -5484,12 +5484,12 @@ static void dxcUiTick()
     const int nowMin = tm.tm_hour * 60 + tm.tm_min;
     const bool timeOk = timeIsValid(now);
     static const char *const modeShort[3] = { "CW", "SSB", "DIG" };
-    static const char *const subShort[9]  = { "FT4", "FT8", "RTT", "MFS", "SST", "HEL", "PSK", "Oth", "DIG" };   // a digital spot shows its submode instead of DIG
+    static const char *const subShort[9]  = { "FT4", "FT8", "RTT", "MFS", "SST", "HEL", "PSK", "Oth", "D?" };   // a digital spot shows its submode instead of DIG
     int pick[DX_KEEP], np = 0;                                  // the spots that pass the band / mode / age filters, newest first
     for (int i = 0; i < n; i++) {
         const DxSpot &sp = loc[i];
         if (!((cfg.dxBands >> sp.band) & 1) || !((cfg.dxModes >> sp.mode) & 1)) continue;
-        if (sp.mode == 2 && !(cfg.dxSub & 1) && !(sp.sub < 8 && ((cfg.dxSub >> (1 + sp.sub)) & 1))) continue;      // digital submode filter ("all" = off)
+        if (sp.mode == 2 && !(cfg.dxSub & 1) && !((cfg.dxSub >> (1 + (sp.sub > 8 ? 8 : sp.sub))) & 1)) continue;      // digital submode filter ("all" = off)
         if (!dxFilterOk(sp.call)) continue;
         const int spMin = (sp.hhmm / 100) * 60 + sp.hhmm % 100;
         if (timeOk && (nowMin - spMin + 1440) % 1440 > (int)cfg.dxAge) continue;

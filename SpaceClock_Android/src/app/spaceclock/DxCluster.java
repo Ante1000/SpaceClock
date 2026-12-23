@@ -54,7 +54,7 @@ final class DxCluster {
 
     /** 0 = CW, 1 = SSB, 2 = digital: a mode word in the comment, otherwise the place in the band. */
     private static int modeOf(String[] t, int from, float khz, int band, int[] sub) {
-        sub[0] = 8;                                                                    // digital submode: 0 FT4, 1 FT8, 2 RTTY, 3 MFSK, 4 SSTV, 5 HELL, 6 PSK, 7 other (a digital mode not in the list), 8 unknown (no mode word: shown only with "all")
+        sub[0] = 8;                                                                    // digital submode: 0 FT4, 1 FT8, 2 RTTY, 3 MFSK, 4 SSTV, 5 HELL, 6 PSK, 7 other (a digital mode not in the list), 8 unknown (no mode word: shown as D? with Unknown (or "all") on)
         for (int i = from; i < t.length; i++) {
             String w = t[i].toUpperCase(Locale.ENGLISH);
             if (w.equals("CW")) return 0;

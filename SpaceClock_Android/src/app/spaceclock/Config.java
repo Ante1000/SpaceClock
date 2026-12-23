@@ -59,7 +59,7 @@ final class Config {
     static volatile int dxPort = 23, dxInt = 120, dxAge = 30, dxBands = 0x40, dxModes = 7;
     static final String[] DX_BAND = { "<160 m", "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m", "4 m", "2 m", "1.25 m", "70 cm", "33 cm+" };
     static final String[] DX_MODE = { "CW", "SSB", "Digital" };
-    static final String[] DX_SUB = { "All digital modes", "FT4", "FT8", "RTTY", "MFSK", "SSTV", "HELL", "PSK", "Other" };   // digital submodes (bit 0 = all: no filtering)
+    static final String[] DX_SUB = { "All digital modes", "FT4", "FT8", "RTTY", "MFSK", "SSTV", "HELL", "PSK", "Other", "Unknown (D?)" };   // digital submodes (bit 0 = all: no filtering)
     static volatile int dxSub = 1;
 
     /** True when the local hour of the time ms lies inside the active window (the window may wrap over midnight; on == off: always). */
@@ -114,7 +114,7 @@ final class Config {
         dxAge = p.getInt("dxAge", dxAge);
         dxBands = p.getInt("dxBnd2", dxBands);
         dxModes = p.getInt("dxModes", dxModes);
-        dxSub = p.getInt("dxSub", dxSub) & 0x1FF;
+        dxSub = p.getInt("dxSub", dxSub) & 0x3FF;
         if (dxHost.equals("hamqth.com") && dxPort == 7300) { dxHost = "dxc.ve7cc.net"; dxPort = 23; }   // the former default: the CC cluster is the default now
         onHour = p.getInt("onHour", onHour);
         offHour = p.getInt("offHour", offHour);
