@@ -4483,8 +4483,8 @@ static void openKeyboardEditor(int id)
     lv_obj_set_style_text_color(edTa, lv_color_hex(0xFFFFFF), 0);
     lv_obj_set_style_border_color(edTa, lv_color_hex(COL_SET_BORDER), 0);
     lv_obj_set_style_border_width(edTa, 1, 0);
-    lv_obj_set_style_bg_opa(edTa, LV_OPA_TRANSP, LV_PART_CURSOR);                 // the text cursor (a white vertical bar): the default theme draws it only in the focused state,
-    lv_obj_set_style_border_width(edTa, 2, LV_PART_CURSOR);                       // and this textarea is never focused (no input group)
+    lv_obj_set_style_bg_opa(edTa, LV_OPA_TRANSP, LV_PART_CURSOR);                 // the text cursor (a white vertical bar, 1 px): the default theme draws it only in the focused state,
+    lv_obj_set_style_border_width(edTa, 1, LV_PART_CURSOR);                       // and this textarea is never focused (no input group)
     lv_obj_set_style_border_side(edTa, LV_BORDER_SIDE_LEFT, LV_PART_CURSOR);
     lv_obj_set_style_border_color(edTa, lv_color_hex(0xFFFFFF), LV_PART_CURSOR);
     lv_obj_set_style_border_opa(edTa, LV_OPA_COVER, LV_PART_CURSOR);
@@ -4808,8 +4808,8 @@ static void settingsBuildPage()
 
     if (setMenu == 2 && SI_DX_FLT >= rowFrom && SI_DX_FLT < rowTo) {   // how to write the filter (below its row)
         lv_obj_t *w = setLabel(setPageBox, FONT_UNIT, COL_ORANGE_CAPTION,
-                               "SP9 = calls starting with SP9\n=G1ABB = exactly this call\n? = one character, * = any text\nSeveral: SP9 =G1ABB FG*  (up to 39)");
-        lv_obj_set_pos(w, 24, SET_LIST_Y + (SI_DX_FLT - rowFrom + 1) * SET_ROW_H + 10);
+                               "SP9 = calls starting with SP9\n=G8ABC = exactly this call\n? = one character\n* = any text\nSeveral calls:\nSP9 =G8ABC FC*\n(up to 39 characters)");
+        lv_obj_set_pos(w, 24, SET_LIST_Y + (SI_DX_FLT - rowFrom + 1) * SET_ROW_H + 2);
     }
 
     // buttons: the first page "OK" + "next page >", the pages between "< prev" + "next page >", the last page "< prev" + "OK";
