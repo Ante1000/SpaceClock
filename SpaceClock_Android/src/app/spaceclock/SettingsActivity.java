@@ -39,7 +39,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     private CheckBox cStorm, cBlank, cDxc;
     private TextView dxHeader;
     private EditText eDxHost, eDxPort, eDxCall, eDxInt, eDxAge, eDxFlt;
-    private CheckBox cNonDx, cKeepU, cKeepA;
+    private CheckBox cNonDx, cKeepS, cKeepU, cKeepA;
     private final CheckBox[] cDxBand = new CheckBox[Config.DX_BAND.length], cDxMode = new CheckBox[Config.DX_MODE.length], cDxSub = new CheckBox[Config.DX_SUB.length];
     private SeekBar sbBright;
     private final EditText[] eAbbr = new EditText[Config.VC_REGIONS], eName = new EditText[Config.VC_REGIONS];
@@ -199,21 +199,24 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         cNonDx.setTextColor(TEXT);
         cNonDx.setChecked(Config.dxNonDx);
         box.addView(cNonDx);
-        cKeepU = new CheckBox(this);
-        cKeepU.setText("Keep unusual calls (special events, one-letter suffix, long calls ...)");
-        cKeepU.setTextColor(TEXT);
-        cKeepU.setChecked(Config.dxKeepU);
-        box.addView(cKeepU);
+        cKeepS = new CheckBox(this);
+        cKeepS.setText("Keep special calls (look like a special event: a special prefix, a long call or suffix, the area digit 0 ...)");
+        cKeepS.setTextColor(TEXT);
+        cKeepS.setChecked(Config.dxKeepS);
+        box.addView(cKeepS);
         cKeepA = new CheckBox(this);
         cKeepA.setText("Keep IOTA/SOTA/etc. calls (IOTA, COTA, SOTA, POTA, LOTA, ILLW, TOTA, MOTA, ROTA, YOTA, JOTA, WWFF, FLORA, FAUNA in the comment)");
         cKeepA.setTextColor(TEXT);
         cKeepA.setChecked(Config.dxKeepA);
         box.addView(cKeepA);
-        cNonDx.setOnCheckedChangeListener((b, on) -> { cKeepU.setEnabled(on); cKeepU.setAlpha(on ? 1f : 0.35f); cKeepA.setEnabled(on); cKeepA.setAlpha(on ? 1f : 0.35f); });
-        cKeepU.setEnabled(cNonDx.isChecked());
-        cKeepU.setAlpha(cNonDx.isChecked() ? 1f : 0.35f);
-        cKeepA.setEnabled(cNonDx.isChecked());
-        cKeepA.setAlpha(cNonDx.isChecked() ? 1f : 0.35f);
+        cKeepU = new CheckBox(this);
+        cKeepU.setText("Keep other unusual calls (a suffix of one letter, /MM /AM /LH ...)");
+        cKeepU.setTextColor(TEXT);
+        cKeepU.setChecked(Config.dxKeepU);
+        box.addView(cKeepU);
+        final CheckBox[] keeps = { cKeepS, cKeepA, cKeepU };
+        cNonDx.setOnCheckedChangeListener((b, on) -> { for (CheckBox k : keeps) { k.setEnabled(on); k.setAlpha(on ? 1f : 0.35f); } });
+        for (CheckBox k : keeps) { k.setEnabled(cNonDx.isChecked()); k.setAlpha(cNonDx.isChecked() ? 1f : 0.35f); }
         box.addView(label("Bands", 14, false));
         for (int i = 0; i < cDxBand.length; i++) {
             cDxBand[i] = new CheckBox(this);
@@ -399,6 +402,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         Config.dxCall = eDxCall.getText().toString().trim().toUpperCase(java.util.Locale.ENGLISH);
         Config.dxFlt = eDxFlt.getText().toString().trim().toUpperCase(java.util.Locale.ENGLISH);
         Config.dxNonDx = cNonDx.isChecked();
+        Config.dxKeepS = cKeepS.isChecked();
         Config.dxKeepU = cKeepU.isChecked();
         Config.dxKeepA = cKeepA.isChecked();
         Config.dxPort = (int) num(eDxPort, Config.dxPort, 1, 65535);

@@ -33,6 +33,10 @@ Exceptions:
   R?0, R?8, R?9, UA0, UA8, UA9, UB0, UB8, UB9, UC0, UC8, UC9, UD0, UD8, UD9, UE0, UE8, UE9, UF0, UF8, UF9, UG0, UG8,
   UG9, UH0, UH8, UH9, UI0, UI8, UI9, ES0, ES9, LZ0, SP0, SQ0, 3Z0, TA0, YO0, EA0, EB0, EC0, ED0, EE0, EF0, EG0, EH0
 
-// AND THESE PREFIXES ARE SPECIAL-EVENT PREFIXES: such a call is kept when "Keep unusual calls" is on:
+// AND THESE PREFIXES ARE SPECIAL-EVENT PREFIXES: such a call is kept when "Keep special calls" is on:
 Unusual prefixes:
   DQ, DR, SN0, HF0, 3Z0, II, IQ, TM, OL
+
+// AND A CALL WITH THE AREA DIGIT 0 AFTER THESE PREFIXES IS AN ORDINARY STATION (Rome, Stockholm ...), NOT A SPECIAL EVENT CALL:
+Ordinary area 0:
+  I, IK, IZ, IW, IU, IN, SM, SA, SK, SL, SH, PA, PD, PE, PH, PI, F

@@ -8,7 +8,7 @@ import java.util.Locale;
 
 /** The non-DX spot filter: the prefix lists are in assets/nondx_stations.txt (the same lists as nondx_stations.h of the Freenove version). */
 final class Nondx {
-    private static String[] g1 = new String[0], g2 = new String[0], exc = new String[0], unu = new String[0];
+    private static String[] g1 = new String[0], g2 = new String[0], exc = new String[0], unu = new String[0], zeroOk = new String[0];
     private static int g1Bands = 0, g2Bands = 0;                 // bit i = the band with the index i of the DX list (1 = 160 m ... 10 = 10 m)
 
     private Nondx() { }
@@ -20,7 +20,7 @@ final class Nondx {
 
     static void parse(java.io.InputStream in) {
         final int[] bandNo = { 0, 160, 80, 60, 40, 30, 20, 17, 15, 12, 10 };
-        ArrayList<String> cur = null, a1 = new ArrayList<>(), a2 = new ArrayList<>(), ae = new ArrayList<>(), au = new ArrayList<>();
+        ArrayList<String> cur = null, a1 = new ArrayList<>(), a2 = new ArrayList<>(), ae = new ArrayList<>(), au = new ArrayList<>(), az = new ArrayList<>();
         int group = 0, mask = 0;
         try {
             BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
@@ -44,12 +44,13 @@ final class Nondx {
                 } else if (line.startsWith("Prefixes:")) { cur = group == 1 ? a1 : a2; rest = line.substring(9); }
                 else if (line.startsWith("Exceptions:")) { cur = ae; rest = line.substring(11); }
                 else if (line.startsWith("Unusual prefixes:")) { cur = au; rest = line.substring(17); }
+                else if (line.startsWith("Ordinary area 0:")) { cur = az; rest = line.substring(16); }
                 if (cur == null) continue;
                 for (String t : rest.split("[,\\s]+")) if (!t.isEmpty()) cur.add(t.toUpperCase(Locale.ENGLISH));
             }
             r.close();
         } catch (Exception e) { /* no file: nothing is excluded */ }
-        g1 = a1.toArray(new String[0]); g2 = a2.toArray(new String[0]); exc = ae.toArray(new String[0]); unu = au.toArray(new String[0]);
+        g1 = a1.toArray(new String[0]); g2 = a2.toArray(new String[0]); exc = ae.toArray(new String[0]); unu = au.toArray(new String[0]); zeroOk = az.toArray(new String[0]);
     }
 
     /** An item matches as a complete prefix: the call starts with it and the item ends with a digit, or the call ends there, or a digit follows (F matches F5ABC, not FR5ABC). '?' = any one letter. */
@@ -96,24 +97,38 @@ final class Nondx {
         return item.endsWith("/A") && c.athos && tok(item.substring(0, sl), c.base);       // SV/A: Mount Athos
     }
 
-    /** An unusual callsign (a special event, a long or odd one) is kept even when its prefix is on the non-DX lists. */
-    private static boolean unusual(Call c, int flags) {
-        if ((flags & 1) != 0 || c.mark) return true;                  // the comment says special event / expedition, or /MM /AM /LH
+    /** A call that looks like a special event station: a special prefix, a long call, a long suffix (4 and more letters), more than one digit after the prefix,
+     *  a prefix of more than 2 characters (HF100PL), the area digit 0 (except the ordinary 0 areas), or the comment says special event / expedition. */
+    private static boolean special(Call c, int flags) {
+        if ((flags & 1) != 0) return true;
         String b = c.base;
         int len = b.length(), suf = 0;
         while (suf < len && Character.isLetter(b.charAt(len - 1 - suf))) suf++;
-        if (suf == 0 || suf == len) return true;                     // no letters at the end / no digit at all
-        if (suf == 1 || suf >= 4) return true;                        // a suffix of one letter, or of four and more letters
+        if (suf == 0 || suf == len) return false;                    // no letters at the end / no digit at all: not recognised here
+        if (suf >= 4 || len > 6) return true;                         // a suffix of four and more letters, or more than 6 characters
         int i0 = 0;                                                   // more than one digit after the letters of the prefix (SP100A, DL10AB)
         while (i0 < len && !Character.isDigit(b.charAt(i0))) i0++;
         int d0 = 0;
         while (i0 + d0 < len && Character.isDigit(b.charAt(i0 + d0))) d0++;
         if (i0 >= 2 && d0 >= 2) return true;
-        if (len > 6) return true;                                     // more than 6 characters
         int pre = len - suf - 1;                                      // the characters before the area digit
-        if (pre < 1 || pre > 2 || !Character.isDigit(b.charAt(len - suf - 1))) return true;   // e.g. HF100PL
-        if (b.charAt(len - suf - 1) == '0') return true;              // the area digit 0: special event calls (DL0, SP0 ...)
+        if (pre > 2 && Character.isDigit(b.charAt(len - suf - 1))) return true;   // e.g. HF100PL
+        if (pre >= 1 && b.charAt(len - suf - 1) == '0') {             // the area digit 0: special event calls (DL0, SP0 ...) except the ordinary 0 areas
+            for (String z : zeroOk) if (z.length() == pre && b.startsWith(z)) return false;
+            return true;
+        }
         return any(unu, b);                                           // prefixes used for special events
+    }
+
+    /** Other unusual calls (not a special event): /MM /AM /LH /LGT, a suffix of one letter, no letters at the end / no digit at all, no prefix. */
+    private static boolean odd(Call c) {
+        if (c.mark) return true;
+        String b = c.base;
+        int len = b.length(), suf = 0;
+        while (suf < len && Character.isLetter(b.charAt(len - 1 - suf))) suf++;
+        if (suf == 0 || suf == len || suf == 1) return true;
+        int pre = len - suf - 1;
+        return pre < 1 || !Character.isDigit(b.charAt(len - suf - 1));
     }
 
     /** true = the spot is not listed (a non-DX station). */
@@ -126,7 +141,9 @@ final class Nondx {
         for (String t : exc) if (exception(c, t)) return false;
         boolean hit = (in1 && any(g1, c.op)) || (in2 && any(g2, c.op));
         if (!hit) return false;
+        if (Config.dxKeepS && special(c, s.flags)) return false;      // looks like a special event station
         if (Config.dxKeepA && (s.flags & 2) != 0) return false;       // IOTA / SOTA / POTA ... in the comment
-        return !(Config.dxKeepU && unusual(c, s.flags));
+        if (Config.dxKeepU && odd(c)) return false;                   // another unusual call
+        return true;
     }
 }

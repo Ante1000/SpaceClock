@@ -48,7 +48,12 @@ static const char *const NONDX_EXC[] = {
     "3Z0", "TA0", "YO0", "EA0", "EB0", "EC0", "ED0", "EE0", "EF0", "EG0", "EH0"
 };
 
-// AND THESE PREFIXES ARE SPECIAL-EVENT PREFIXES: such a call is kept when "Keep unusual calls" is on:
+// AND THESE PREFIXES ARE SPECIAL-EVENT PREFIXES: such a call is kept when "Keep special calls" is on:
 static const char *const NONDX_UNUSUAL[] = {
     "DQ", "DR", "SN0", "HF0", "3Z0", "II", "IQ", "TM", "OL"
+};
+
+// AND A CALL WITH THE AREA DIGIT 0 AFTER THESE PREFIXES IS AN ORDINARY STATION (Rome, Stockholm ...), NOT A SPECIAL EVENT CALL:
+static const char *const NONDX_ZERO_OK[] = {
+    "I", "IK", "IZ", "IW", "IU", "IN", "SM", "SA", "SK", "SL", "SH", "PA", "PD", "PE", "PH", "PI", "F"
 };
