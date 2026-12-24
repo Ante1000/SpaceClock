@@ -23,7 +23,7 @@
 // GROUP 1: the immediate neighbours of Poland, on 160, 80, 60, 40, 30, 20, 17, 15, 12 and 10 m
 #define NONDX_G1_BANDS 0x07FEu
 static const char *const NONDX_G1[] = {
-    "SP", "SQ", "HF", "3Z", "DA", "DB", "DC", "DD","DF", "DG", "DH", "DI", "DJ",
+    "SO", "SN", "SP", "SQ", "HF", "3Z", "DA", "DB", "DC", "DD","DF", "DG", "DH", "DI", "DJ",
     "DK", "DL", "DM", "DN", "DO", "DQ", "DR", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7", "Y8", "Y9", "OK",
     "OL", "OM", "LY", "EU", "EV", "EW", "UR", "US", "UT", "UU", "UV", "UW", "UX", "UY", "UZ", "EM", "EN",
     "EO", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R?1", "R?2", "R?3", "R?4", "R?5", "R?6", "R?7", "UA1",
@@ -62,5 +62,5 @@ static const char *const NONDX_EXC[] = {
 
 // UNUSUAL PREFIXES (kept when 'Keep unusual calls' is on): mostly used for special events
 static const char *const NONDX_UNUSUAL[] = {
-    "DQ", "DR", "SN", "HF0", "3Z0", "II", "IQ", "TM", "OL"
+    "DQ", "DR", "SN0", "HF0", "3Z0", "II", "IQ", "TM", "OL"
 };
