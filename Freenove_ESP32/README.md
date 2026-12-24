@@ -107,7 +107,7 @@ everything is stored in flash and survives a restart. Leaving the menu repeats t
 
 In every settings menu the buttons are: first page `OK` + `next >`, pages between `< prev` + `next >`, last page `< prev` + `OK`.
 
-On the DX spots page the last spots are kept (the setting "History pages", 1 ... 40 pages of 4 spots, default 20): tap quarter 1 (left) of the bottom field to go back in the history, quarter 4 (right) to return towards the present (page 0). A small blue page number (0 = the newest, up to 9) is shown left of the WiFi mark; the page returns to 0 after 60 s.
+On the DX spots page the last spots are kept (the setting "History pages", 1 ... 40 pages of 4 spots, default 20): tap quarter 1 (left) of the bottom field to go back in the history, quarter 4 (right) to return towards the present (page 0). A small blue page number (0 = the newest, up to 9) is shown left of the WiFi mark; the page returns to 0 after 30 s.
 
 After a start the hourly pressure of the last hours is read once (Open-Meteo `past_hours`), so the pressure trend arrow shows up at once instead of after ~2 h.
 

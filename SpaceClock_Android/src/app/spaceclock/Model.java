@@ -83,7 +83,7 @@ final class Model {
     final java.util.ArrayList<Spot> spots = new java.util.ArrayList<>();
     volatile int dxState = 0;
     volatile int dxPage = 0;                 // DX spots page: 0 = the newest spots, 1 ... = the history (4 spots per page, "history pages" of the settings)
-    volatile long dxPageMs = 0;              // last touch of the history (it returns to page 0 after 60 s)
+    volatile long dxPageMs = 0;              // last touch of the history (it returns to page 0 after 30 s)
     void dxPageStep(int d, long now) { dxPage = Math.max(0, Math.min(Config.dxHist - 1, dxPage + d)); dxPageMs = now; }
     volatile int maximIdx = -1;
     volatile long maximChangeMs = 0;                   // the 20 s slot (ms / 20000) of the last maxim: a new one every 20 s (seconds 00, 20, 40)

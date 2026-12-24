@@ -655,7 +655,7 @@ static volatile uint32_t dxSeenMs = 0;            // when the DX spots page was 
 // WiFi is used only in the short sessions of the scheduler
 // (a macro, not a function: the Arduino IDE puts the prototypes above the first function of the sketch, which must come after the structs)
 #define dxLive() (cfg.dxcOn && dxSeenMs != 0 && (uint32_t)(millis() - dxSeenMs) < 300000UL)
-static uint32_t  dxPageMs = 0;                  // last touch of the history (it returns to page 0 after 60 s)
+static uint32_t  dxPageMs = 0;                  // last touch of the history (it returns to page 0 after 30 s)
 static bool      dxUiForce = false;             // redraw the DX spots page at once
 static lv_obj_t *lblDxP;                        // DX spots page: the small page number "viewed page / pages" (e.g. 1/7) at the right edge
 static lv_obj_t *lblWifi;                       // small orange WiFi mark right of the gear: shown while the WiFi is connected
@@ -5742,7 +5742,7 @@ static void dxcUiTick()
         if (timeOk && (nowMin - spMin + 1440) % 1440 > (int)cfg.dxAge) continue;
         pick[np++] = i;
     }
-    if (dxPage > 0 && (uint32_t)(millis() - dxPageMs) > 60000UL) dxPage = 0;      // the history is left alone: back to the newest spots
+    if (dxPage > 0 && (uint32_t)(millis() - dxPageMs) > 30000UL) dxPage = 0;      // the history is left alone: back to the newest spots
     const int maxPage = np > 0 ? (np - 1) / 4 : 0;
     if (dxPage > maxPage) dxPage = maxPage;
     char q[64] = "", c[64] = "", m[32] = "", k[128] = "", msg[120] = "";

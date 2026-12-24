@@ -99,7 +99,7 @@ final class SpaceView extends View {
         } catch (RuntimeException e) { m.online = true; }
         if (getContext() instanceof MainActivity) ((MainActivity) getContext()).brightnessTick();           // 80 % of the brightness between dusk and dawn
         if (m.aboutOpen && ms - m.aboutMs >= ABOUT_MS) { m.aboutOpen = false; m.aboutEgg = false; }
-        if (m.dxPage > 0 && ms - m.dxPageMs > 60000L) m.dxPage = 0;                                       // the history is left alone: back to the newest spots
+        if (m.dxPage > 0 && ms - m.dxPageMs > 30000L) m.dxPage = 0;                                       // the history is left alone: back to the newest spots
         if (!Config.dxcOn && m.bottomPage == 2) m.bottomPage = 0;                                       // the DX cluster page was switched off in Settings
         if ((Config.bottomCombined || m.bottomPage == 1) && ms / 20000L != m.maximChangeMs) m.maximPick(ms);   // a new maxim every 20 s (:00, :20, :40), together with the beacon change
         if (m.topMode == 3) {                                                                              // the chart goes through the regions
