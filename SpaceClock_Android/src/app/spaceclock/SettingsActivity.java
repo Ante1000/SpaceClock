@@ -39,7 +39,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     private CheckBox cStorm, cBlank, cDxc;
     private TextView dxHeader;
     private EditText eDxHost, eDxPort, eDxCall, eDxInt, eDxAge, eDxFlt;
-    private CheckBox cNonDx, cKeepU;
+    private CheckBox cNonDx, cKeepU, cKeepA;
     private final CheckBox[] cDxBand = new CheckBox[Config.DX_BAND.length], cDxMode = new CheckBox[Config.DX_MODE.length], cDxSub = new CheckBox[Config.DX_SUB.length];
     private SeekBar sbBright;
     private final EditText[] eAbbr = new EditText[Config.VC_REGIONS], eName = new EditText[Config.VC_REGIONS];
@@ -204,9 +204,16 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         cKeepU.setTextColor(TEXT);
         cKeepU.setChecked(Config.dxKeepU);
         box.addView(cKeepU);
-        cNonDx.setOnCheckedChangeListener((b, on) -> { cKeepU.setEnabled(on); cKeepU.setAlpha(on ? 1f : 0.35f); });
+        cKeepA = new CheckBox(this);
+        cKeepA.setText("Keep IOTA/SOTA/etc. calls (IOTA, COTA, SOTA, POTA, LOTA, ILLW, TOTA, MOTA, ROTA, YOTA, JOTA in the comment)");
+        cKeepA.setTextColor(TEXT);
+        cKeepA.setChecked(Config.dxKeepA);
+        box.addView(cKeepA);
+        cNonDx.setOnCheckedChangeListener((b, on) -> { cKeepU.setEnabled(on); cKeepU.setAlpha(on ? 1f : 0.35f); cKeepA.setEnabled(on); cKeepA.setAlpha(on ? 1f : 0.35f); });
         cKeepU.setEnabled(cNonDx.isChecked());
         cKeepU.setAlpha(cNonDx.isChecked() ? 1f : 0.35f);
+        cKeepA.setEnabled(cNonDx.isChecked());
+        cKeepA.setAlpha(cNonDx.isChecked() ? 1f : 0.35f);
         box.addView(label("Bands", 14, false));
         for (int i = 0; i < cDxBand.length; i++) {
             cDxBand[i] = new CheckBox(this);
@@ -393,6 +400,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         Config.dxFlt = eDxFlt.getText().toString().trim().toUpperCase(java.util.Locale.ENGLISH);
         Config.dxNonDx = cNonDx.isChecked();
         Config.dxKeepU = cKeepU.isChecked();
+        Config.dxKeepA = cKeepA.isChecked();
         Config.dxPort = (int) num(eDxPort, Config.dxPort, 1, 65535);
         Config.dxInt = (int) num(eDxInt, Config.dxInt, 30, 3600);
         Config.dxAge = (int) num(eDxAge, Config.dxAge, 1, 720);

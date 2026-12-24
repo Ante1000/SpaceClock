@@ -259,8 +259,9 @@ struct Settings {
     uint16_t dxSub;               // digital submodes: bit 0 = all (no filtering), 1 = FT4, 2 = FT8, 3 = RTTY, 4 = MFSK, 5 = SSTV, 6 = HELL, 7 = PSK, 8 = other, 9 = UNK (a digital spot without a mode word, shown as D?)
     uint8_t  dxNonDx;             // 1 = the non-DX stations (nondx_stations.h) are not listed
     uint8_t  dxKeepU;             // 1 = ... but an unusual callsign (special event, a suffix of one letter, a long call ...) is kept
+    uint8_t  dxKeepA;             // 1 = ... and a station of an activity programme (IOTA, SOTA, POTA ... in the comment) is kept
 };
-struct DxSpot { float khz; char call[13]; char by[13]; uint16_t hhmm; uint8_t band; uint8_t mode; uint8_t sub; uint8_t flags; };   // a DX cluster spot (flags bit 0: the comment says special event / IOTA / SOTA ...); (defined early: the Arduino IDE puts the function prototypes above the code)
+struct DxSpot { float khz; char call[13]; char by[13]; uint16_t hhmm; uint8_t band; uint8_t mode; uint8_t sub; uint8_t flags; };   // a DX cluster spot (flags bit 0: the comment says special event / expedition, bit 1: IOTA / SOTA / POTA ...); (defined early: the Arduino IDE puts the function prototypes above the code)
 static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAULT, TZ_DEFAULT_INDEX,
                         "PQ052", "SO148", ON_HOUR_DEFAULT, OFF_HOUR_DEFAULT, 0, 1, 0,
                         VOACAP_URL_DEFAULT, 100, 0, 3.0f,
@@ -3875,6 +3876,7 @@ static void settingsLoad()
     cfg.dxSub   = prefs.getUShort("dxSub", 1);
     cfg.dxNonDx = prefs.getUChar("dxNonDx", 0);
     cfg.dxKeepU = prefs.getUChar("dxKeepU", 1);
+    cfg.dxKeepA = prefs.getUChar("dxKeepA", 1);
     t = prefs.getString("vcUrl", cfg.vcUrl);
     if (t.length() > 0) snprintf(cfg.vcUrl, sizeof(cfg.vcUrl), "%s", t.c_str());   // an empty value (older versions) keeps the default
     cfg.vcPower = prefs.getUShort("vcPow", cfg.vcPower);
@@ -3921,6 +3923,7 @@ static void settingsLoad()
     cfg.dxSub &= 0x3FF;
     cfg.dxNonDx &= 1;
     cfg.dxKeepU &= 1;
+    cfg.dxKeepA &= 1;
 }
 
 static void saveDisplayFlags()                       // the three long-press toggles are stored at once (own handle)
@@ -3963,6 +3966,7 @@ static void settingsSave()
     prefs.putUShort("dxSub", cfg.dxSub);
     prefs.putUChar("dxNonDx", cfg.dxNonDx);
     prefs.putUChar("dxKeepU", cfg.dxKeepU);
+    prefs.putUChar("dxKeepA", cfg.dxKeepA);
     prefs.putString("vcUrl", cfg.vcUrl);
     prefs.putUShort("vcPow", cfg.vcPower);
     prefs.putUChar("vcMode", cfg.vcMode);
@@ -3993,7 +3997,7 @@ static void settingsSave()
 // Main menu: SI_SSID ... SI_STORM (2 pages). VOACAP menu: SI_VC_URL ... SI_VC_TOA (page 1) and the 6 regions (page 2).
 enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_ST2, SI_ON, SI_OFF, SI_ES, SI_STORM, SI_DXC,
                  SI_VC_URL, SI_VC_POW, SI_VC_MODE, SI_VC_TOA, SI_VC_R0, SI_VC_R1, SI_VC_R2, SI_VC_R3, SI_VC_R4, SI_VC_R5,
-                 SI_DX_HOST, SI_DX_PORT, SI_DX_CALL, SI_DX_INT, SI_DX_AGE, SI_DX_FLT, SI_DX_NDX, SI_DX_UNU,
+                 SI_DX_HOST, SI_DX_PORT, SI_DX_CALL, SI_DX_INT, SI_DX_AGE, SI_DX_FLT, SI_DX_NDX, SI_DX_UNU, SI_DX_ACT,
                  SI_DX_B0, SI_DX_B1, SI_DX_B2, SI_DX_B3, SI_DX_B4, SI_DX_B5, SI_DX_B6, SI_DX_B7, SI_DX_B8, SI_DX_B9, SI_DX_B10,
                  SI_DX_B11, SI_DX_B12, SI_DX_B13, SI_DX_B14, SI_DX_B15, SI_DX_B16,
                  SI_DX_M0, SI_DX_M1, SI_DX_M2,
@@ -4006,7 +4010,7 @@ static const char *const settingName[SI_COUNT] = {
     "WiFi SSID", "WiFi password", "Background brightness", "QTH latitude", "QTH longitude", "Local time zone",
     "Ionosonde", "Backup ionosonde", "Screen / data ON from", "Screen OFF from", "E sporadic alert", "Storm alert", "DX spots page",
     "Server", "Power", "Emission", "Min. take-off angle", "", "", "", "", "", "",
-    "Cluster host", "Port", "Your callsign", "Update every", "Max. spot age", "Callsign filter", "Exclude non-DX spots", "Keep unusual calls",
+    "Cluster host", "Port", "Your callsign", "Update every", "Max. spot age", "Callsign filter", "Exclude non-DX spots", "Keep unusual calls", "Keep IOTA/SOTA/etc. calls",
     "Band <160 m", "Band 160 m", "Band 80 m", "Band 60 m", "Band 40 m", "Band 30 m", "Band 20 m", "Band 17 m", "Band 15 m", "Band 12 m", "Band 10 m",
     "Band 6 m", "Band 4 m", "Band 2 m", "Band 1.25 m", "Band 70 cm", "Band 33 cm+",
     "Mode CW", "Mode SSB", "Mode Digital",
@@ -4081,6 +4085,7 @@ static void settingValueText(int id, char *out, size_t n)
     case SI_DX_FLT:  snprintf(out, n, "%s", cfg.dxFlt[0] ? cfg.dxFlt : "(all)"); break;
     case SI_DX_NDX:  snprintf(out, n, "%s", cfg.dxNonDx ? "ON" : "OFF"); break;
     case SI_DX_UNU:  snprintf(out, n, "%s", cfg.dxKeepU ? "ON" : "OFF"); break;
+    case SI_DX_ACT:  snprintf(out, n, "%s", cfg.dxKeepA ? "ON" : "OFF"); break;
     case SI_DX_B0: case SI_DX_B1: case SI_DX_B2: case SI_DX_B3: case SI_DX_B4: case SI_DX_B5:
     case SI_DX_B6: case SI_DX_B7: case SI_DX_B8: case SI_DX_B9: case SI_DX_B10: case SI_DX_B11: case SI_DX_B12: case SI_DX_B13:
     case SI_DX_B14: case SI_DX_B15: case SI_DX_B16:
@@ -4122,7 +4127,7 @@ static void settingsRefreshRows()
             }
         }
         const bool digOff  = !((cfg.dxModes >> 2) & 1);                                // the Digital mode is off: "all" and the submodes are inactive
-        const bool greyed  = (i == SI_DX_UNU && !cfg.dxNonDx) || (i >= SI_DX_S0 && i <= SI_DX_S9 && digOff) || (i >= SI_DX_S1 && i <= SI_DX_S9 && (cfg.dxSub & 1));   // ... and "all" is on: the single submodes are inactive
+        const bool greyed  = ((i == SI_DX_UNU || i == SI_DX_ACT) && !cfg.dxNonDx) || (i >= SI_DX_S0 && i <= SI_DX_S9 && digOff) || (i >= SI_DX_S1 && i <= SI_DX_S9 && (cfg.dxSub & 1));   // ... and "all" is on: the single submodes are inactive
         if (setRowName[i]) lv_obj_set_style_text_color(setRowName[i], lv_color_hex(greyed ? 0x4A5A4E : 0xFFFFFF), 0);
         lv_obj_set_style_text_color(setRowVal[i], lv_color_hex(greyed ? 0x4A5A4E : COL_SET_TEXT), 0);
         lv_label_set_long_mode(setRowVal[i], LV_LABEL_LONG_CLIP);
@@ -4591,6 +4596,7 @@ static void settingActivate(int id)
         cfg.dxBands ^= (uint32_t)(1u << (id - SI_DX_B0)); settingsSave(); settingsRefreshRows(); break;
     case SI_DX_NDX: cfg.dxNonDx ^= 1; settingsSave(); settingsRefreshRows(); break;
     case SI_DX_UNU: if (!cfg.dxNonDx) break; cfg.dxKeepU ^= 1; settingsSave(); settingsRefreshRows(); break;   // inactive (greyed) while the exclusion is off
+    case SI_DX_ACT: if (!cfg.dxNonDx) break; cfg.dxKeepA ^= 1; settingsSave(); settingsRefreshRows(); break;
     case SI_DX_M0: case SI_DX_M1: case SI_DX_M2:
         cfg.dxModes ^= (uint8_t)(1u << (id - SI_DX_M0)); settingsSave(); settingsRefreshRows(); break;
     case SI_DX_S0: case SI_DX_S1: case SI_DX_S2: case SI_DX_S3: case SI_DX_S4: case SI_DX_S5: case SI_DX_S6: case SI_DX_S7: case SI_DX_S8: case SI_DX_S9:
@@ -5160,12 +5166,21 @@ static bool dxParse(const char *src, DxSpot &sp)
     sp.band = (uint8_t)band;
     sp.mode = (uint8_t)dxModeOf(tok, f + 2, nt, khz, band, &sp.sub);
     sp.flags = 0;
-    static const char *const spWords[] = { "SPECIAL", "EVENT", "SES", "IOTA", "SOTA", "POTA", "WWFF", "DXPED", "ANNIV" };   // the comment of an interesting station
-    for (int i = f + 2; i < nt && !sp.flags; i++) {
+    // the comment of an interesting station: bit 0 = a special event / expedition word, bit 1 = an activity programme (IOTA, SOTA, POTA ...)
+    static const char *const spWords[]  = { "EVENT", "SES", "WWFF", "SPECIAL", "DXPED", "ANNIV" };
+    static const char *const actWords[] = { "IOTA", "COTA", "SOTA", "POTA", "LOTA", "ILLW", "TOTA", "MOTA", "ROTA", "YOTA", "JOTA" };
+    for (int i = f + 2; i < nt; i++) {
         char w[16];
         snprintf(w, sizeof(w), "%.15s", tok[i]);
         for (char *c = w; *c; c++) *c = (char)toupper((unsigned char)*c);
-        for (size_t k = 0; k < sizeof(spWords) / sizeof(spWords[0]); k++) if (!strncmp(w, spWords[k], strlen(spWords[k]))) { sp.flags = 1; break; }
+        for (size_t k = 0; k < sizeof(spWords) / sizeof(spWords[0]); k++) {
+            const size_t n = strlen(spWords[k]);
+            if (!strncmp(w, spWords[k], n) && (k >= 3 || !isalpha((unsigned char)w[n]))) sp.flags |= 1;     // the word alone (SES is not SESSION); SPECIAL.. / DXPED.. / ANNIV.. may go on
+        }
+        for (size_t k = 0; k < sizeof(actWords) / sizeof(actWords[0]); k++) {
+            const size_t n = strlen(actWords[k]);
+            if (!strncmp(w, actWords[k], n) && !isalpha((unsigned char)w[n])) sp.flags |= 2;                 // the word alone (ROTA is not ROTATOR)
+        }
     }
     return true;
 }
@@ -5405,13 +5420,20 @@ static bool ndxException(const NdxCall &nc, const char *item)
 // An unusual callsign (a special event, a long or odd one) is kept even when its prefix is on the non-DX lists
 static bool ndxUnusual(const NdxCall &nc, uint8_t flags)
 {
-    if ((flags & 1) || nc.mark) return true;                         // the comment says special / IOTA / SOTA ..., or /MM /AM /LH
+    if ((flags & 1) || nc.mark) return true;                         // the comment says special event / expedition, or /MM /AM /LH
     const char *b = nc.base;
     const int len = (int)strlen(b);
     int suf = 0;
     while (suf < len && isalpha((unsigned char)b[len - 1 - suf])) suf++;
     if (suf == 0 || suf == len) return true;                         // no letters at the end / no digit at all
     if (suf == 1 || suf >= 4) return true;                           // a suffix of one letter, or of four and more letters
+    {                                                                // more than one digit after the letters of the prefix (SP100A, DL10AB)
+        int i = 0;
+        while (i < len && !isdigit((unsigned char)b[i])) i++;
+        int d = 0;
+        while (i + d < len && isdigit((unsigned char)b[i + d])) d++;
+        if (i >= 2 && d >= 2) return true;
+    }
     if (len > 6) return true;                                        // more than 6 characters
     const int pre = len - suf - 1;                                   // the characters before the area digit
     if (pre < 1 || pre > 2 || !isdigit((unsigned char)b[len - suf - 1])) return true;   // e.g. HF100PL
@@ -5432,6 +5454,7 @@ static bool dxNonDxHide(const DxSpot &sp)
     const bool hit = (g1 && ndxAny(NONDX_G1, sizeof(NONDX_G1) / sizeof(NONDX_G1[0]), nc.op)) ||
                      (g2 && ndxAny(NONDX_G2, sizeof(NONDX_G2) / sizeof(NONDX_G2[0]), nc.op));
     if (!hit) return false;
+    if (cfg.dxKeepA && (sp.flags & 2)) return false;                 // IOTA / SOTA / POTA ... in the comment
     return !(cfg.dxKeepU && ndxUnusual(nc, sp.flags));
 }
 

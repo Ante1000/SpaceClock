@@ -108,9 +108,16 @@ final class DxCluster {
         int[] sub = new int[1];
         s.mode = modeOf(t, f + 2, khz, band, sub);
         s.sub = sub[0];
-        for (int i = f + 2; i < t.length && s.flags == 0; i++) {                       // the comment of an interesting station
+        // the comment of an interesting station: bit 0 = a special event / expedition word, bit 1 = an activity programme (IOTA, SOTA, POTA ...)
+        String[] spWords = { "EVENT", "SES", "WWFF", "SPECIAL", "DXPED", "ANNIV" };
+        String[] actWords = { "IOTA", "COTA", "SOTA", "POTA", "LOTA", "ILLW", "TOTA", "MOTA", "ROTA", "YOTA", "JOTA" };
+        for (int i = f + 2; i < t.length; i++) {
             String w = t[i].toUpperCase(Locale.ENGLISH);
-            for (String k : new String[] { "SPECIAL", "EVENT", "SES", "IOTA", "SOTA", "POTA", "WWFF", "DXPED", "ANNIV" }) if (w.startsWith(k)) { s.flags = 1; break; }
+            for (int k = 0; k < spWords.length; k++) {
+                int n = spWords[k].length();
+                if (w.startsWith(spWords[k]) && (k >= 3 || w.length() == n || !Character.isLetter(w.charAt(n)))) s.flags |= 1;   // the word alone (SES is not SESSION)
+            }
+            for (String k : actWords) if (w.startsWith(k) && (w.length() == k.length() || !Character.isLetter(w.charAt(k.length())))) s.flags |= 2;   // ROTA is not ROTATOR
         }
         return s;
     }

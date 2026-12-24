@@ -98,12 +98,17 @@ final class Nondx {
 
     /** An unusual callsign (a special event, a long or odd one) is kept even when its prefix is on the non-DX lists. */
     private static boolean unusual(Call c, int flags) {
-        if ((flags & 1) != 0 || c.mark) return true;                  // the comment says special / IOTA / SOTA ..., or /MM /AM /LH
+        if ((flags & 1) != 0 || c.mark) return true;                  // the comment says special event / expedition, or /MM /AM /LH
         String b = c.base;
         int len = b.length(), suf = 0;
         while (suf < len && Character.isLetter(b.charAt(len - 1 - suf))) suf++;
         if (suf == 0 || suf == len) return true;                     // no letters at the end / no digit at all
         if (suf == 1 || suf >= 4) return true;                        // a suffix of one letter, or of four and more letters
+        int i0 = 0;                                                   // more than one digit after the letters of the prefix (SP100A, DL10AB)
+        while (i0 < len && !Character.isDigit(b.charAt(i0))) i0++;
+        int d0 = 0;
+        while (i0 + d0 < len && Character.isDigit(b.charAt(i0 + d0))) d0++;
+        if (i0 >= 2 && d0 >= 2) return true;
         if (len > 6) return true;                                     // more than 6 characters
         int pre = len - suf - 1;                                      // the characters before the area digit
         if (pre < 1 || pre > 2 || !Character.isDigit(b.charAt(len - suf - 1))) return true;   // e.g. HF100PL
@@ -121,6 +126,7 @@ final class Nondx {
         for (String t : exc) if (exception(c, t)) return false;
         boolean hit = (in1 && any(g1, c.op)) || (in2 && any(g2, c.op));
         if (!hit) return false;
+        if (Config.dxKeepA && (s.flags & 2) != 0) return false;       // IOTA / SOTA / POTA ... in the comment
         return !(Config.dxKeepU && unusual(c, s.flags));
     }
 }
