@@ -53,6 +53,14 @@ final class DxCluster {
         return -1;
     }
 
+    /** WSPR: the dial frequency ... the emission (dial + 1.4 kHz) of the usual WSPR channels. */
+    static boolean isWspr(float k) {
+        final float[][] w = { {1836.2f, 1838.6f}, {3568.2f, 3570.6f}, {3592.2f, 3594.6f}, {5286.8f, 5289.2f}, {5364.3f, 5366.7f}, {7038.2f, 7040.6f}, {10138.3f, 10140.7f},
+                              {14095.2f, 14097.6f}, {18104.2f, 18106.6f}, {21094.2f, 21096.6f}, {24924.2f, 24926.6f}, {28124.2f, 28126.6f}, {50292.6f, 50295.0f} };
+        for (float[] r : w) if (k >= r[0] && k <= r[1]) return true;
+        return false;
+    }
+
     /** 0 = CW, 1 = SSB, 2 = digital: a mode word in the comment, otherwise the place in the band. */
     private static int modeOf(String[] t, int from, float khz, int band, int[] sub) {
         sub[0] = 8;                                                                    // digital submode: 0 FT4, 1 FT8, 2 RTTY, 3 MFSK, 4 SSTV, 5 HELL, 6 PSK, 7 other (a digital mode not in the list), 8 unknown (no mode word: shown as D? with Unknown (or "all") on)
@@ -69,6 +77,7 @@ final class DxCluster {
             if (w.startsWith("PSK") || w.startsWith("BPSK") || w.startsWith("QPSK")) { sub[0] = 6; return 2; }
             if (w.equals("FST4") || w.equals("MSK144") || w.equals("DIGI") || w.equals("WSPR") || w.startsWith("JT") || w.startsWith("JS8") || w.startsWith("Q65")) { sub[0] = 7; return 2; }
         }
+        if (isWspr(khz)) { sub[0] = 7; return 2; }                                      // a digital spot without a mode word on a WSPR frequency: WSPR (shown as WSP, counted as "other")
         // a digital spot without a mode word: FT8 / FT4 by the frequency (the usual dial frequencies, Region 1; the spot may carry the audio offset, 0 ... 3 kHz above the dial)
         float a = FT8[band], b = FT4[band];
         if (a > 0 && b > 0 && Math.abs(a - b) <= 7f) {                                  // 160, 80, 60, 30, 20, 17, 12, 6, 2 m: the two neighbour each other: a threshold between them
@@ -108,6 +117,11 @@ final class DxCluster {
         int[] sub = new int[1];
         s.mode = modeOf(t, f + 2, khz, band, sub);
         s.sub = sub[0];
+        if (s.mode == 2 && s.sub == 7) {                                                // WSPR: the word in the comment, or the frequency window
+            boolean ws = isWspr(khz);
+            for (int i = f + 2; i < t.length && !ws; i++) ws = t[i].equalsIgnoreCase("WSPR");
+            if (ws) s.flags |= 4;
+        }
         // the comment of an interesting station: bit 0 = a special event / expedition word, bit 1 = an activity programme (IOTA, SOTA, POTA ...)
         String[] spWords = { "EVENT", "SES", "WWFF", "SPECIAL", "DXPED", "ANNIV" };
         String[] actWords = { "IOTA", "COTA", "SOTA", "POTA", "LOTA", "ILLW", "TOTA", "MOTA", "ROTA", "YOTA", "JOTA" };

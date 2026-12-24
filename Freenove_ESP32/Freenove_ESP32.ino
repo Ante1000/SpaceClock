@@ -5095,6 +5095,15 @@ static int dxBandOf(float k)
 
 // 0 = CW, 1 = SSB, 2 = digital: from a mode word in the comment, otherwise from the place in the band (the usual FT8 frequency / the CW part).
 // *sub (digital only): 0 FT4, 1 FT8, 2 RTTY, 3 MFSK, 4 SSTV, 5 HELL, 6 PSK, 7 other (WSPR, JT, FST4, MSK144, "DIGI" ...)
+// WSPR: the dial frequency ... the emission (dial + 1.4 kHz) of the usual WSPR channels; a digital spot without a mode word in such a window is WSPR
+static bool dxIsWspr(float k)
+{
+    static const float w[][2] = { {1836.2f, 1838.6f}, {3568.2f, 3570.6f}, {3592.2f, 3594.6f}, {5286.8f, 5289.2f}, {5364.3f, 5366.7f}, {7038.2f, 7040.6f}, {10138.3f, 10140.7f},
+                                  {14095.2f, 14097.6f}, {18104.2f, 18106.6f}, {21094.2f, 21096.6f}, {24924.2f, 24926.6f}, {28124.2f, 28126.6f}, {50292.6f, 50295.0f} };
+    for (size_t i = 0; i < sizeof(w) / sizeof(w[0]); i++) if (k >= w[i][0] && k <= w[i][1]) return true;
+    return false;
+}
+
 static int dxModeOf(char *const *tok, int from, int to, float khz, int band, uint8_t *sub)
 {
     *sub = 8;                                                    // 8 = no mode word (only the frequency says "digital"): shown as D? with UNK (or "all") on; 7 = a digital mode that is not in the list
@@ -5113,6 +5122,7 @@ static int dxModeOf(char *const *tok, int from, int to, float khz, int band, uin
         if (!strncmp(w, "PSK", 3) || !strncmp(w, "BPSK", 4) || !strncmp(w, "QPSK", 4)) { *sub = 6; return 2; }
         if (!strcmp(w, "FST4") || !strcmp(w, "MSK144") || !strcmp(w, "DIGI") || !strcmp(w, "WSPR") || !strncmp(w, "JT", 2) || !strncmp(w, "JS8", 3) || !strncmp(w, "Q65", 3)) { *sub = 7; return 2; }
     }
+    if (dxIsWspr(khz)) { *sub = 7; return 2; }                                      // a digital spot without a mode word on a WSPR frequency: WSPR (shown as WSP, counted as "other")
     // A digital spot without a mode word: FT8 / FT4 by the frequency (the usual dial frequencies, Region 1; the spot may carry the audio offset, 0 ... 3 kHz above the dial)
     //   band:                  <160    160   80    60    40      30     20     17     15     12     10     6      4      2       1.25  70cm    33cm+
     static const float d8[DX_BANDS] = { 0, 1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313, 70154, 144174, 0, 432174, 0 };   // FT8
@@ -5176,6 +5186,11 @@ static bool dxParse(const char *src, DxSpot &sp)
     sp.band = (uint8_t)band;
     sp.mode = (uint8_t)dxModeOf(tok, f + 2, nt, khz, band, &sp.sub);
     sp.flags = 0;
+    if (sp.mode == 2 && sp.sub == 7) {                                                   // WSPR: the word in the comment, or the frequency window (see dxModeOf)
+        bool ws = dxIsWspr(khz);
+        for (int i = f + 2; i < nt && !ws; i++) ws = !strcasecmp(tok[i], "WSPR");
+        if (ws) sp.flags |= 4;
+    }
     // the comment of an interesting station: bit 0 = a special event / expedition word, bit 1 = an activity programme (IOTA, SOTA, POTA ...)
     static const char *const spWords[]  = { "EVENT", "SES", "WWFF", "SPECIAL", "DXPED", "ANNIV" };
     static const char *const actWords[] = { "IOTA", "COTA", "SOTA", "POTA", "LOTA", "ILLW", "TOTA", "MOTA", "ROTA", "YOTA", "JOTA" };
@@ -5668,7 +5683,7 @@ static void dxcUiTick()
         const char *sep = shown ? "\n" : "";
         snprintf(q + strlen(q), sizeof(q) - strlen(q), "%s%.1f", sep, sp.khz);
         snprintf(c + strlen(c), sizeof(c) - strlen(c), "%s%s", sep, sp.call);
-        snprintf(m + strlen(m), sizeof(m) - strlen(m), "%s%s", sep, sp.mode == 2 ? subShort[sp.sub > 8 ? 8 : sp.sub] : modeShort[sp.mode]);
+        snprintf(m + strlen(m), sizeof(m) - strlen(m), "%s%s", sep, sp.mode == 2 ? ((sp.flags & 4) ? "WSP" : subShort[sp.sub > 8 ? 8 : sp.sub]) : modeShort[sp.mode]);
         snprintf(k + strlen(k), sizeof(k) - strlen(k), "%s%s", sep, dxCountryOf(sp.call));
         shown++;
     }

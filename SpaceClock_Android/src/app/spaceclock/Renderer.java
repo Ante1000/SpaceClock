@@ -446,7 +446,7 @@ final class Renderer {
             String call = s.call;
             while (call.length() > 1 && width(call, 12) > 84) call = call.substring(0, call.length() - 1);   // a long (special event) call is cut off at the right
             text(c, call, 86, y, 12, VALUE, 0, 84);                                                 // callsign (white)
-            text(c, s.mode == 2 ? subShort[Math.min(s.sub, 8)] : modeShort[s.mode], 172, y, 12, MAXIM, 0, 32);                                   // mode (yellow)
+            text(c, s.mode == 2 ? ((s.flags & 4) != 0 ? "WSP" : subShort[Math.min(s.sub, 8)]) : modeShort[s.mode], 172, y, 12, MAXIM, 0, 32);                                   // mode (yellow)
             text(c, country, 206, y, 12, HIGH, 0, 92);                                              // country (orange)
             shown++;
         }
