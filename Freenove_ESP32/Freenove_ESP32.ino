@@ -4808,7 +4808,7 @@ static void settingsBuildPage()
 
     if (setMenu == 2 && SI_DX_FLT >= rowFrom && SI_DX_FLT < rowTo) {   // how to write the filter (below its row)
         lv_obj_t *w = setLabel(setPageBox, FONT_UNIT, COL_ORANGE_CAPTION,
-                               "SP9 = calls starting with SP9\n=G8ABC = exactly this call\n? = one character\n* = any text\nSP9 =G8ABC FC* (up to 39 characters)");
+          "SP9 = calls starting with SP9\n=G8ABC = exactly this call\n? = one character\n* = any text\nSeveral callsigns wanted:\nSP9 =G8ABC FC* \n(up to 39 characters)");
         lv_obj_set_pos(w, 24, SET_LIST_Y + (SI_DX_FLT - rowFrom + 1) * SET_ROW_H + 10);
     }
 
@@ -5787,7 +5787,7 @@ static void dxcUiTick()
         switch (dxState) {
         case 4:  snprintf(msg, sizeof(msg), "Enter your callsign:\nlong press here ->\nDX spots settings"); break;
         case 3:  snprintf(msg, sizeof(msg), "DX spots: no connection\nto the cluster %s:%d", cfg.dxHost, (int)cfg.dxPort); break;
-        case 2:  snprintf(msg, sizeof(msg), "No spots for the chosen bands,\nmodes and age"); break;
+        case 2:  snprintf(msg, sizeof(msg), " No spots for the chosen bands,\n modes and filters"); break;
         default: snprintf(msg, sizeof(msg), "DX spots: connecting..."); break;
         }
     }
