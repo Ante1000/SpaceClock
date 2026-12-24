@@ -423,7 +423,7 @@ final class Renderer {
         java.util.ArrayList<Model.Spot> list;
         synchronized (m.spots) { list = new java.util.ArrayList<>(m.spots); }
         final String[] modeShort = { "CW", "SSB", "DIG" };
-        final String[] subShort = { "FT4", "FT8", "RTT", "MFS", "SST", "HEL", "PSK", "Oth", "D?", "WSP" };   // a digital spot shows its submode instead of DIG
+        final String[] subShort = { "FT4", "FT8", "RTT", "MFS", "SST", "HEL", "PSK", "D?", "WSP", "Oth" };   // a digital spot shows its submode instead of DIG
         java.util.ArrayList<Model.Spot> pick = new java.util.ArrayList<>();        // the spots that pass the band / mode / age filters, newest first
         for (Model.Spot s : list) {
             if (((Config.dxBands >> s.band) & 1) == 0 || ((Config.dxModes >> s.mode) & 1) == 0) continue;

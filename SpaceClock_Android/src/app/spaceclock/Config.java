@@ -59,7 +59,7 @@ final class Config {
     static volatile int dxPort = 23, dxInt = 120, dxAge = 30, dxBands = 0x40, dxModes = 7;
     static final String[] DX_BAND = { "<160 m", "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m", "4 m", "2 m", "1.25 m", "70 cm", "33 cm+" };
     static final String[] DX_MODE = { "CW", "SSB", "Digital" };
-    static final String[] DX_SUB = { "All digital modes", "FT4", "FT8", "RTTY", "MFSK", "SSTV", "HELL", "PSK", "Other", "Unknown (D?)", "WSPR" };   // digital submodes (bit 0 = all: no filtering)
+    static final String[] DX_SUB = { "All digital modes", "FT4", "FT8", "RTTY", "MFSK", "SSTV", "HELL", "PSK", "Unknown (D?)", "WSPR", "Other" };   // digital submodes (bit 0 = all: no filtering)
     static volatile int dxSub = 1;
     static volatile boolean dxNonDx = false, dxKeepU = true, dxKeepA = true;   // the non-DX stations (nondx_stations.txt) are not listed, but an unusual callsign is kept
 
@@ -116,6 +116,11 @@ final class Config {
         dxBands = p.getInt("dxBnd2", dxBands);
         dxModes = p.getInt("dxModes", dxModes);
         dxSub = p.getInt("dxSub", dxSub) & 0x7FF;
+        if (p.getInt("dxSubV", 0) < 2) {                                               // older order: ... PSK, Other, Unknown, WSPR  ->  now ... PSK, Unknown, WSPR, Other
+            int o = dxSub;
+            dxSub = (o & 0x7F) | (((o >> 9) & 3) << 7) | (((o >> 8) & 1) << 10);
+            p.edit().putInt("dxSub", dxSub).putInt("dxSubV", 2).apply();
+        }
         dxNonDx = p.getBoolean("dxNonDx", dxNonDx);
         dxKeepU = p.getBoolean("dxKeepU", dxKeepU);
         dxKeepA = p.getBoolean("dxKeepA", dxKeepA);

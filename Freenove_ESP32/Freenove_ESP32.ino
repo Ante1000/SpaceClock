@@ -256,7 +256,7 @@ struct Settings {
     uint16_t dxAge;
     uint32_t dxBands;             // bit i = band i is shown (<160 160 80 60 40 30 20 17 15 12 10 6 4 2 1.25 m, 70 cm, 33 cm+)
     uint8_t  dxModes;             // bit 0 = CW, 1 = SSB, 2 = digital
-    uint16_t dxSub;               // digital submodes: bit 0 = all (no filtering), 1 = FT4, 2 = FT8, 3 = RTTY, 4 = MFSK, 5 = SSTV, 6 = HELL, 7 = PSK, 8 = other, 9 = UNK (a digital spot without a mode word, shown as D?), 10 = WSPR
+    uint16_t dxSub;               // digital submodes: bit 0 = all (no filtering), 1 = FT4, 2 = FT8, 3 = RTTY, 4 = MFSK, 5 = SSTV, 6 = HELL, 7 = PSK, 8 = UNK (a digital spot without a mode word, shown as D?), 9 = WSPR, 10 = other
     uint8_t  dxNonDx;             // 1 = the non-DX stations (nondx_stations.h) are not listed
     uint8_t  dxKeepU;             // 1 = ... but an unusual callsign (special event, a suffix of one letter, a long call ...) is kept
     uint8_t  dxKeepA;             // 1 = ... and a station of an activity programme (IOTA, SOTA, POTA ... in the comment) is kept
@@ -3885,6 +3885,12 @@ static void settingsLoad()
     cfg.dxBands = prefs.getUInt("dxBnd2", 0x40);                // 20 m only, until the user chooses
     cfg.dxModes = prefs.getUChar("dxModes", 7);
     cfg.dxSub   = prefs.getUShort("dxSub", 1);
+    if (prefs.getUChar("dxSubV", 0) < 2) {                      // older order of the submodes: ... PSK, other, Unknown, WSPR  ->  now ... PSK, Unknown, WSPR, other
+        const uint16_t o = cfg.dxSub;
+        cfg.dxSub = (uint16_t)((o & 0x7F) | (((o >> 9) & 3) << 7) | (((o >> 8) & 1) << 10));
+        prefs.putUShort("dxSub", cfg.dxSub);
+        prefs.putUChar("dxSubV", 2);
+    }
     cfg.dxNonDx = prefs.getUChar("dxNonDx", 0);
     cfg.dxKeepU = prefs.getUChar("dxKeepU", 1);
     cfg.dxKeepA = prefs.getUChar("dxKeepA", 1);
@@ -4025,7 +4031,7 @@ static const char *const settingName[SI_COUNT] = {
     "Band <160 m", "Band 160 m", "Band 80 m", "Band 60 m", "Band 40 m", "Band 30 m", "Band 20 m", "Band 17 m", "Band 15 m", "Band 12 m", "Band 10 m",
     "Band 6 m", "Band 4 m", "Band 2 m", "Band 1.25 m", "Band 70 cm", "Band 33 cm+",
     "Mode CW", "Mode SSB", "Mode Digital",
-    "Digital: all", "Digital: FT4", "Digital: FT8", "Digital: RTTY", "Digital: MFSK", "Digital: SSTV", "Digital: HELL", "Digital: PSK", "Digital: other", "Digital: Unknown (D?)", "Digital: WSPR"
+    "Digital: all", "Digital: FT4", "Digital: FT8", "Digital: RTTY", "Digital: MFSK", "Digital: SSTV", "Digital: HELL", "Digital: PSK", "Digital: Unknown (D?)", "Digital: WSPR", "Digital: other"
 };
 // What changed while the menu was open: decides which downloads are repeated when it is closed
 enum { CH_WIFI = 1, CH_STATION = 2, CH_QTH = 4, CH_ES = 8, CH_STORM = 16, CH_VOACAP = 32, CH_DXC = 64 };
@@ -5095,7 +5101,7 @@ static int dxBandOf(float k)
 }
 
 // 0 = CW, 1 = SSB, 2 = digital: from a mode word in the comment, otherwise from the place in the band (the usual FT8 frequency / the CW part).
-// *sub (digital only): 0 FT4, 1 FT8, 2 RTTY, 3 MFSK, 4 SSTV, 5 HELL, 6 PSK, 7 other (JT, FST4, MSK144, "DIGI" ...), 8 unknown, 9 WSPR
+// *sub (digital only): 0 FT4, 1 FT8, 2 RTTY, 3 MFSK, 4 SSTV, 5 HELL, 6 PSK, 7 unknown (no mode word), 8 WSPR, 9 other (JT, FST4, MSK144, "DIGI" ...)
 // WSPR: the dial frequency ... the emission (dial + 1.4 kHz) of the usual WSPR channels; a digital spot without a mode word in such a window is WSPR
 static bool dxIsWspr(float k)
 {
@@ -5107,7 +5113,7 @@ static bool dxIsWspr(float k)
 
 static int dxModeOf(char *const *tok, int from, int to, float khz, int band, uint8_t *sub)
 {
-    *sub = 8;                                                    // 8 = no mode word (only the frequency says "digital"): shown as D? with UNK (or "all") on; 7 = a digital mode that is not in the list
+    *sub = 7;                                                    // 7 = no mode word (only the frequency says "digital"): shown as D? with Unknown (or "all") on; 9 = a digital mode that is not in the list
     for (int i = from; i < to; i++) {
         char w[12];
         snprintf(w, sizeof(w), "%s", tok[i]);
@@ -5121,10 +5127,10 @@ static int dxModeOf(char *const *tok, int from, int to, float khz, int band, uin
         if (!strcmp(w, "SSTV")) { *sub = 4; return 2; }
         if (!strncmp(w, "HELL", 4) || !strncmp(w, "FELD", 4)) { *sub = 5; return 2; }
         if (!strncmp(w, "PSK", 3) || !strncmp(w, "BPSK", 4) || !strncmp(w, "QPSK", 4)) { *sub = 6; return 2; }
-        if (!strcmp(w, "WSPR")) { *sub = 9; return 2; }
-        if (!strcmp(w, "FST4") || !strcmp(w, "MSK144") || !strcmp(w, "DIGI") || !strncmp(w, "JT", 2) || !strncmp(w, "JS8", 3) || !strncmp(w, "Q65", 3)) { *sub = 7; return 2; }
+        if (!strcmp(w, "WSPR")) { *sub = 8; return 2; }
+        if (!strcmp(w, "FST4") || !strcmp(w, "MSK144") || !strcmp(w, "DIGI") || !strncmp(w, "JT", 2) || !strncmp(w, "JS8", 3) || !strncmp(w, "Q65", 3)) { *sub = 9; return 2; }
     }
-    if (dxIsWspr(khz)) { *sub = 9; return 2; }                                      // a digital spot without a mode word on a WSPR frequency: WSPR
+    if (dxIsWspr(khz)) { *sub = 8; return 2; }                                      // a digital spot without a mode word on a WSPR frequency: WSPR
     // A digital spot without a mode word: FT8 / FT4 by the frequency (the usual dial frequencies, Region 1; the spot may carry the audio offset, 0 ... 3 kHz above the dial)
     //   band:                  <160    160   80    60    40      30     20     17     15     12     10     6      4      2       1.25  70cm    33cm+
     static const float d8[DX_BANDS] = { 0, 1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313, 70154, 144174, 0, 432174, 0 };   // FT8
@@ -5656,7 +5662,7 @@ static void dxcUiTick()
     const int nowMin = tm.tm_hour * 60 + tm.tm_min;
     const bool timeOk = timeIsValid(now);
     static const char *const modeShort[3] = { "CW", "SSB", "DIG" };
-    static const char *const subShort[10] = { "FT4", "FT8", "RTT", "MFS", "SST", "HEL", "PSK", "Oth", "D?", "WSP" };   // a digital spot shows its submode instead of DIG
+    static const char *const subShort[10] = { "FT4", "FT8", "RTT", "MFS", "SST", "HEL", "PSK", "D?", "WSP", "Oth" };   // a digital spot shows its submode instead of DIG
     int pick[DX_KEEP], np = 0;                                  // the spots that pass the band / mode / age filters, newest first
     for (int i = 0; i < n; i++) {
         const DxSpot &sp = loc[i];
