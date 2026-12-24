@@ -329,7 +329,8 @@ static const VcMode vcMode[] = { {"CW", 19}, {"SSB", 38}, {"AM", 49}, {"RTTY", 2
 #define FONT_MAXIM    (&font_italic_16)       // the maxim page
 #define MAXIM_LINE_SPACE       3                // extra space between the rows of the maxim page (16 px font)
 #define FONT_MAXIM_S  (&font_italic_12)       // the maxim in the combined view (2 rows under the beacon)
-#define MAXIM_PRESS_MS      1000                // long press on the middle of the bottom field: two pages <-> one combined page
+#define MAXIM_PRESS_MS       800                // long press on the middle of the bottom field: two pages <-> one combined page, the DX spots settings
+#define DXCLEAR_PRESS_MS    2000                // long press on quarter 4 of the DX spots page: erase the spots and the history
 #define MAXIM_S_Y            203                // combined view: two rows of the 12 px italic font: 203 ... 233
 #define STORM_CARD_X            22              // the warning field: below the separator, inside the capsule
 #define STORM_CARD_Y           172
@@ -4031,14 +4032,15 @@ static void settingsSave()
 #define SET_PAGES         3                      // main menu: 13 rows = 3 pages; the VOACAP menu has 2 (see setPages())
 
 // Main menu: SI_SSID ... SI_STORM (2 pages). VOACAP menu: SI_VC_URL ... SI_VC_TOA (page 1) and the 6 regions (page 2).
-static void dxHistTrim();                                       // (defined with the DX spots list)
+static void dxHistTrim();
+static void dxClear();                                       // (defined with the DX spots list)
 enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_ST2, SI_ON, SI_OFF, SI_ES, SI_STORM, SI_DXC,
                  SI_VC_URL, SI_VC_POW, SI_VC_MODE, SI_VC_TOA, SI_VC_R0, SI_VC_R1, SI_VC_R2, SI_VC_R3, SI_VC_R4, SI_VC_R5,
-                 SI_DX_HOST, SI_DX_PORT, SI_DX_CALL, SI_DX_INT, SI_DX_AGE, SI_DX_HIST, SI_DX_ACT, SI_DX_EXP, SI_DX_SPC, SI_DX_UNU, SI_DX_ODX, SI_DX_OLC, SI_DX_FLT,
+                 SI_DX_HOST, SI_DX_PORT, SI_DX_CALL, SI_DX_INT, SI_DX_AGE, SI_DX_HIST, SI_DX_ACT, SI_DX_EXP, SI_DX_SPC, SI_DX_UNU, SI_DX_ODX, SI_DX_OLC,
                  SI_DX_B0, SI_DX_B1, SI_DX_B2, SI_DX_B3, SI_DX_B4, SI_DX_B5, SI_DX_B6, SI_DX_B7, SI_DX_B8, SI_DX_B9, SI_DX_B10,
                  SI_DX_B11, SI_DX_B12, SI_DX_B13, SI_DX_B14, SI_DX_B15, SI_DX_B16,
                  SI_DX_M0, SI_DX_M1, SI_DX_M2,
-                 SI_DX_S0, SI_DX_S1, SI_DX_S2, SI_DX_S3, SI_DX_S4, SI_DX_S5, SI_DX_S6, SI_DX_S7, SI_DX_S8, SI_DX_S9, SI_COUNT };
+                 SI_DX_S0, SI_DX_S1, SI_DX_S2, SI_DX_S3, SI_DX_S4, SI_DX_S5, SI_DX_S6, SI_DX_S7, SI_DX_S8, SI_DX_S9, SI_DX_FLT, SI_COUNT };
 #define IS_REGION_ITEM(i) ((i) >= SI_VC_R0 && (i) <= SI_VC_R5)
 #define DX_BANDS 17
 static const char *const dxBandName[DX_BANDS] = { "<160 m", "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m", "4 m", "2 m", "1.25 m", "70 cm", "33 cm+" };
@@ -4047,11 +4049,12 @@ static const char *const settingName[SI_COUNT] = {
     "WiFi SSID", "WiFi password", "Background brightness", "QTH latitude", "QTH longitude", "Local time zone",
     "Ionosonde", "Backup ionosonde", "Screen / data ON from", "Screen OFF from", "E sporadic alert", "Storm alert", "DX spots page",
     "Server", "Power", "Emission", "Min. take-off angle", "", "", "", "", "", "",
-    "Cluster host", "Port", "Your callsign", "Update every", "Max. spot age", "History pages", "Show IOTA/SOTA/etc.", "Show DX expeditions", "Show special calls", "Show unusual calls", "Show other DX", "Show other local", "Filter by call",
+    "Cluster host", "Port", "Your callsign", "Update every", "Max. spot age", "History pages", "Show IOTA/SOTA/etc.", "Show DX expeditions", "Show special calls", "Show unusual calls", "Show other DX", "Show other local",
     "Band <160 m", "Band 160 m", "Band 80 m", "Band 60 m", "Band 40 m", "Band 30 m", "Band 20 m", "Band 17 m", "Band 15 m", "Band 12 m", "Band 10 m",
     "Band 6 m", "Band 4 m", "Band 2 m", "Band 1.25 m", "Band 70 cm", "Band 33 cm+",
     "Mode CW", "Mode SSB", "Mode Digital",
-    "Digital: all", "Digital: FT4", "Digital: FT8", "Digital: RTTY", "Digital: MFSK", "Digital: SSTV", "Digital: HELL", "Digital: PSK", "Digital: WSPR", "Digital: other"
+    "Digital: all", "Digital: FT4", "Digital: FT8", "Digital: RTTY", "Digital: MFSK", "Digital: SSTV", "Digital: HELL", "Digital: PSK", "Digital: WSPR", "Digital: other",
+    "Filter by call"
 };
 // What changed while the menu was open: decides which downloads are repeated when it is closed
 enum { CH_WIFI = 1, CH_STATION = 2, CH_QTH = 4, CH_ES = 8, CH_STORM = 16, CH_VOACAP = 32, CH_DXC = 64 };
@@ -4798,6 +4801,12 @@ static void settingsBuildPage()
         lv_obj_set_pos(w, 24, SET_LIST_Y + (SI_DXC - rowFrom + 1) * SET_ROW_H + 10);
     }
 
+    if (setMenu == 2 && SI_DX_FLT >= rowFrom && SI_DX_FLT < rowTo) {   // how to write the filter (below its row)
+        lv_obj_t *w = setLabel(setPageBox, FONT_UNIT, COL_ORANGE_CAPTION,
+                               "Any characters: *\nAny one character: ?\nUp to 39 characters.\nExample: FG* 3Y0? SP9");
+        lv_obj_set_pos(w, 24, SET_LIST_Y + (SI_DX_FLT - rowFrom + 1) * SET_ROW_H + 10);
+    }
+
     // buttons: the first page "OK" + "next page >", the pages between "< prev" + "next page >", the last page "< prev" + "OK";
     // every button reacts 4 px above its edge, too
     const bool firstPage = (setPage == 0), lastPage = (setPage + 1 >= setPages());
@@ -5054,6 +5063,9 @@ static void handleTouch()
             } else {
                 settingsOpenMenu(1);                // the other pages: VOACAP settings
             }
+        } else if (zone == Z_BAR_RIGHT && !diagMode && cfg.dxcOn && bottomPage == 2 && held >= DXCLEAR_PRESS_MS) {   // DX spots page: erase the spots and the history
+            longHandled = true;
+            dxClear();
         } else if (zone == Z_BAR_MID && !diagMode && held >= MAXIM_PRESS_MS) {   // two pages <-> one combined page
             longHandled = true;
             if (cfg.dxcOn && bottomPage == 2) settingsOpenMenu(2);    // the DX cluster page: its settings
@@ -5547,6 +5559,15 @@ static DxSpot dxPend[DX_KEEP];                 // the spots of the last answer (
 static int    dxNPend = 0;
 
 // One spot to the front of the list (a duplicate of a spot that is already there is dropped)
+static void dxClear()                                          // the list and the history are erased (the next answer of the cluster fills it again)
+{
+    portENTER_CRITICAL(&g_mux);
+    g_dxN = 0;
+    portEXIT_CRITICAL(&g_mux);
+    dxPage = 0;
+    dxUiForce = true;
+}
+
 static void dxHistTrim()                                       // fewer history pages: the oldest spots are dropped
 {
     portENTER_CRITICAL(&g_mux);
