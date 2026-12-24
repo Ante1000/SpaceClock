@@ -630,7 +630,7 @@ static lv_obj_t *statsRow, *lblKCap, *lblK, *lblSfiCap, *lblSfi, *lblSnCap, *lbl
 static lv_obj_t *timeRow, *lblHH, *lblC1, *lblMM, *lblC2, *lblSS;   // clock with wider spaces around the colons
 static lv_obj_t *lblTime, *sanBox, *lblTimeCap, *lblTimeCap2;
 static lv_obj_t *lblBand, *lblBand2, *lblBeacon, *lblFreq, *lblQth;
-static lv_obj_t *lblDiagTag, *lblStormInfo, *lblTemp, *lblDriftCap, *lblDrift, *lblAdjCap, *lblAdj, *lblHint, *lblBright;
+static lv_obj_t *lblDiagTag, *lblStormInfo, *lblTemp, *lblDriftCap, *lblDrift, *lblAdjCap, *lblAdj, *lblHint, *lblBright, *lblNight;
 static lv_obj_t *cardStorm, *lblStorm;          // storm warning in the bottom (NCDXF) field
 static lv_obj_t *lblMaxim;                      // ham radio maxim (2 - 3 rows, centred in the whole bottom field)
 // The bottom field is a loop of pages, a tap on its middle (quarters 2 and 3) goes to the next one:
@@ -674,6 +674,7 @@ static bool      touchIgnore  = false;          // after closing the settings: i
 static lv_indev_drv_t indev_drv;
 static lv_indev_t    *touchIndev = nullptr;
 static void settingsForceClose();               // defined below
+static bool      nightDimOn = false;            // the sun is below the horizon at the QTH: the brightness is lowered by 20 % (set by updateBacklight())
 static int       backlightApplied = -1;         // last value written to the backlight (-1: unknown)
 static int       backlightLevel = BACKLIGHT_LEVEL;   // changed in the diagnostic mode
 static int       lastAdjMs = 0;                 // last correction passed to adjtime() [ms per 10 min]
@@ -2779,7 +2780,8 @@ static void buildUi()
     lblAdjCap    = inDiag(mkLabel(FONT_CAPTION, COL_ORANGE_CAPTION, 176, 148, 100, LV_TEXT_ALIGN_LEFT, "ADJ ms/10m"));
     lblAdj       = inDiag(mkLabel(FONT_VALUE, COL_VALUE, 176, 160, 100, LV_TEXT_ALIGN_LEFT, "--"));
     lblHint      = inDiag(mkLabel(FONT_CAPTION, COL_ORANGE_CAPTION, SIDE_MARGIN - 6, 206, 150, LV_TEXT_ALIGN_LEFT, "long press top right: exit"));
-    lblBright    = inDiag(mkLabel(FONT_SMALL, COL_ORANGE_CAPTION, R - 100, 202, 100, LV_TEXT_ALIGN_RIGHT, "Brightness 100%"));
+    lblBright    = inDiag(mkLabel(FONT_SMALL, COL_ORANGE_CAPTION, R - 100, 190, 100, LV_TEXT_ALIGN_RIGHT, "Brightness 100%"));   // the set brightness
+    lblNight     = inDiag(mkLabel(FONT_SMALL, COL_ORANGE_CAPTION, R - 100, 204, 100, LV_TEXT_ALIGN_RIGHT, "Night off"));         // the night reduction
     for (int i = 0; i < nDiag; i++) lv_obj_add_flag(diagObjs[i], LV_OBJ_FLAG_HIDDEN);
 
     bootStep("ui: diag");
@@ -3127,6 +3129,14 @@ static void updateDiag()
         char br[20];
         snprintf(br, sizeof(br), "Brightness %d%%", (backlightLevel * 100 + 127) / 255);
         lv_label_set_text(lblBright, br);
+    }
+    {
+        char nt[24];                                 // the night reduction: -20 % while the sun is below the horizon at the QTH (the applied value in brackets)
+        if (backlightApplied == 0)  snprintf(nt, sizeof(nt), "Screen off");
+        else if (nightDimOn)        snprintf(nt, sizeof(nt), "Night -20%% (%d%%)", (backlightApplied * 100 + 127) / 255);
+        else                        snprintf(nt, sizeof(nt), "Night off");
+        static char lastNt[24] = "";
+        if (strcmp(nt, lastNt) != 0) { strcpy(lastNt, nt); lv_label_set_text(lblNight, nt); }
     }
     if (tempTxt[0] == '\0' || (nowMs - lastTempMs) >= 1000) {
         lastTempMs = nowMs;
@@ -5759,9 +5769,11 @@ static void updateBacklight()
         localtime_r(&now, &lt);
         if (lt.tm_hour >= DISPLAY_OFF_HOUR_FROM && lt.tm_hour < DOWNLOAD_HOUR_FROM) want = 0;
     }
+    nightDimOn = false;
     if (want > 0 && timeIsValid(now) && solarZenithRad(qthLat, qthLong, now) > 1.4208f) {   // the sun is below the horizon (zenith > 90.83 deg) at the QTH:
         want = (want * 8 + 5) / 10;                                                         // 80 % of the set brightness (kept above 0 = display on)
         if (want < 1) want = 1;
+        nightDimOn = true;
     }
     if (want != backlightApplied) {
         backlightApplied = want;
