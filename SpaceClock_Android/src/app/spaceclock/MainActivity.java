@@ -35,6 +35,7 @@ public class MainActivity extends Activity {
         }
         model = new Model();
         model.maxims = readMaxims();
+        Nondx.load(getAssets());
         data = new DataService(model);
         model.wake = data::poke;
         view = new SpaceView(this, model, new Renderer(tf, tfItalic, tfScript, logo, egg));

@@ -92,3 +92,5 @@ after the observation, then `--`.
 * d8 8.2 fails on anonymous classes compiled by javac 21 (MethodParameters attribute), so the code uses lambdas.
 * Fonts: Montserrat, (c) The Montserrat Project Authors, and Dancing Script, (c) The Dancing Script Project Authors, both SIL Open Font License 1.1.
 * Tested on a Galaxy S20 Ultra only. The settings screens are plain Android widgets in green (not drawn by `Renderer`).
+
+**Exclude non-DX spots** (Settings, DX spots): the routine local and European stations are not listed; the prefix lists are in `assets/nondx_stations.txt` (the same lists as `nondx_stations.h` of the Freenove version). **Keep unusual calls** keeps a station with a suffix of one letter or four and more letters, more than 6 characters, the area digit 0, a special event prefix (DQ, DR, SN, HF, 3Z, II, IQ, TM, OL), /MM /AM /LH, or SPECIAL / EVENT / IOTA / SOTA / POTA ... in the comment.

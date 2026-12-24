@@ -39,6 +39,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     private CheckBox cStorm, cBlank, cDxc;
     private TextView dxHeader;
     private EditText eDxHost, eDxPort, eDxCall, eDxInt, eDxAge, eDxFlt;
+    private CheckBox cNonDx, cKeepU;
     private final CheckBox[] cDxBand = new CheckBox[Config.DX_BAND.length], cDxMode = new CheckBox[Config.DX_MODE.length], cDxSub = new CheckBox[Config.DX_SUB.length];
     private SeekBar sbBright;
     private final EditText[] eAbbr = new EditText[Config.VC_REGIONS], eName = new EditText[Config.VC_REGIONS];
@@ -193,6 +194,19 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         box.addView(label("Only these callsigns: P6 or P6* or 3Y0?, separated by spaces; empty = all", 14, false));
         eDxFlt = edit(Config.dxFlt, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         box.addView(eDxFlt);
+        cNonDx = new CheckBox(this);
+        cNonDx.setText("Exclude non-DX spots (nondx_stations.txt)");
+        cNonDx.setTextColor(TEXT);
+        cNonDx.setChecked(Config.dxNonDx);
+        box.addView(cNonDx);
+        cKeepU = new CheckBox(this);
+        cKeepU.setText("Keep unusual calls (special events, one-letter suffix, long calls ...)");
+        cKeepU.setTextColor(TEXT);
+        cKeepU.setChecked(Config.dxKeepU);
+        box.addView(cKeepU);
+        cNonDx.setOnCheckedChangeListener((b, on) -> { cKeepU.setEnabled(on); cKeepU.setAlpha(on ? 1f : 0.35f); });
+        cKeepU.setEnabled(cNonDx.isChecked());
+        cKeepU.setAlpha(cNonDx.isChecked() ? 1f : 0.35f);
         box.addView(label("Bands", 14, false));
         for (int i = 0; i < cDxBand.length; i++) {
             cDxBand[i] = new CheckBox(this);
@@ -377,6 +391,8 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         if (!host.isEmpty()) Config.dxHost = host;
         Config.dxCall = eDxCall.getText().toString().trim().toUpperCase(java.util.Locale.ENGLISH);
         Config.dxFlt = eDxFlt.getText().toString().trim().toUpperCase(java.util.Locale.ENGLISH);
+        Config.dxNonDx = cNonDx.isChecked();
+        Config.dxKeepU = cKeepU.isChecked();
         Config.dxPort = (int) num(eDxPort, Config.dxPort, 1, 65535);
         Config.dxInt = (int) num(eDxInt, Config.dxInt, 30, 3600);
         Config.dxAge = (int) num(eDxAge, Config.dxAge, 1, 720);

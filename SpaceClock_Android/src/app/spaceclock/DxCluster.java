@@ -108,6 +108,10 @@ final class DxCluster {
         int[] sub = new int[1];
         s.mode = modeOf(t, f + 2, khz, band, sub);
         s.sub = sub[0];
+        for (int i = f + 2; i < t.length && s.flags == 0; i++) {                       // the comment of an interesting station
+            String w = t[i].toUpperCase(Locale.ENGLISH);
+            for (String k : new String[] { "SPECIAL", "EVENT", "SES", "IOTA", "SOTA", "POTA", "WWFF", "DXPED", "ANNIV" }) if (w.startsWith(k)) { s.flags = 1; break; }
+        }
         return s;
     }
 
