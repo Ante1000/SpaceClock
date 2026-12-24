@@ -20,11 +20,11 @@
 // GROUP 1: the immediate neighbours of Poland, on all the listed bands.
 Excluded on Bands: 160, 80, 60, 40, 30, 20, 17, 15, 12, 10
 Prefixes:
-  SP, SQ, HF, 3Z, DA, DB, DC, DD, DF, DG, DH, DI, DJ, DK, DL, DM, DN, DO, DQ, DR, Y2, Y3, Y4, Y5, Y6, Y7, Y8, Y9, OK,
-  OL, OM, LY, EU, EV, EW, UR, US, UT, UU, UV, UW, UX, UY, UZ, EM, EN, EO, R1, R2, R3, R4, R5, R6, R7, R?1, R?2, R?3,
-  R?4, R?5, R?6, R?7, UA1, UA2, UA3, UA4, UA5, UA6, UA7, UB1, UB2, UB3, UB4, UB5, UB6, UB7, UC1, UC2, UC3, UC4, UC5,
-  UC6, UC7, UD1, UD2, UD3, UD4, UD5, UD6, UD7, UE1, UE2, UE3, UE4, UE5, UE6, UE7, UF1, UF2, UF3, UF4, UF5, UF6, UF7,
-  UG1, UG2, UG3, UG4, UG5, UG6, UG7, UH1, UH2, UH3, UH4, UH5, UH6, UH7, UI1, UI2, UI3, UI4, UI5, UI6, UI7
+  SO, SN, SP, SQ, HF, 3Z, DA, DB, DC, DD, DF, DG, DH, DI, DJ, DK, DL, DM, DN, DO, DQ, DR, Y2, Y3, Y4, Y5, Y6, Y7, Y8,
+  Y9, OK, OL, OM, LY, EU, EV, EW, UR, US, UT, UU, UV, UW, UX, UY, UZ, EM, EN, EO, R1, R2, R3, R4, R5, R6, R7, R?1,
+  R?2, R?3, R?4, R?5, R?6, R?7, UA1, UA2, UA3, UA4, UA5, UA6, UA7, UB1, UB2, UB3, UB4, UB5, UB6, UB7, UC1, UC2, UC3,
+  UC4, UC5, UC6, UC7, UD1, UD2, UD3, UD4, UD5, UD6, UD7, UE1, UE2, UE3, UE4, UE5, UE6, UE7, UF1, UF2, UF3, UF4, UF5,
+  UF6, UF7, UG1, UG2, UG3, UG4, UG5, UG6, UG7, UH1, UH2, UH3, UH4, UH5, UH6, UH7, UI1, UI2, UI3, UI4, UI5, UI6, UI7
 //
 // GROUP 2: routine European stations, on 30, 20, 17, 15, 12 and 10 m only.
 Excluded on Bands: 30, 20, 17, 15, 12, 10
@@ -46,4 +46,4 @@ Exceptions:
 //
 // UNUSUAL PREFIXES (kept when 'Keep unusual calls' is on): mostly used for special events.
 Unusual prefixes:
-  DQ, DR, SN, HF0, 3Z0, II, IQ, TM, OL
+  DQ, DR, SN0, HF0, 3Z0, II, IQ, TM, OL
