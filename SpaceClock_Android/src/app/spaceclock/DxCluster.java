@@ -8,12 +8,13 @@ import java.util.ArrayList;
 import java.util.Locale;
 
 /**
- * DX cluster over telnet (only with "DX spots page" ON). Logs in with the callsign from the settings and sends "sh/dx 40" every
+ * DX cluster over telnet (only with "DX spots page" ON). Logs in with the callsign from the settings and sends "sh/dx N" every
  * Config.dxInt seconds; the lines of the answer and the spots the cluster sends by itself are both read:
  * "DX de SP1XYZ:  14025.0  DL1ABC  CW 599  1015Z JO90" or (answer of sh/dx) "14025.0  DL1ABC  23-Dec-2026 1015Z  CW <SP1XYZ>".
  */
 final class DxCluster {
-    private static final int KEEP = 40;
+    private static final int KEEP = 160;                          // the most spots kept (40 pages of 4)
+    private static final int SH_MAX = 100;                        // the most spots one sh/dx answer is asked for
     private static final float[] LO = { 100, 1800, 3500, 5250, 7000, 10100, 14000, 18068, 21000, 24890, 28000, 50000, 70000, 144000, 222000, 420000, 902000 };
     private static final float[] HI = { 1799.99f, 2000, 4000, 5450, 7300, 10150, 14350, 18168, 21450, 24990, 29700, 54000, 70500, 148000, 225000, 450000, 1e8f };
     private static final float[] FT8 = { 0, 1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313, 70154, 144174, 0, 432174, 0 };
@@ -157,7 +158,7 @@ final class DxCluster {
                 for (Model.Spot o : m.spots) if (o.hhmm == n.hhmm && Math.abs(o.khz - n.khz) < 0.05f && o.call.equals(n.call)) { dup = true; break; }
                 if (dup) continue;
                 m.spots.add(0, n);
-                while (m.spots.size() > KEEP) m.spots.remove(m.spots.size() - 1);
+                while (m.spots.size() > Math.min(KEEP, Config.dxHist * 4)) m.spots.remove(m.spots.size() - 1);
             }
         }
         pend.clear();
@@ -214,7 +215,7 @@ final class DxCluster {
                     } catch (java.net.SocketTimeoutException e) { /* nothing more to read now */ }
                     if (!pend.isEmpty() && System.currentTimeMillis() - lastRx > 600) commit(pend);   // the answer is complete
                     if (System.currentTimeMillis() - lastPoll >= Config.dxInt * 1000L) {
-                        out.write("sh/dx 40\r\n".getBytes("US-ASCII"));
+                        out.write(("sh/dx " + Math.min(SH_MAX, Config.dxHist * 4) + "\r\n").getBytes("US-ASCII"));
                         out.flush();
                         lastPoll = System.currentTimeMillis();
                     }

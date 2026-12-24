@@ -82,9 +82,9 @@ final class Model {
     static final class Spot { float khz; String call = "", by = ""; int hhmm, band, mode, sub, flags; }   // flags bit 0: the comment says special event, bit 1: IOTA / SOTA / POTA ..., bit 2: DX expedition
     final java.util.ArrayList<Spot> spots = new java.util.ArrayList<>();
     volatile int dxState = 0;
-    volatile int dxPage = 0;                 // DX spots page: 0 = the newest spots, 1 ... 9 = the history (4 spots per page, 40 spots kept)
+    volatile int dxPage = 0;                 // DX spots page: 0 = the newest spots, 1 ... = the history (4 spots per page, "history pages" of the settings)
     volatile long dxPageMs = 0;              // last touch of the history (it returns to page 0 after 60 s)
-    void dxPageStep(int d, long now) { dxPage = Math.max(0, Math.min(9, dxPage + d)); dxPageMs = now; }
+    void dxPageStep(int d, long now) { dxPage = Math.max(0, Math.min(Config.dxHist - 1, dxPage + d)); dxPageMs = now; }
     volatile int maximIdx = -1;
     volatile long maximChangeMs = 0;                   // the 20 s slot (ms / 20000) of the last maxim: a new one every 20 s (seconds 00, 20, 40)
     final java.util.Random rnd = new java.util.Random();

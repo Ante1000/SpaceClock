@@ -38,7 +38,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     private Spinner sSt1, sSt2, sEs, sMode, sOn, sOff, sTz;
     private CheckBox cStorm, cBlank, cDxc;
     private TextView dxHeader;
-    private EditText eDxHost, eDxPort, eDxCall, eDxInt, eDxAge, eDxFlt;
+    private EditText eDxHost, eDxPort, eDxCall, eDxInt, eDxAge, eDxHist, eDxFlt;
     private CheckBox cShA, cShE, cShS, cShU, cShD, cShL;
     private final CheckBox[] cDxBand = new CheckBox[Config.DX_BAND.length], cDxMode = new CheckBox[Config.DX_MODE.length], cDxSub = new CheckBox[Config.DX_SUB.length];
     private SeekBar sbBright;
@@ -200,6 +200,9 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         box.addView(label("Show spots not older than [min], 1 ... 720", 14, false));
         eDxAge = edit(String.valueOf(Config.dxAge), InputType.TYPE_CLASS_NUMBER);
         box.addView(eDxAge);
+        box.addView(label("History pages, 1 ... 40 (4 spots per page, 1 = no history)", 14, false));
+        eDxHist = edit(String.valueOf(Config.dxHist), InputType.TYPE_CLASS_NUMBER);
+        box.addView(eDxHist);
         box.addView(label("Show these classes of spots", 14, false));
         cShA = sw("IOTA/SOTA/etc. (IOTA, COTA, SOTA, POTA, LOTA, ILLW, TOTA, MOTA, ROTA, YOTA, JOTA, WWFF, FLORA, FAUNA in the comment)", Config.dxShA);
         cShE = sw("DX expeditions (DXPED or EXPEDITION in the comment)", Config.dxShE);
@@ -403,6 +406,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         Config.dxPort = (int) num(eDxPort, Config.dxPort, 1, 65535);
         Config.dxInt = (int) num(eDxInt, Config.dxInt, 30, 3600);
         Config.dxAge = (int) num(eDxAge, Config.dxAge, 1, 720);
+        Config.dxHist = (int) num(eDxHist, Config.dxHist, 1, 40);
         int bands = 0, modes = 0;
         for (int i = 0; i < cDxBand.length; i++) if (cDxBand[i].isChecked()) bands |= 1 << i;
         for (int i = 0; i < cDxMode.length; i++) if (cDxMode[i].isChecked()) modes |= 1 << i;

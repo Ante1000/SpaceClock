@@ -254,6 +254,7 @@ struct Settings {
     char     dxFlt[40];           // callsign filter: spots of these callsigns only (prefixes or patterns with * ?, separated by spaces / commas), "" = all
     uint16_t dxInt;
     uint16_t dxAge;
+    uint8_t  dxHist;              // pages of the history of the DX spots, 1 ... 40 (4 spots per page; 1 = no history)
     uint32_t dxBands;             // bit i = band i is shown (<160 160 80 60 40 30 20 17 15 12 10 6 4 2 1.25 m, 70 cm, 33 cm+)
     uint8_t  dxModes;             // bit 0 = CW, 1 = SSB, 2 = digital
     uint16_t dxSub;               // digital submodes: bit 0 = all (no filtering), 1 = FT4, 2 = FT8, 3 = RTTY, 4 = MFSK, 5 = SSTV, 6 = HELL, 7 = PSK, 8 = UNK (a digital spot without a mode word, shown as D?), 9 = WSPR, 10 = other
@@ -264,6 +265,8 @@ struct Settings {
     uint8_t  dxShD;               // 1 = show the other (ordinary) DX calls
     uint8_t  dxShL;               // 1 = show the other (ordinary) local calls (the prefixes of nondx_stations.h)
 };
+#define DX_KEEP 160                // the most spots kept = 40 pages of 4 spots
+#define DX_SH_MAX 100              // the most spots one sh/dx answer is asked for
 struct DxSpot { float khz; char call[13]; char by[13]; uint16_t hhmm; uint8_t band; uint8_t mode; uint8_t sub; uint8_t flags; };   // a DX cluster spot (flags bit 0: the comment says special event, bit 1: IOTA / SOTA / POTA ..., bit 2: DX expedition); (defined early: the Arduino IDE puts the function prototypes above the code)
 static Settings cfg = { WIFI_SSID, WIFI_PASSWORD, QTH_LAT_DEFAULT, QTH_LON_DEFAULT, TZ_DEFAULT_INDEX,
                         "PQ052", "SO148", ON_HOUR_DEFAULT, OFF_HOUR_DEFAULT, 0, 1, 0,
@@ -2252,7 +2255,7 @@ static void dxPageStep(int d)
 {
     dxPage += d;
     if (dxPage < 0) dxPage = 0;
-    if (dxPage > 9) dxPage = 9;
+    if (dxPage > cfg.dxHist - 1) dxPage = cfg.dxHist - 1;
     dxPageMs = millis();
     dxUiForce = true;
 }
@@ -3885,6 +3888,7 @@ static void settingsLoad()
     t = prefs.getString("dxFlt", "");                 snprintf(cfg.dxFlt, sizeof(cfg.dxFlt), "%s", t.c_str());
     cfg.dxInt   = prefs.getUShort("dxInt", 120);
     cfg.dxAge   = prefs.getUShort("dxAge", 30);
+    cfg.dxHist  = prefs.getUChar("dxHist", 20);
     cfg.dxBands = prefs.getUInt("dxBnd2", 0x40);                // 20 m only, until the user chooses
     cfg.dxModes = prefs.getUChar("dxModes", 7);
     cfg.dxSub   = prefs.getUShort("dxSub", 1);
@@ -3941,6 +3945,7 @@ static void settingsLoad()
     if (cfg.dxPort < 1) cfg.dxPort = 23;
     if (cfg.dxInt < 30 || cfg.dxInt > 3600) cfg.dxInt = 120;
     if (cfg.dxAge < 1 || cfg.dxAge > 720) cfg.dxAge = 30;
+    if (cfg.dxHist < 1 || cfg.dxHist > 40) cfg.dxHist = 20;
     cfg.dxBands &= 0x1FFFF;
     cfg.dxModes &= 7;
     cfg.dxSub &= 0x7FF;
@@ -3982,6 +3987,7 @@ static void settingsSave()
     prefs.putString("dxFlt", cfg.dxFlt);
     prefs.putUShort("dxInt", cfg.dxInt);
     prefs.putUShort("dxAge", cfg.dxAge);
+    prefs.putUChar("dxHist", cfg.dxHist);
     prefs.putUInt("dxBnd2", cfg.dxBands);
     prefs.putUChar("dxModes", cfg.dxModes);
     prefs.putUShort("dxSub", cfg.dxSub);
@@ -4019,9 +4025,10 @@ static void settingsSave()
 #define SET_PAGES         3                      // main menu: 13 rows = 3 pages; the VOACAP menu has 2 (see setPages())
 
 // Main menu: SI_SSID ... SI_STORM (2 pages). VOACAP menu: SI_VC_URL ... SI_VC_TOA (page 1) and the 6 regions (page 2).
+static void dxHistTrim();                                       // (defined with the DX spots list)
 enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_ST2, SI_ON, SI_OFF, SI_ES, SI_STORM, SI_DXC,
                  SI_VC_URL, SI_VC_POW, SI_VC_MODE, SI_VC_TOA, SI_VC_R0, SI_VC_R1, SI_VC_R2, SI_VC_R3, SI_VC_R4, SI_VC_R5,
-                 SI_DX_HOST, SI_DX_PORT, SI_DX_CALL, SI_DX_INT, SI_DX_AGE, SI_DX_ACT, SI_DX_EXP, SI_DX_SPC, SI_DX_UNU, SI_DX_ODX, SI_DX_OLC, SI_DX_FLT,
+                 SI_DX_HOST, SI_DX_PORT, SI_DX_CALL, SI_DX_INT, SI_DX_AGE, SI_DX_HIST, SI_DX_ACT, SI_DX_EXP, SI_DX_SPC, SI_DX_UNU, SI_DX_ODX, SI_DX_OLC, SI_DX_FLT,
                  SI_DX_B0, SI_DX_B1, SI_DX_B2, SI_DX_B3, SI_DX_B4, SI_DX_B5, SI_DX_B6, SI_DX_B7, SI_DX_B8, SI_DX_B9, SI_DX_B10,
                  SI_DX_B11, SI_DX_B12, SI_DX_B13, SI_DX_B14, SI_DX_B15, SI_DX_B16,
                  SI_DX_M0, SI_DX_M1, SI_DX_M2,
@@ -4034,7 +4041,7 @@ static const char *const settingName[SI_COUNT] = {
     "WiFi SSID", "WiFi password", "Background brightness", "QTH latitude", "QTH longitude", "Local time zone",
     "Ionosonde", "Backup ionosonde", "Screen / data ON from", "Screen OFF from", "E sporadic alert", "Storm alert", "DX spots page",
     "Server", "Power", "Emission", "Min. take-off angle", "", "", "", "", "", "",
-    "Cluster host", "Port", "Your callsign", "Update every", "Max. spot age", "Show IOTA/SOTA/etc.", "Show DX expeditions", "Show special calls", "Show unusual calls", "Show other DX", "Show other local", "Filter by call",
+    "Cluster host", "Port", "Your callsign", "Update every", "Max. spot age", "History pages", "Show IOTA/SOTA/etc.", "Show DX expeditions", "Show special calls", "Show unusual calls", "Show other DX", "Show other local", "Filter by call",
     "Band <160 m", "Band 160 m", "Band 80 m", "Band 60 m", "Band 40 m", "Band 30 m", "Band 20 m", "Band 17 m", "Band 15 m", "Band 12 m", "Band 10 m",
     "Band 6 m", "Band 4 m", "Band 2 m", "Band 1.25 m", "Band 70 cm", "Band 33 cm+",
     "Mode CW", "Mode SSB", "Mode Digital",
@@ -4106,6 +4113,7 @@ static void settingValueText(int id, char *out, size_t n)
     case SI_DX_CALL: snprintf(out, n, "%s", cfg.dxCall[0] ? cfg.dxCall : "(not set)"); break;
     case SI_DX_INT:  snprintf(out, n, "%d s", (int)cfg.dxInt); break;
     case SI_DX_AGE:  snprintf(out, n, "%d min", (int)cfg.dxAge); break;
+    case SI_DX_HIST: snprintf(out, n, "%d", (int)cfg.dxHist); break;
     case SI_DX_FLT:  snprintf(out, n, "%s", cfg.dxFlt[0] ? cfg.dxFlt : "(all)"); break;
     case SI_DX_ACT:  snprintf(out, n, "%s", cfg.dxShA ? "ON" : "OFF"); break;
     case SI_DX_EXP:  snprintf(out, n, "%s", cfg.dxShE ? "ON" : "OFF"); break;
@@ -4352,6 +4360,13 @@ static void editorKeyboardOkCb(lv_event_t *)
         cfg.dxAge = (uint16_t)(v + 0.5f);
         break;
     }
+    case SI_DX_HIST: {
+        float v;
+        if (!parseNumber(t, 1.0, 40.0, &v)) { editorError("Invalid: 1 ... 40"); return; }
+        cfg.dxHist = (uint8_t)(v + 0.5f);
+        dxHistTrim();
+        break;
+    }
     case SI_LAT:
     case SI_LON: {
         float v;
@@ -4447,7 +4462,7 @@ static void openKeyboardEditor(int id)
     editItem = id;
     ovRoot = setOverlay();
     const bool region = IS_REGION_ITEM(id);
-    const bool number = region ? (edStep >= 2) : (id == SI_LAT || id == SI_LON || id == SI_VC_POW || id == SI_VC_TOA || id == SI_DX_PORT || id == SI_DX_INT || id == SI_DX_AGE);
+    const bool number = region ? (edStep >= 2) : (id == SI_LAT || id == SI_LON || id == SI_VC_POW || id == SI_VC_TOA || id == SI_DX_PORT || id == SI_DX_INT || id == SI_DX_AGE || id == SI_DX_HIST);
 
     edTa = lv_textarea_create(ovRoot);
     lv_obj_set_pos(edTa, 6, 22);
@@ -4473,6 +4488,7 @@ static void openKeyboardEditor(int id)
     case SI_DX_PORT: snprintf(cur, sizeof(cur), "%d", (int)cfg.dxPort); lv_textarea_set_max_length(edTa, 5); break;
     case SI_DX_INT:  snprintf(cur, sizeof(cur), "%d", (int)cfg.dxInt);  lv_textarea_set_max_length(edTa, 4); break;
     case SI_DX_AGE:  snprintf(cur, sizeof(cur), "%d", (int)cfg.dxAge);  lv_textarea_set_max_length(edTa, 3); break;
+    case SI_DX_HIST: snprintf(cur, sizeof(cur), "%d", (int)cfg.dxHist); lv_textarea_set_max_length(edTa, 2); break;
     case SI_VC_POW: snprintf(cur, sizeof(cur), "%d", (int)cfg.vcPower); lv_textarea_set_max_length(edTa, 4); break;
     case SI_VC_TOA: snprintf(cur, sizeof(cur), "%d", (int)lroundf(cfg.vcToa)); lv_textarea_set_max_length(edTa, 2); break;
     default:
@@ -4521,6 +4537,7 @@ static void openKeyboardEditor(int id)
                (id == SI_DX_HOST) ? "DX cluster host (telnet), e.g. dxc.ve7cc.net" : (id == SI_DX_PORT) ? "DX cluster port, 1 ... 65535" :
                (id == SI_DX_CALL) ? "Your callsign (the cluster asks for it to log in)" : (id == SI_DX_INT) ? "Update every [s], 30 ... 3600" :
                (id == SI_DX_AGE) ? "Show spots not older than [min], 1 ... 720" :
+               (id == SI_DX_HIST) ? "History pages, 1 ... 40 (4 spots per page, 1 = no history)" :
                (id == SI_DX_FLT) ? "Only these calls: P6 or P6* or 3Y0?, separated by spaces; empty = all" :
                "Minimum take-off angle [deg], 0 ... 60";
     }
@@ -4615,7 +4632,7 @@ static void settingActivate(int id)
 {
     switch (id) {
     case SI_SSID: case SI_PASS: case SI_LAT: case SI_LON: case SI_VC_URL: case SI_VC_POW: case SI_VC_TOA:
-    case SI_DX_HOST: case SI_DX_PORT: case SI_DX_CALL: case SI_DX_INT: case SI_DX_AGE: case SI_DX_FLT:
+    case SI_DX_HOST: case SI_DX_PORT: case SI_DX_CALL: case SI_DX_INT: case SI_DX_AGE: case SI_DX_HIST: case SI_DX_FLT:
         edStep = 0; openKeyboardEditor(id); break;
     case SI_DX_B0: case SI_DX_B1: case SI_DX_B2: case SI_DX_B3: case SI_DX_B4: case SI_DX_B5:
     case SI_DX_B6: case SI_DX_B7: case SI_DX_B8: case SI_DX_B9: case SI_DX_B10: case SI_DX_B11: case SI_DX_B12: case SI_DX_B13:
@@ -5096,11 +5113,10 @@ static void handleTouch()
 // ----------------------------------------------------------------------------
 // ----------------------------------------------------------------------------
 //  DX cluster (telnet): the spots in the bottom field (page 3), only with "DX cluster page" ON.
-//  The WiFi stays connected for good in this mode. The task logs in with your callsign and sends "sh/dx 40" every dxInt seconds
+//  The WiFi stays connected for good in this mode. The task logs in with your callsign and sends "sh/dx N" (N = 4 x the history pages, at most 100) every dxInt seconds
 //  (the lines of the answer and the spots the cluster sends by itself are both read); the 4 newest spots that pass the
 //  band / mode / age filters are shown.
 // ----------------------------------------------------------------------------
-#define DX_KEEP 40
 static DxSpot g_dx[DX_KEEP];
 static int    g_dxN = 0;
 static volatile uint8_t dxState = 0;       // 0 off, 1 connecting, 2 connected, 3 failed, 4 no callsign
@@ -5525,6 +5541,13 @@ static DxSpot dxPend[DX_KEEP];                 // the spots of the last answer (
 static int    dxNPend = 0;
 
 // One spot to the front of the list (a duplicate of a spot that is already there is dropped)
+static void dxHistTrim()                                       // fewer history pages: the oldest spots are dropped
+{
+    portENTER_CRITICAL(&g_mux);
+    if (g_dxN > cfg.dxHist * 4) g_dxN = cfg.dxHist * 4;
+    portEXIT_CRITICAL(&g_mux);
+}
+
 static void dxcInsert(const DxSpot &sp)
 {
     portENTER_CRITICAL(&g_mux);
@@ -5532,10 +5555,11 @@ static void dxcInsert(const DxSpot &sp)
     for (int j = 0; j < g_dxN && !dup; j++)
         dup = (fabsf(g_dx[j].khz - sp.khz) < 0.05f && g_dx[j].hhmm == sp.hhmm && !strcmp(g_dx[j].call, sp.call));
     if (!dup) {
-        const int keep = (g_dxN < DX_KEEP) ? g_dxN : DX_KEEP - 1;
+        const int cap = cfg.dxHist * 4;                            // the history pages set the number of spots kept
+        const int keep = (g_dxN < cap) ? g_dxN : cap - 1;
         memmove(&g_dx[1], &g_dx[0], keep * sizeof(DxSpot));
         g_dx[0] = sp;
-        if (g_dxN < DX_KEEP) g_dxN++;
+        g_dxN = keep + 1;
     }
     portEXIT_CRITICAL(&g_mux);
 }
@@ -5670,7 +5694,7 @@ static void dxcTask(void *)
         }
         if (dxNPend > 0 && (uint32_t)(millis() - lastRx) > 600) dxcCommit();     // the answer is complete
         if (lastPoll == 0 || (uint32_t)(millis() - lastPoll) >= (uint32_t)cfg.dxInt * 1000UL) {
-            cli.print("sh/dx 40\r\n");
+            { char sh[24]; snprintf(sh, sizeof(sh), "sh/dx %d\r\n", cfg.dxHist * 4 < DX_SH_MAX ? cfg.dxHist * 4 : DX_SH_MAX); cli.print(sh); }
             lastPoll = millis();
             if (lastPoll == 0) lastPoll = 1;
         }
@@ -5687,7 +5711,7 @@ static void dxcUiTick()
     last = millis();
     if (lblDxc == nullptr || lv_obj_has_flag(lblDxc, LV_OBJ_FLAG_HIDDEN)) return;
     dxSeenMs = millis() | 1;                                    // the page is on the screen
-    DxSpot loc[DX_KEEP];
+    static DxSpot loc[DX_KEEP];                                 // static: too big for the stack of the loop task
     int n;
     portENTER_CRITICAL(&g_mux);
     n = g_dxN;
@@ -5700,7 +5724,8 @@ static void dxcUiTick()
     const bool timeOk = timeIsValid(now);
     static const char *const modeShort[3] = { "CW", "SSB", "DIG" };
     static const char *const subShort[10] = { "FT4", "FT8", "RTT", "MFS", "SST", "HEL", "PSK", "D?", "WSP", "Oth" };   // a digital spot shows its submode instead of DIG
-    int pick[DX_KEEP], np = 0;                                  // the spots that pass the band / mode / age filters, newest first
+    static int pick[DX_KEEP];
+    int np = 0;                                  // the spots that pass the band / mode / age filters, newest first
     for (int i = 0; i < n; i++) {
         const DxSpot &sp = loc[i];
         if (!((cfg.dxBands >> sp.band) & 1) || !((cfg.dxModes >> sp.mode) & 1)) continue;
