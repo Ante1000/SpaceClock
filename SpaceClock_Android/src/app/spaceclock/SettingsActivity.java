@@ -39,7 +39,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     private CheckBox cStorm, cBlank, cDxc;
     private TextView dxHeader;
     private EditText eDxHost, eDxPort, eDxCall, eDxInt, eDxAge, eDxHist, eDxFlt;
-    private CheckBox cShA, cShE, cShS, cShU, cShD, cShL;
+    private CheckBox cShA, cShE, cShS, cShU, cShD, cShL, cRus;
     private final CheckBox[] cDxBand = new CheckBox[Config.DX_BAND.length], cDxMode = new CheckBox[Config.DX_MODE.length], cDxSub = new CheckBox[Config.DX_SUB.length];
     private SeekBar sbBright;
     private final EditText[] eAbbr = new EditText[Config.VC_REGIONS], eName = new EditText[Config.VC_REGIONS];
@@ -213,6 +213,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         box.addView(label("Filter by call: only these callsigns, separated by spaces: SP9 = calls starting with SP9, =G1ABB = exactly this call, ? = one character, * = any text (G1A??, G1*); empty = all", 14, false));
         eDxFlt = edit(Config.dxFlt, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         box.addView(eDxFlt);
+        cRus = sw("Exclude common Rus. pref (hides the ordinary calls R?1 .. R?9, e.g. RW9; RA0 stays)", Config.dxRus);
         box.addView(label("Bands", 14, false));
         for (int i = 0; i < cDxBand.length; i++) {
             cDxBand[i] = new CheckBox(this);
@@ -403,6 +404,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         Config.dxShU = cShU.isChecked();
         Config.dxShD = cShD.isChecked();
         Config.dxShL = cShL.isChecked();
+        Config.dxRus = cRus.isChecked();
         Config.dxPort = (int) num(eDxPort, Config.dxPort, 1, 65535);
         Config.dxInt = (int) num(eDxInt, Config.dxInt, 30, 3600);
         Config.dxAge = (int) num(eDxAge, Config.dxAge, 1, 720);
