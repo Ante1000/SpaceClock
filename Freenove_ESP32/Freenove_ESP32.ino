@@ -654,7 +654,7 @@ static volatile uint32_t dxSeenMs = 0;            // when the DX spots page was 
 #define dxLive() (cfg.dxcOn && dxSeenMs != 0 && (uint32_t)(millis() - dxSeenMs) < 300000UL)
 static uint32_t  dxPageMs = 0;                  // last touch of the history (it returns to page 0 after 60 s)
 static bool      dxUiForce = false;             // redraw the DX spots page at once
-static lv_obj_t *lblDxP;                        // DX spots page: the small page number (0 ... 9) at the right edge
+static lv_obj_t *lblDxP;                        // DX spots page: the small page number "viewed page / pages" (e.g. 1/7) at the right edge
 static lv_obj_t *lblWifi;                       // small orange WiFi mark right of the gear: shown while the WiFi is connected
 static bool      stormCardVisible = false;      // the storm warning covers the bottom field right now
 static int       maximIdx = -1;
@@ -2765,7 +2765,7 @@ static void buildUi()
     lblDxC = mkLabel(FONT_SMALL, 0xFFFFFF,         86,  STORM_CARD_Y, 84, LV_TEXT_ALIGN_LEFT, "");    // callsign (white)
     lblDxM = mkLabel(FONT_SMALL, COL_MAXIM,        172, STORM_CARD_Y, 32, LV_TEXT_ALIGN_LEFT, "");    // mode (yellow)
     lblDxK = mkLabel(FONT_SMALL, COL_HIGH,         206, STORM_CARD_Y, 92, LV_TEXT_ALIGN_LEFT, "");    // country (orange, cut off at the edge)
-    lblDxP = mkLabel(FONT_SMALL, COL_BLUE_CAPTION, UI_W - 22 - 20 - 20 - 22, 150, 16, LV_TEXT_ALIGN_RIGHT, "0");    // page number (blue, the font of the QRG), left of the WiFi mark
+    lblDxP = mkLabel(FONT_SMALL, COL_BLUE_CAPTION, UI_W - 22 - 20 - 20 - 22 - 20, 150, 36, LV_TEXT_ALIGN_RIGHT, "1/1");    // page number (blue, the font of the QRG), left of the WiFi mark
     lv_obj_t *dxl[6] = { lblDxc, lblDxQ, lblDxC, lblDxM, lblDxK, lblDxP };
     for (lv_obj_t *o : dxl) {
         lv_label_set_long_mode(o, LV_LABEL_LONG_CLIP);
@@ -5460,7 +5460,7 @@ static bool ndxException(const NdxCall &nc, const char *item)
 
 // An unusual callsign (a special event, a long or odd one) is kept even when its prefix is on the non-DX lists
 // A call that looks like a special event station: a special prefix, a long call, a long suffix (4 and more letters), more than one digit after the prefix,
-// a prefix of more than 2 characters (HF100PL), the area digit 0 (a local call only, and not after the ordinary 0 areas of NONDX_ZERO_OK), or the comment says special event
+// the area digit 0 (a local call only, and not after the ordinary 0 areas of NONDX_ZERO_OK), or the comment says special event
 static bool ndxSpecial(const NdxCall &nc, uint8_t flags, bool local)
 {
     if (flags & 1) return true;
@@ -5478,7 +5478,6 @@ static bool ndxSpecial(const NdxCall &nc, uint8_t flags, bool local)
         if (i >= 2 && d >= 2) return true;
     }
     const int pre = len - suf - 1;                                   // the characters before the area digit
-    if (pre > 2 && isdigit((unsigned char)b[len - suf - 1])) return true;   // e.g. HF100PL
     if (local && pre >= 1 && b[len - suf - 1] == '0') {              // the area digit 0: special event calls (DL0, SP0 ...) except the ordinary 0 areas
         for (size_t k = 0; k < sizeof(NONDX_ZERO_OK) / sizeof(NONDX_ZERO_OK[0]); k++) {
             const size_t n = strlen(NONDX_ZERO_OK[k]);
@@ -5733,8 +5732,8 @@ static void dxcUiTick()
         default: snprintf(msg, sizeof(msg), "DX spots: connecting..."); break;
         }
     }
-    char pg[4];
-    snprintf(pg, sizeof(pg), "%d", dxPage);
+    char pg[8];                                                  // the page of the history: the viewed page / the number of pages
+    snprintf(pg, sizeof(pg), "%d/%d", dxPage + 1, maxPage + 1);
     lv_obj_t *const lbl[6] = { lblDxQ, lblDxC, lblDxM, lblDxK, lblDxc, lblDxP };
     const char *const txt[6] = { q, c, m, k, msg, pg };
     for (int i = 0; i < 6; i++) if (strcmp(txt[i], lv_label_get_text(lbl[i]))) lv_label_set_text(lbl[i], txt[i]);

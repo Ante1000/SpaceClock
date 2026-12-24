@@ -434,8 +434,9 @@ final class Renderer {
             if ((nowMin - spMin + 1440) % 1440 > Config.dxAge) continue;
             pick.add(s);
         }
-        int page = Math.min(m.dxPage, pick.isEmpty() ? 0 : (pick.size() - 1) / 4);
-        text(c, String.valueOf(page), 254, 150, 12, BLUE_CAP, 2, 16);               // the page number (0 = the newest spots), the font of the QRG, on the row of the "?"
+        int pages = pick.isEmpty() ? 1 : (pick.size() - 1) / 4 + 1;
+        int page = Math.min(m.dxPage, pages - 1);
+        text(c, (page + 1) + "/" + pages, 234, 150, 12, BLUE_CAP, 2, 36);           // the page of the history: the viewed page / the number of pages (1 = the newest spots), on the row of the "?"
         int shown = 0;
         for (int j = page * 4; j < pick.size() && shown < 4; j++) {
             Model.Spot s = pick.get(j);

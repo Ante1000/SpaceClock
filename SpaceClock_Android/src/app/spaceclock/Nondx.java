@@ -98,7 +98,7 @@ final class Nondx {
     }
 
     /** A call that looks like a special event station: a special prefix, a long call, a long suffix (4 and more letters), more than one digit after the prefix,
-     *  a prefix of more than 2 characters (HF100PL), the area digit 0 (except the ordinary 0 areas), or the comment says special event / expedition. */
+     *  the area digit 0 (except the ordinary 0 areas), or the comment says special event / expedition. */
     private static boolean special(Call c, int flags, boolean local) {
         if ((flags & 1) != 0) return true;
         String b = c.base;
@@ -112,7 +112,6 @@ final class Nondx {
         while (i0 + d0 < len && Character.isDigit(b.charAt(i0 + d0))) d0++;
         if (i0 >= 2 && d0 >= 2) return true;
         int pre = len - suf - 1;                                      // the characters before the area digit
-        if (pre > 2 && Character.isDigit(b.charAt(len - suf - 1))) return true;   // e.g. HF100PL
         if (local && pre >= 1 && b.charAt(len - suf - 1) == '0') {             // the area digit 0: special event calls (DL0, SP0 ...) except the ordinary 0 areas
             for (String z : zeroOk) if (z.length() == pre && b.startsWith(z)) return false;
             return true;

@@ -24,19 +24,20 @@ Prefixes:
   CS, CT, YO, YT, YU, S5, EA, EB, EC, EG, EH, SA, SB, SC, SD, SE, SF, SG, SH, SI, SJ, SK, SL, SM, 7S, 8S, HB, HE, TA,
   TB, ZA, G, M, 2E
 
-// BUT THESE CALLS WILL ALWAYS BE KEPT (islands, Asiatic Russia, Kaliningrad ...; SV/A = a call with /A, Mount Athos):
+// BUT THESE CALLS ARE NOT LOCAL (islands, Asiatic Russia, Kaliningrad ...; SV/A = a call with /A, Mount Athos):
 Exceptions:
   1A, 3A, 4U1ITU, 4U1VIC, 9H, C3, HB0, HV, T7, ZB2, TK, GD, GT, GI, GN, GJ, GH, GM, GS, GU, GP, GW, GC, CQ1, CQ2,
   CQ3, CQ8, CQ9, CR1, CR2, CR3, CR8, CR9, CS3, CS4, CS8, CS9, CT3, CT8, CT9, CU0, CU1, CU2, CU3, CU4, CU5, CU6, CU7,
   CU8, CU9, EA6, EB6, EC6, EG6, EH6, EA8, EB8, EC8, EG8, EH8, EA9, EB9, EC9, ED9, EE9, EF9, EG9, EH9, IM0, IS0, JW,
   JX, OH0, OJ0, OY, R1FJ, SV/A, SV5, J45, SV9, J49, R2, R?2, UA2, UB2, UC2, UD2, UE2, UF2, UG2, UH2, UI2, R0, R8, R9,
   R?0, R?8, R?9, UA0, UA8, UA9, UB0, UB8, UB9, UC0, UC8, UC9, UD0, UD8, UD9, UE0, UE8, UE9, UF0, UF8, UF9, UG0, UG8,
-  UG9, UH0, UH8, UH9, UI0, UI8, UI9, ES0, ES9, LZ0, SP0, SQ0, 3Z0, TA0, YO0, EA0, EB0, EC0, ED0, EE0, EF0, EG0, EH0
+  UG9, UH0, UH8, UH9, UI0, UI8, UI9, ED0, EE0, EF0
 
-// AND THESE PREFIXES ARE SPECIAL-EVENT PREFIXES: such a call is kept in the class "special calls":
+// A CALL OF THESE PREFIXES IS A SPECIAL-EVENT CALL (any country; for a local call the area digit 0, a suffix of 4 and more letters
+// and more than one digit after the prefix also make a call special):
 Unusual prefixes:
-  DQ, DR, SN0, HF0, 3Z0, II, IQ, TM, OL
+  DQ, DR, II, IQ, TM, OL, GB, ES9
 
-// AND A CALL WITH THE AREA DIGIT 0 AFTER THESE PREFIXES IS AN ORDINARY STATION (Rome, Stockholm ...), NOT A SPECIAL EVENT CALL:
+// A LOCAL CALL WITH THE AREA DIGIT 0 AFTER THESE PREFIXES IS AN ORDINARY STATION, NOT A SPECIAL EVENT CALL:
 Ordinary area 0:
-  I, IK, IZ, IW, IU, IN, SM, SA, SK, SL, SH, PA, PD, PE, PH, PI, F
+  I, IK, IZ, IW, IU, IN, SM, SA, SK, SL, SH, PA, PD, PE, PH, PI, F, SP, SQ
