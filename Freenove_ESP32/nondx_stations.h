@@ -10,15 +10,12 @@
 // 4. The prefix that counts is the one of the place of operation: EA/SP6ABC is Spain, SP6ABC/EA8 is the Canaries.
 //    /P /M /QRP are ignored.
 // 5. 'Keep unusual calls' (a menu option) additionally keeps a callsign that looks unusual: a suffix of one letter or four and more letters,
-//    more than 6 characters (without /P /M /QRP and the prefix of a compound call), more than a 2-character prefix (HF100PL), the area
-//    digit 0, a /MM /AM /LH /LGT mark, a word like SPECIAL / EVENT / SES / IOTA / SOTA / POTA / WWFF / DXPED in the comment of the spot,
-//    or a prefix from the list 'Unusual prefixes' (mostly used for special events).
+//    more than 6 characters (without /P /M /QRP and the prefix of a compound call), more than a 2-character prefix (HF100PL), more than one
+//    digit after the letters of the prefix (SP100A), the area digit 0, a /MM /AM /LH /LGT mark, a word like SPECIAL / EVENT / SES / WWFF / DXPED
+//    in the comment of the spot, or a prefix from the list 'Unusual prefixes' (mostly used for special events).
+// 6. 'Keep IOTA/SOTA/etc. calls' (a menu option) keeps a spot whose comment names IOTA, COTA, SOTA, POTA, LOTA, ILLW, TOTA, MOTA, ROTA, YOTA or JOTA.
 //
-// What was checked / added to the first version of this file: Germany DE DM DN DO DP DQ DR and Y2 - Y9; Poland SN SR HF 3Z; Czechia OL;
-// Ukraine EM EN EO; European Russia is now every R + letter / U + A - I with the area 1 - 7 (the first version listed RA RC RD RG RM RN RO RU only);
-// Kaliningrad (area 2, a separate DXCC entity) is kept; Denmark OU OV OW 5P 5Q; Belgium OO - OT; Norway LC - LN; Sweden SA - SL 7S 8S; Spain ED - EH;
-// Portugal CQ CR CS; Ireland EJ; Italy IA - IY; France HW HX HY TM (TK = Corsica is kept); Greece SW SX SY SZ; Romania YP YQ YR; Serbia YT;
-// Bosnia T9; Switzerland HE; Turkey YM; UK 2E; the Franz Josef Land prefix is R1FJ.
+// The lists below were edited by the user. Kaliningrad (area 2, a separate DXCC entity) and Asiatic Russia (0, 8, 9) are kept (Exceptions).
 //
 #pragma once
 
@@ -26,8 +23,8 @@
 // GROUP 1: the immediate neighbours of Poland, on 160, 80, 60, 40, 30, 20, 17, 15, 12 and 10 m
 #define NONDX_G1_BANDS 0x07FEu
 static const char *const NONDX_G1[] = {
-    "SO", "SP", "SQ", "SN", "SR", "HF", "3Z", "DA", "DB", "DC", "DD", "DE", "DF", "DG", "DH", "DI", "DJ",
-    "DK", "DL", "DM", "DN", "DO", "DP", "DQ", "DR", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7", "Y8", "Y9", "OK",
+    "SP", "SQ", "HF", "3Z", "DA", "DB", "DC", "DD","DF", "DG", "DH", "DI", "DJ",
+    "DK", "DL", "DM", "DN", "DO", "DQ", "DR", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7", "Y8", "Y9", "OK",
     "OL", "OM", "LY", "EU", "EV", "EW", "UR", "US", "UT", "UU", "UV", "UW", "UX", "UY", "UZ", "EM", "EN",
     "EO", "R1", "R2", "R3", "R4", "R5", "R6", "R7", "R?1", "R?2", "R?3", "R?4", "R?5", "R?6", "R?7", "UA1",
     "UA2", "UA3", "UA4", "UA5", "UA6", "UA7", "UB1", "UB2", "UB3", "UB4", "UB5", "UB6", "UB7", "UC1", "UC2",
@@ -41,13 +38,13 @@ static const char *const NONDX_G1[] = {
 #define NONDX_G2_BANDS 0x07E0u
 static const char *const NONDX_G2[] = {
     "OE", "ON", "OO", "OP", "OQ", "OR", "OS", "OT", "E7", "T9", "LZ", "9A", "OU", "OV", "OW", "OZ", "5P",
-    "5Q", "ES", "OF", "OG", "OH", "OI", "F", "HW", "HX", "HY", "TM", "SV", "SW", "SX", "SY", "SZ", "HA",
+    "5Q", "ES", "OF", "OG", "OH", "OI", "F", "HW", "HX", "HY", "SV", "SW", "HA",
     "HG", "TF", "EI", "EJ", "I", "IA", "IB", "IC", "ID", "IE", "IF", "IG", "IH", "II", "IJ", "IK", "IL",
-    "IN", "IO", "IP", "IQ", "IT", "IU", "IV", "IW", "IX", "IY", "IZ", "YL", "LX", "Z3", "ER", "4O", "PA",
+    "IN", "IO", "IP", "IQ", "IT", "IU", "IV", "IW", "IX", "IZ", "YL", "LX", "Z3", "ER", "4O", "PA",
     "PB", "PC", "PD", "PE", "PF", "PG", "PH", "PI", "LA", "LB", "LC", "LD", "LE", "LF", "LG", "LH", "LI",
-    "LJ", "LK", "LL", "LM", "LN", "CQ", "CR", "CS", "CT", "YO", "YP", "YQ", "YR", "YT", "YU", "S5", "EA",
-    "EB", "EC", "ED", "EE", "EF", "EG", "EH", "SA", "SB", "SC", "SD", "SE", "SF", "SG", "SH", "SI", "SJ",
-    "SK", "SL", "SM", "7S", "8S", "HB", "HE", "TA", "TB", "TC", "YM", "ZA", "Z6", "G", "M", "2E"
+    "LJ", "LK", "LL", "LM", "LN", "CQ", "CR", "CS", "CT", "YO", "YT", "YU", "S5", "EA",
+    "EB", "EC", "EG", "EH", "SA", "SB", "SC", "SD", "SE", "SF", "SG", "SH", "SI", "SJ",
+    "SK", "SL", "SM", "7S", "8S", "HB", "HE", "TA", "TB", "ZA", "G", "M", "2E"
 };
 
 // EXCEPTIONS: always KEPT (an item with a slash: SV/A = a call with the /A of Mount Athos)
@@ -55,8 +52,7 @@ static const char *const NONDX_EXC[] = {
     "1A", "3A", "4U1ITU", "4U1VIC", "9H", "C3", "HB0", "HV", "T7", "ZB2", "TK", "GD", "GT", "GI", "GN", "GJ",
     "GH", "GM", "GS", "GU", "GP", "GW", "GC", "CQ1", "CQ2", "CQ3", "CQ8", "CQ9", "CR1", "CR2", "CR3", "CR8",
     "CR9", "CS3", "CS4", "CS8", "CS9", "CT3", "CT8", "CT9", "CU0", "CU1", "CU2", "CU3", "CU4", "CU5", "CU6",
-    "CU7", "CU8", "CU9", "EA6", "EB6", "EC6", "ED6", "EE6", "EF6", "EG6", "EH6", "EA8", "EB8", "EC8", "ED8",
-    "EE8", "EF8", "EG8", "EH8", "EA9", "EB9", "EC9", "ED9", "EE9", "EF9", "EG9", "EH9", "IM0", "IS0", "JW",
+    "CU7", "CU8", "CU9", "EA6", "EB6", "EC6", "EG6", "EH6", "EA8", "EB8", "EC8", "EG8", "EH8", "EA9", "EB9", "EC9", "ED9", "EE9", "EF9", "EG9", "EH9", "IM0", "IS0", "JW",
     "JX", "OH0", "OJ0", "OY", "R1FJ", "SV/A", "SV5", "J45", "SV9", "J49", "R2", "R?2", "UA2", "UB2", "UC2",
     "UD2", "UE2", "UF2", "UG2", "UH2", "UI2", "R0", "R8", "R9", "R?0", "R?8", "R?9", "UA0", "UA8", "UA9",
     "UB0", "UB8", "UB9", "UC0", "UC8", "UC9", "UD0", "UD8", "UD9", "UE0", "UE8", "UE9", "UF0", "UF8", "UF9",
@@ -66,5 +62,5 @@ static const char *const NONDX_EXC[] = {
 
 // UNUSUAL PREFIXES (kept when 'Keep unusual calls' is on): mostly used for special events
 static const char *const NONDX_UNUSUAL[] = {
-    "DQ", "DR", "SN", "HF", "3Z", "II", "IQ", "TM", "OL"
+    "DQ", "DR", "SN", "HF0", "3Z0", "II", "IQ", "TM", "OL"
 };
