@@ -5189,15 +5189,15 @@ static bool dxParse(const char *src, DxSpot &sp)
     sp.mode = (uint8_t)dxModeOf(tok, f + 2, nt, khz, band, &sp.sub);
     sp.flags = 0;
     // the comment of an interesting station: bit 0 = a special event / expedition word, bit 1 = an activity programme (IOTA, SOTA, POTA ...)
-    static const char *const spWords[]  = { "EVENT", "SES", "WWFF", "SPECIAL", "DXPED", "ANNIV" };
-    static const char *const actWords[] = { "IOTA", "COTA", "SOTA", "POTA", "LOTA", "ILLW", "TOTA", "MOTA", "ROTA", "YOTA", "JOTA" };
+    static const char *const spWords[]  = { "EVENT", "SES", "SPECIAL", "DXPED", "ANNIV" };
+    static const char *const actWords[] = { "IOTA", "COTA", "SOTA", "POTA", "LOTA", "ILLW", "TOTA", "MOTA", "ROTA", "YOTA", "JOTA", "WWFF", "FLORA", "FAUNA" };
     for (int i = f + 2; i < nt; i++) {
         char w[16];
         snprintf(w, sizeof(w), "%.15s", tok[i]);
         for (char *c = w; *c; c++) *c = (char)toupper((unsigned char)*c);
         for (size_t k = 0; k < sizeof(spWords) / sizeof(spWords[0]); k++) {
             const size_t n = strlen(spWords[k]);
-            if (!strncmp(w, spWords[k], n) && (k >= 3 || !isalpha((unsigned char)w[n]))) sp.flags |= 1;     // the word alone (SES is not SESSION); SPECIAL.. / DXPED.. / ANNIV.. may go on
+            if (!strncmp(w, spWords[k], n) && (k >= 2 || !isalpha((unsigned char)w[n]))) sp.flags |= 1;     // the word alone (SES is not SESSION); SPECIAL.. / DXPED.. / ANNIV.. may go on
         }
         for (size_t k = 0; k < sizeof(actWords) / sizeof(actWords[0]); k++) {
             const size_t n = strlen(actWords[k]);

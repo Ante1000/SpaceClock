@@ -205,7 +205,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         cKeepU.setChecked(Config.dxKeepU);
         box.addView(cKeepU);
         cKeepA = new CheckBox(this);
-        cKeepA.setText("Keep IOTA/SOTA/etc. calls (IOTA, COTA, SOTA, POTA, LOTA, ILLW, TOTA, MOTA, ROTA, YOTA, JOTA in the comment)");
+        cKeepA.setText("Keep IOTA/SOTA/etc. calls (IOTA, COTA, SOTA, POTA, LOTA, ILLW, TOTA, MOTA, ROTA, YOTA, JOTA, WWFF, FLORA, FAUNA in the comment)");
         cKeepA.setTextColor(TEXT);
         cKeepA.setChecked(Config.dxKeepA);
         box.addView(cKeepA);
