@@ -16,7 +16,7 @@ Prefixes:
 
 // AND ALSO THESE PREFIXES WILL BE EXCLUDED (group 2: the rest of Europe),
 // ON THESE BANDS:
-Excluded on Bands: 30, 20, 17, 15, 12, 10
+Excluded on Bands: 40, 30, 20, 17, 15, 12, 10
 Prefixes:
   OE, ON, OO, OP, OQ, OR, OS, OT, E7, T9, LZ, 9A, OU, OV, OW, OZ, 5P, 5Q, ES, OF, OG, OH, OI, F, HW, HX, HY, SV, SW,
   HA, HG, TF, EI, EJ, I, IA, IB, IC, ID, IE, IF, IG, IH, II, IJ, IK, IL, IN, IO, IP, IQ, IT, IU, IV, IW, IX, IZ, YL,

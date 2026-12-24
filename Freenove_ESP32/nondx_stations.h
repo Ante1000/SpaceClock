@@ -23,8 +23,8 @@ static const char *const NONDX_G1[] = {
 };
 
 // AND ALSO THESE PREFIXES WILL BE EXCLUDED (group 2: the rest of Europe):
-// ON THESE BANDS: 30, 20, 17, 15, 12, 10 m
-#define NONDX_G2_BANDS 0x07E0u
+// ON THESE BANDS: 40, 30, 20, 17, 15, 12, 10 m
+#define NONDX_G2_BANDS 0x07F0u
 static const char *const NONDX_G2[] = {
     "OE", "ON", "OO", "OP", "OQ", "OR", "OS", "OT", "E7", "T9", "LZ", "9A", "OU", "OV", "OW", "OZ", "5P", "5Q", "ES",
     "OF", "OG", "OH", "OI", "F", "HW", "HX", "HY", "SV", "SW", "HA", "HG", "TF", "EI", "EJ", "I", "IA", "IB", "IC",
