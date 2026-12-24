@@ -128,10 +128,8 @@ final class DxCountry {
         for (String tok : filter.trim().split("[ ,;]+")) {
             if (tok.isEmpty()) continue;
             any = true;
-            if (tok.contains("*") || tok.contains("?")) {
-                String re = tok.toUpperCase(java.util.Locale.ENGLISH).replace(".", "\\.").replace("*", ".*").replace("?", ".");
-                if (call.toUpperCase(java.util.Locale.ENGLISH).matches(re)) return true;
-            } else if (call.regionMatches(true, 0, tok, 0, tok.length())) return true;
+            String re = java.util.regex.Pattern.quote(tok.toUpperCase(java.util.Locale.ENGLISH)).replace("*", "\\E.*\\Q").replace("?", "\\E.\\Q");   // the whole call must match: G1ABB, G1A??, G1*
+            if (call.toUpperCase(java.util.Locale.ENGLISH).matches(re)) return true;
         }
         return !any;
     }
