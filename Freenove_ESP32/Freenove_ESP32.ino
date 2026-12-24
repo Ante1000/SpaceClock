@@ -264,7 +264,7 @@ struct Settings {
     uint8_t  dxShU;               // 1 = show other unusual calls (a suffix of one letter, /MM /AM /LH ...)
     uint8_t  dxShD;               // 1 = show the other (ordinary) DX calls
     uint8_t  dxShL;               // 1 = show the other (ordinary) local calls (the prefixes of nondx_stations.h)
-    uint8_t  dxRus;               // 1 = hide the common Russian calls R?1 .. R?9 (RW9, RA3 ...; RA0 and the other areas stay)
+    uint8_t  dxRus;               // 1 = hide the common Russian calls R?1 .. R?9 and UA1 .. UI9 (RW9, UA3 ...; area 0 stays)
 };
 #define DX_KEEP 160                // the most spots kept = 40 pages of 4 spots
 #define DX_SH_MAX 100              // the most spots one sh/dx answer is asked for
@@ -5600,7 +5600,8 @@ static bool dxNonDxHide(const DxSpot &sp)
     }
     if (ndxSpecial(nc, sp.flags, local)) return !cfg.dxShS;
     if (ndxOdd(nc, local)) return !cfg.dxShU;
-    if (cfg.dxRus && nc.op[0] == 'R' && isalpha((unsigned char)nc.op[1]) && nc.op[2] >= '1' && nc.op[2] <= '9') return true;   // the common Russian calls R?1 .. R?9 (RA0 stays)
+    if (cfg.dxRus && nc.op[2] >= '1' && nc.op[2] <= '9' &&
+        ((nc.op[0] == 'R' && isalpha((unsigned char)nc.op[1])) || (nc.op[0] == 'U' && nc.op[1] >= 'A' && nc.op[1] <= 'I'))) return true;   // the common Russian calls R?1 .. R?9 and UA1 .. UI9 (area 0 stays)
     return local ? !cfg.dxShL : !cfg.dxShD;
 }
 

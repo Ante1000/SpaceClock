@@ -173,8 +173,9 @@ final class Nondx {
         }
         if (special(c, s.flags, local)) return !Config.dxShS;
         if (odd(c, local)) return !Config.dxShU;
-        String o = c.op;                                              // the common Russian calls R?1 .. R?9 (RA0 stays)
-        if (Config.dxRus && o.length() > 2 && o.charAt(0) == 'R' && Character.isLetter(o.charAt(1)) && o.charAt(2) >= '1' && o.charAt(2) <= '9') return true;
+        String o = c.op;                                              // the common Russian calls R?1 .. R?9 and UA1 .. UI9 (area 0 stays)
+        if (Config.dxRus && o.length() > 2 && o.charAt(2) >= '1' && o.charAt(2) <= '9'
+            && ((o.charAt(0) == 'R' && Character.isLetter(o.charAt(1))) || (o.charAt(0) == 'U' && o.charAt(1) >= 'A' && o.charAt(1) <= 'I'))) return true;
         return local ? !Config.dxShL : !Config.dxShD;
     }
 }
