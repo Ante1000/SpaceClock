@@ -4547,7 +4547,7 @@ static void openKeyboardEditor(int id)
                (id == SI_DX_CALL) ? "Your callsign (the cluster asks for it to log in)" : (id == SI_DX_INT) ? "Update every [s], 30 ... 3600" :
                (id == SI_DX_AGE) ? "Show spots not older than [min], 1 ... 720" :
                (id == SI_DX_HIST) ? "History pages, 1 ... 40 (4 spots per page, 1 = no history)" :
-               (id == SI_DX_FLT) ? "Only these calls: G1ABB, G1A?? or G1*, separated by spaces; empty = all" :
+               (id == SI_DX_FLT) ? "Only these calls: SP9, =G1ABB, G1A?? or G1*, separated by spaces; empty = all" :
                "Minimum take-off angle [deg], 0 ... 60";
     }
     edErr = setLabel(ovRoot, FONT_SMALL, COL_SET_TEXT, hint);
@@ -4803,7 +4803,7 @@ static void settingsBuildPage()
 
     if (setMenu == 2 && SI_DX_FLT >= rowFrom && SI_DX_FLT < rowTo) {   // how to write the filter (below its row)
         lv_obj_t *w = setLabel(setPageBox, FONT_UNIT, COL_ORANGE_CAPTION,
-                               "G1ABB = exactly this call\nG1A?? = ? is any one character\nG1* = * is any characters\nSeveral: G1ABB G1A?? FG*  (up to 39)");
+                               "SP9 = calls starting with SP9\n=G1ABB = exactly this call\n? = one character, * = any text\nSeveral: SP9 =G1ABB FG*  (up to 39)");
         lv_obj_set_pos(w, 24, SET_LIST_Y + (SI_DX_FLT - rowFrom + 1) * SET_ROW_H + 10);
     }
 
@@ -5427,7 +5427,9 @@ static bool dxFilterOk(const char *call)
         tok[n] = '\0';
         if (!n) continue;
         any = true;
-        if (dxGlob(tok, call)) return true;                                   // the whole call must match: G1ABB, G1A??, G1*
+        if (tok[0] == '=') { if (dxGlob(tok + 1, call)) return true; }        // =G1ABB: exactly this call (the whole call must match)
+        else if (strpbrk(tok, "*?")) { if (dxGlob(tok, call)) return true; } // G1A?? or G1*: a pattern for the whole call
+        else if (strncasecmp(call, tok, n) == 0) return true;                 // plain text: the call starts with it (SP9)
     }
     return !any;                                                              // an empty filter lets everything pass
 }

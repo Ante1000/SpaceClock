@@ -210,7 +210,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         cShU = sw("Unusual calls (a suffix of one letter, /MM /AM /LH ...)", Config.dxShU);
         cShD = sw("Other DX calls", Config.dxShD);
         cShL = sw("Other local calls (the prefixes of nondx_stations.txt)", Config.dxShL);
-        box.addView(label("Filter by call: only these callsigns: G1ABB = exactly this call, G1A?? (? = any one character), G1* (* = any characters); separated by spaces; empty = all", 14, false));
+        box.addView(label("Filter by call: only these callsigns, separated by spaces: SP9 = calls starting with SP9, =G1ABB = exactly this call, ? = one character, * = any text (G1A??, G1*); empty = all", 14, false));
         eDxFlt = edit(Config.dxFlt, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         box.addView(eDxFlt);
         box.addView(label("Bands", 14, false));

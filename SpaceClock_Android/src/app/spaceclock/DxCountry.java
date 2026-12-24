@@ -128,7 +128,11 @@ final class DxCountry {
         for (String tok : filter.trim().split("[ ,;]+")) {
             if (tok.isEmpty()) continue;
             any = true;
-            String re = java.util.regex.Pattern.quote(tok.toUpperCase(java.util.Locale.ENGLISH)).replace("*", "\\E.*\\Q").replace("?", "\\E.\\Q");   // the whole call must match: G1ABB, G1A??, G1*
+            boolean exact = tok.startsWith("=");                                        // =G1ABB: exactly this call
+            String t = (exact ? tok.substring(1) : tok).toUpperCase(java.util.Locale.ENGLISH);
+            if (t.isEmpty()) continue;
+            if (!exact && t.indexOf('*') < 0 && t.indexOf('?') < 0) { if (call.regionMatches(true, 0, t, 0, t.length())) return true; continue; }   // plain text: the call starts with it (SP9)
+            String re = java.util.regex.Pattern.quote(t).replace("*", "\\E.*\\Q").replace("?", "\\E.\\Q");   // a pattern for the whole call: G1A??, G1*
             if (call.toUpperCase(java.util.Locale.ENGLISH).matches(re)) return true;
         }
         return !any;
