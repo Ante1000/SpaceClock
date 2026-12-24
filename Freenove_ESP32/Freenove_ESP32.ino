@@ -264,6 +264,7 @@ struct Settings {
     uint8_t  dxShU;               // 1 = show other unusual calls (a suffix of one letter, /MM /AM /LH ...)
     uint8_t  dxShD;               // 1 = show the other (ordinary) DX calls
     uint8_t  dxShL;               // 1 = show the other (ordinary) local calls (the prefixes of nondx_stations.h)
+    uint8_t  dxRus;               // 1 = hide the common Russian calls R?1 .. R?9 (RW9, RA3 ...; RA0 and the other areas stay)
 };
 #define DX_KEEP 160                // the most spots kept = 40 pages of 4 spots
 #define DX_SH_MAX 100              // the most spots one sh/dx answer is asked for
@@ -3897,6 +3898,7 @@ static void settingsLoad()
                                                                 // the namespace is open read-only here, so a migration could not be stored and would repeat at every start)
     cfg.dxShL   = prefs.isKey("dxShL") ? prefs.getUChar("dxShL", 1) : (uint8_t)(prefs.getUChar("dxNonDx", 0) ? 0 : 1);   // the old "exclude non-DX" = local ordinary calls off
     cfg.dxShA   = prefs.getUChar("dxShA", 1);
+    cfg.dxRus   = prefs.getUChar("dxRus", 0);
     cfg.dxShE   = prefs.getUChar("dxShE", 1);
     cfg.dxShS   = prefs.getUChar("dxShS", 1);
     cfg.dxShU   = prefs.getUChar("dxShU", 1);
@@ -3946,7 +3948,7 @@ static void settingsLoad()
     cfg.dxBands &= 0x1FFFF;
     cfg.dxModes &= 7;
     cfg.dxSub &= 0x3FF;
-    cfg.dxShA &= 1; cfg.dxShE &= 1; cfg.dxShS &= 1; cfg.dxShU &= 1; cfg.dxShD &= 1; cfg.dxShL &= 1;
+    cfg.dxShA &= 1; cfg.dxShE &= 1; cfg.dxShS &= 1; cfg.dxShU &= 1; cfg.dxShD &= 1; cfg.dxShL &= 1; cfg.dxRus &= 1;
 }
 
 static void saveDisplayFlags()                       // the three long-press toggles are stored at once (own handle)
@@ -3995,6 +3997,7 @@ static void settingsSave()
     prefs.putUChar("dxShU", cfg.dxShU);
     prefs.putUChar("dxShD", cfg.dxShD);
     prefs.putUChar("dxShL", cfg.dxShL);
+    prefs.putUChar("dxRus", cfg.dxRus);
     prefs.putString("vcUrl", cfg.vcUrl);
     prefs.putUShort("vcPow", cfg.vcPower);
     prefs.putUChar("vcMode", cfg.vcMode);
@@ -4032,7 +4035,7 @@ enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_
                  SI_DX_B0, SI_DX_B1, SI_DX_B2, SI_DX_B3, SI_DX_B4, SI_DX_B5, SI_DX_B6, SI_DX_B7, SI_DX_B8, SI_DX_B9, SI_DX_B10,
                  SI_DX_B11, SI_DX_B12, SI_DX_B13, SI_DX_B14, SI_DX_B15, SI_DX_B16,
                  SI_DX_M0, SI_DX_M1, SI_DX_M2,
-                 SI_DX_S0, SI_DX_S1, SI_DX_S2, SI_DX_S3, SI_DX_S4, SI_DX_S5, SI_DX_S6, SI_DX_S7, SI_DX_S8, SI_DX_S9, SI_DX_FLT, SI_COUNT };
+                 SI_DX_S0, SI_DX_S1, SI_DX_S2, SI_DX_S3, SI_DX_S4, SI_DX_S5, SI_DX_S6, SI_DX_S7, SI_DX_S8, SI_DX_S9, SI_DX_FLT, SI_DX_RUS, SI_COUNT };
 #define IS_REGION_ITEM(i) ((i) >= SI_VC_R0 && (i) <= SI_VC_R5)
 #define DX_BANDS 17
 static const char *const dxBandName[DX_BANDS] = { "<160 m", "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m", "4 m", "2 m", "1.25 m", "70 cm", "33 cm+" };
@@ -4046,7 +4049,7 @@ static const char *const settingName[SI_COUNT] = {
     "Band 6 m", "Band 4 m", "Band 2 m", "Band 1.25 m", "Band 70 cm", "Band 33 cm+",
     "Mode CW", "Mode SSB", "Mode Digital",
     "Digital: all", "Digital: FT4", "Digital: FT8", "Digital: RTTY", "Digital: MFSK", "Digital: SSTV", "Digital: HELL", "Digital: PSK", "Digital: WSPR", "Digital: other",
-    "Filter by call"
+    "Filter by call", "Exclude common Rus. pref"
 };
 // What changed while the menu was open: decides which downloads are repeated when it is closed
 enum { CH_WIFI = 1, CH_STATION = 2, CH_QTH = 4, CH_ES = 8, CH_STORM = 16, CH_VOACAP = 32, CH_DXC = 64 };
@@ -4122,6 +4125,7 @@ static void settingValueText(int id, char *out, size_t n)
     case SI_DX_UNU:  snprintf(out, n, "%s", cfg.dxShU ? "ON" : "OFF"); break;
     case SI_DX_ODX:  snprintf(out, n, "%s", cfg.dxShD ? "ON" : "OFF"); break;
     case SI_DX_OLC:  snprintf(out, n, "%s", cfg.dxShL ? "ON" : "OFF"); break;
+    case SI_DX_RUS:  snprintf(out, n, "%s", cfg.dxRus ? "ON" : "OFF"); break;
     case SI_DX_B0: case SI_DX_B1: case SI_DX_B2: case SI_DX_B3: case SI_DX_B4: case SI_DX_B5:
     case SI_DX_B6: case SI_DX_B7: case SI_DX_B8: case SI_DX_B9: case SI_DX_B10: case SI_DX_B11: case SI_DX_B12: case SI_DX_B13:
     case SI_DX_B14: case SI_DX_B15: case SI_DX_B16:
@@ -4650,6 +4654,7 @@ static void settingActivate(int id)
     case SI_DX_UNU: cfg.dxShU ^= 1; settingsSave(); settingsRefreshRows(); break;
     case SI_DX_ODX: cfg.dxShD ^= 1; settingsSave(); settingsRefreshRows(); break;
     case SI_DX_OLC: cfg.dxShL ^= 1; settingsSave(); settingsRefreshRows(); break;
+    case SI_DX_RUS: cfg.dxRus ^= 1; settingsSave(); settingsRefreshRows(); break;
     case SI_DX_M0: case SI_DX_M1: case SI_DX_M2:
         cfg.dxModes ^= (uint8_t)(1u << (id - SI_DX_M0)); settingsSave(); settingsRefreshRows(); break;
     case SI_DX_S0: case SI_DX_S1: case SI_DX_S2: case SI_DX_S3: case SI_DX_S4: case SI_DX_S5: case SI_DX_S6: case SI_DX_S7: case SI_DX_S8: case SI_DX_S9:
@@ -4764,9 +4769,11 @@ static void settingsBuildPage()
     else if (setPage == 0) { rowFrom = SI_VC_URL; rowTo = SI_VC_TOA + 1; }
     else                   { rowFrom = SI_VC_R0;  rowTo = SI_VC_R5 + 1; }
     for (int i = rowFrom; i < rowTo; i++) {
-        lv_obj_t *row = lv_obj_create(list);
+        const bool rusRow = (i == SI_DX_RUS);                          // not in the list: it stands under the hint text of the filter
+        lv_obj_t *row = lv_obj_create(rusRow ? setPageBox : list);
         lv_obj_remove_style_all(row);
-        lv_obj_set_size(row, lv_pct(100), SET_ROW_H);
+        lv_obj_set_size(row, rusRow ? UI_W - 40 : lv_pct(100), SET_ROW_H);
+        if (rusRow) lv_obj_set_pos(row, 20, SET_LIST_Y + SET_ROW_H + 10 + 6 * lv_font_get_line_height(FONT_UNIT) - 2);
         lv_obj_set_style_radius(row, 6, 0);
         lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
         lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
@@ -4809,7 +4816,7 @@ static void settingsBuildPage()
 
     if (setMenu == 2 && SI_DX_FLT >= rowFrom && SI_DX_FLT < rowTo) {   // how to write the filter (below its row)
         lv_obj_t *w = setLabel(setPageBox, FONT_UNIT, COL_ORANGE_CAPTION,
-          "SP9 = calls starting with SP9\n=G8ABC = exactly this call\n? = one character\n* = any text\nSeveral callsigns wanted:\nSP9 =G8ABC FC* \n(up to 39 characters)");
+          "SP9 = calls starting with SP9\n=G8ABC = exactly this call\n? = one character, * = any text\nSeveral callsigns wanted:\nSP9 =G8ABC FC* \n(up to 39 characters)");
         lv_obj_set_pos(w, 24, SET_LIST_Y + (SI_DX_FLT - rowFrom + 1) * SET_ROW_H + 10);
     }
 
@@ -5593,6 +5600,7 @@ static bool dxNonDxHide(const DxSpot &sp)
     }
     if (ndxSpecial(nc, sp.flags, local)) return !cfg.dxShS;
     if (ndxOdd(nc, local)) return !cfg.dxShU;
+    if (cfg.dxRus && nc.op[0] == 'R' && isalpha((unsigned char)nc.op[1]) && nc.op[2] >= '1' && nc.op[2] <= '9') return true;   // the common Russian calls R?1 .. R?9 (RA0 stays)
     return local ? !cfg.dxShL : !cfg.dxShD;
 }
 
