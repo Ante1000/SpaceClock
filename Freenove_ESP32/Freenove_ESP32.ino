@@ -4483,6 +4483,11 @@ static void openKeyboardEditor(int id)
     lv_obj_set_style_text_color(edTa, lv_color_hex(0xFFFFFF), 0);
     lv_obj_set_style_border_color(edTa, lv_color_hex(COL_SET_BORDER), 0);
     lv_obj_set_style_border_width(edTa, 1, 0);
+    lv_obj_set_style_bg_opa(edTa, LV_OPA_TRANSP, LV_PART_CURSOR);                 // the text cursor (a white vertical bar): the default theme draws it only in the focused state,
+    lv_obj_set_style_border_width(edTa, 2, LV_PART_CURSOR);                       // and this textarea is never focused (no input group)
+    lv_obj_set_style_border_side(edTa, LV_BORDER_SIDE_LEFT, LV_PART_CURSOR);
+    lv_obj_set_style_border_color(edTa, lv_color_hex(0xFFFFFF), LV_PART_CURSOR);
+    lv_obj_set_style_border_opa(edTa, LV_OPA_COVER, LV_PART_CURSOR);
     if (number) lv_textarea_set_accepted_chars(edTa, "0123456789.-");
     char cur[70] = "";
     switch (id) {
