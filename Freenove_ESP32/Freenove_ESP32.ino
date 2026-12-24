@@ -5532,10 +5532,10 @@ static bool dxNonDxHide(const DxSpot &sp)
     NdxCall nc;
     ndxSplit(sp.call, nc);
     const uint32_t bit = 1u << sp.band;
-    const bool g1 = (NONDX_G1_BANDS & bit) != 0, g2 = (NONDX_G2_BANDS & bit) != 0;
+    const bool onBand = (NONDX_BANDS & bit) != 0;
     bool local = false;                                              // a call of the local lists, on the listed bands, that is not an exception
-    if (g1 || g2) {
-        local = (g1 && ndxAny(NONDX_G1, sizeof(NONDX_G1) / sizeof(NONDX_G1[0]), nc.op)) || (g2 && ndxAny(NONDX_G2, sizeof(NONDX_G2) / sizeof(NONDX_G2[0]), nc.op));
+    if (onBand) {
+        local = ndxAny(NONDX_PREFIXES, sizeof(NONDX_PREFIXES) / sizeof(NONDX_PREFIXES[0]), nc.op);
         for (size_t i = 0; local && i < sizeof(NONDX_EXC) / sizeof(NONDX_EXC[0]); i++) if (ndxException(nc, NONDX_EXC[i])) local = false;
     }
     if (ndxSpecial(nc, sp.flags, local)) return !cfg.dxShS;

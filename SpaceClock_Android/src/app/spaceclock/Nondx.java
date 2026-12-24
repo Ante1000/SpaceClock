@@ -8,20 +8,20 @@ import java.util.Locale;
 
 /** The non-DX spot filter: the prefix lists are in assets/nondx_stations.txt (the same lists as nondx_stations.h of the Freenove version). */
 final class Nondx {
-    private static String[] g1 = new String[0], g2 = new String[0], exc = new String[0], unu = new String[0], zeroOk = new String[0], spec = new String[0];
-    private static int g1Bands = 0, g2Bands = 0;                 // bit i = the band with the index i of the DX list (1 = 160 m ... 10 = 10 m)
+    private static String[] pre = new String[0], exc = new String[0], unu = new String[0], zeroOk = new String[0], spec = new String[0];
+    private static int bands = 0;                 // bit i = the band with the index i of the DX list (1 = 160 m ... 10 = 10 m)
 
     private Nondx() { }
 
-    /** Reads nondx_stations.txt: "Excluded on Bands:" + "Prefixes:" (twice: group 1 and 2), "Exceptions:", "Unusual prefixes:". */
+    /** Reads nondx_stations.txt: "Excluded on Bands:" + "Prefixes:", "Exceptions:", "Unusual prefixes:". */
     static void load(AssetManager am) {
         try { parse(am.open("nondx_stations.txt")); } catch (Exception e) { /* no file: nothing is excluded */ }
     }
 
     static void parse(java.io.InputStream in) {
         final int[] bandNo = { 0, 160, 80, 60, 40, 30, 20, 17, 15, 12, 10 };
-        ArrayList<String> cur = null, a1 = new ArrayList<>(), a2 = new ArrayList<>(), ae = new ArrayList<>(), au = new ArrayList<>(), az = new ArrayList<>(), as = new ArrayList<>();
-        int group = 0, mask = 0;
+        ArrayList<String> cur = null, a1 = new ArrayList<>(), ae = new ArrayList<>(), au = new ArrayList<>(), az = new ArrayList<>(), as = new ArrayList<>();
+        int mask = 0;
         try {
             BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
             String line;
@@ -32,16 +32,15 @@ final class Nondx {
                 if (line.isEmpty()) continue;
                 String rest = line;
                 if (line.startsWith("Excluded on Bands:")) {
-                    group++;
                     mask = 0;
                     for (String t : line.substring(18).replaceAll("\\(.*\\)", "").split("[,\\s]+")) {
                         if (t.isEmpty()) continue;
                         for (int i = 1; i < bandNo.length; i++) if (String.valueOf(bandNo[i]).equals(t)) mask |= 1 << i;
                     }
-                    if (group == 1) g1Bands = mask; else g2Bands = mask;
+                    bands = mask;
                     cur = null;
                     continue;
-                } else if (line.startsWith("Prefixes:")) { cur = group == 1 ? a1 : a2; rest = line.substring(9); }
+                } else if (line.startsWith("Prefixes:")) { cur = a1; rest = line.substring(9); }
                 else if (line.startsWith("Exceptions:")) { cur = ae; rest = line.substring(11); }
                 else if (line.startsWith("Special prefixes:")) { cur = as; rest = line.substring(17); }
                 else if (line.startsWith("Unusual prefixes:")) { cur = au; rest = line.substring(17); }
@@ -51,7 +50,7 @@ final class Nondx {
             }
             r.close();
         } catch (Exception e) { /* no file: nothing is excluded */ }
-        g1 = a1.toArray(new String[0]); g2 = a2.toArray(new String[0]); exc = ae.toArray(new String[0]); unu = au.toArray(new String[0]); zeroOk = az.toArray(new String[0]); spec = as.toArray(new String[0]);
+        pre = a1.toArray(new String[0]); exc = ae.toArray(new String[0]); unu = au.toArray(new String[0]); zeroOk = az.toArray(new String[0]); spec = as.toArray(new String[0]);
     }
 
     /** An item matches as a complete prefix: the call starts with it and the item ends with a digit, or the call ends there, or a digit follows (F matches F5ABC, not FR5ABC). '?' = any one letter. */
@@ -138,10 +137,10 @@ final class Nondx {
         if ((s.flags & 4) != 0) return !Config.dxShE;
         Call c = split(s.call);
         int bit = 1 << s.band;
-        boolean in1 = (g1Bands & bit) != 0, in2 = (g2Bands & bit) != 0;
+        boolean onBand = (bands & bit) != 0;
         boolean local = false;                                        // a call of the local lists, on the listed bands, that is not an exception
-        if (in1 || in2) {
-            local = (in1 && any(g1, c.op)) || (in2 && any(g2, c.op));
+        if (onBand) {
+            local = any(pre, c.op);
             for (String t : exc) if (local && exception(c, t)) local = false;
         }
         if (special(c, s.flags, local)) return !Config.dxShS;

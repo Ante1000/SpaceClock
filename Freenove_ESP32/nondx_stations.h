@@ -8,10 +8,10 @@
 
 // Band numbers as in the DX spots band list: 1 = 160 m, 2 = 80, 3 = 60, 4 = 40, 5 = 30, 6 = 20, 7 = 17, 8 = 15, 9 = 12, 10 = 10 m
 
-// THESE PREFIXES WILL BE EXCLUDED (group 1: Poland and its neighbours):
-// ON THESE BANDS: 160, 80, 60, 40, 30, 20, 17, 15, 12, 10 m
-#define NONDX_G1_BANDS 0x07FEu
-static const char *const NONDX_G1[] = {
+// THESE PREFIXES WILL BE EXCLUDED (routine local and European stations):
+// ON THESE BANDS: 80, 60, 40, 30, 20, 17, 15, 12, 10 m
+#define NONDX_BANDS 0x07FCu
+static const char *const NONDX_PREFIXES[] = {
     "SO", "SN", "SP", "SQ", "HF", "3Z", "DA", "DB", "DC", "DD", "DF", "DG", "DH", "DI", "DJ", "DK", "DL", "DM", "DN",
     "DO", "DQ", "DR", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7", "Y8", "Y9", "OK", "OL", "OM", "LY", "EU", "EV", "EW", "UR",
     "US", "UT", "UU", "UV", "UW", "UX", "UY", "UZ", "EM", "EN", "EO", "R1", "R2", "R3", "R4", "R5", "R6", "R7",
@@ -19,20 +19,13 @@ static const char *const NONDX_G1[] = {
     "UB3", "UB4", "UB5", "UB6", "UB7", "UC1", "UC2", "UC3", "UC4", "UC5", "UC6", "UC7", "UD1", "UD2", "UD3", "UD4",
     "UD5", "UD6", "UD7", "UE1", "UE2", "UE3", "UE4", "UE5", "UE6", "UE7", "UF1", "UF2", "UF3", "UF4", "UF5", "UF6",
     "UF7", "UG1", "UG2", "UG3", "UG4", "UG5", "UG6", "UG7", "UH1", "UH2", "UH3", "UH4", "UH5", "UH6", "UH7", "UI1",
-    "UI2", "UI3", "UI4", "UI5", "UI6", "UI7"
-};
-
-// AND ALSO THESE PREFIXES WILL BE EXCLUDED (group 2: the rest of Europe):
-// ON THESE BANDS: 40, 30, 20, 17, 15, 12, 10 m
-#define NONDX_G2_BANDS 0x07F0u
-static const char *const NONDX_G2[] = {
-    "OE", "ON", "OO", "OP", "OQ", "OR", "OS", "OT", "E7", "T9", "LZ", "9A", "OU", "OV", "OW", "OZ", "5P", "5Q", "ES",
-    "OF", "OG", "OH", "OI", "F", "HW", "HX", "HY", "SV", "SW", "HA", "HG", "TF", "EI", "EJ", "I", "IA", "IB", "IC",
-    "ID", "IE", "IF", "IG", "IH", "II", "IJ", "IK", "IL", "IN", "IO", "IP", "IQ", "IT", "IU", "IV", "IW", "IX", "IZ",
-    "YL", "LX", "Z3", "ER", "4O", "PA", "PB", "PC", "PD", "PE", "PF", "PG", "PH", "PI", "LA", "LB", "LC", "LD", "LE",
-    "LF", "LG", "LH", "LI", "LJ", "LK", "LL", "LM", "LN", "CQ", "CR", "CS", "CT", "YO", "YT", "YU", "S5", "EA", "EB",
-    "EC", "EG", "EH", "SA", "SB", "SC", "SD", "SE", "SF", "SG", "SH", "SI", "SJ", "SK", "SL", "SM", "7S", "8S", "HB",
-    "HE", "TA", "TB", "ZA", "G", "M", "2E"
+    "UI2", "UI3", "UI4", "UI5", "UI6", "UI7", "OE", "ON", "OO", "OP", "OQ", "OR", "OS", "OT", "E7", "T9", "LZ", "9A",
+    "OU", "OV", "OW", "OZ", "5P", "5Q", "ES", "OF", "OG", "OH", "OI", "F", "HW", "HX", "HY", "SV", "SW", "HA", "HG",
+    "TF", "EI", "EJ", "I", "IA", "IB", "IC", "ID", "IE", "IF", "IG", "IH", "II", "IJ", "IK", "IL", "IN", "IO", "IP",
+    "IQ", "IT", "IU", "IV", "IW", "IX", "IZ", "YL", "LX", "Z3", "ER", "4O", "PA", "PB", "PC", "PD", "PE", "PF", "PG",
+    "PH", "PI", "LA", "LB", "LC", "LD", "LE", "LF", "LG", "LH", "LI", "LJ", "LK", "LL", "LM", "LN", "CQ", "CR", "CS",
+    "CT", "YO", "YT", "YU", "S5", "EA", "EB", "EC", "EG", "EH", "SA", "SB", "SC", "SD", "SE", "SF", "SG", "SH", "SI",
+    "SJ", "SK", "SL", "SM", "7S", "8S", "HB", "HE", "TA", "TB", "ZA", "G", "M", "2E"
 };
 
 // BUT THESE CALLS ARE NOT LOCAL (islands, Asiatic Russia, Kaliningrad ...; SV/A = a call with /A, Mount Athos):
