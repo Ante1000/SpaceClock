@@ -79,7 +79,7 @@ final class Model {
     volatile String[] maxims = new String[0];
     volatile int bottomPage = 0;
     // DX cluster spots (newest first) and the state of the telnet connection: 0 off, 1 connecting, 2 connected, 3 failed, 4 no callsign
-    static final class Spot { float khz; String call = "", by = ""; int hhmm, band, mode, sub, flags; }   // flags bit 0: the comment says special event / expedition, bit 1: IOTA / SOTA / POTA ...
+    static final class Spot { float khz; String call = "", by = ""; int hhmm, band, mode, sub, flags; }   // flags bit 0: the comment says special event, bit 1: IOTA / SOTA / POTA ..., bit 2: DX expedition
     final java.util.ArrayList<Spot> spots = new java.util.ArrayList<>();
     volatile int dxState = 0;
     volatile int dxPage = 0;                 // DX spots page: 0 = the newest spots, 1 ... 9 = the history (4 spots per page, 40 spots kept)

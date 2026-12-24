@@ -61,7 +61,7 @@ final class Config {
     static final String[] DX_MODE = { "CW", "SSB", "Digital" };
     static final String[] DX_SUB = { "All digital modes", "FT4", "FT8", "RTTY", "MFSK", "SSTV", "HELL", "PSK", "Unknown (D?)", "WSPR", "Other" };   // digital submodes (bit 0 = all: no filtering)
     static volatile int dxSub = 1;
-    static volatile boolean dxNonDx = false, dxKeepS = true, dxKeepU = true, dxKeepA = true;   // the non-DX stations (nondx_stations.txt) are not listed, but an unusual callsign is kept
+    static volatile boolean dxShA = true, dxShE = true, dxShS = true, dxShU = true, dxShD = true, dxShL = true;   // the classes of the DX spots that are listed (IOTA etc., expeditions, special, unusual, other DX, other local)
 
     /** True when the local hour of the time ms lies inside the active window (the window may wrap over midnight; on == off: always). */
     static boolean inWindow(long ms) {
@@ -121,10 +121,12 @@ final class Config {
             dxSub = (o & 0x7F) | (((o >> 9) & 3) << 7) | (((o >> 8) & 1) << 10);
             p.edit().putInt("dxSub", dxSub).putInt("dxSubV", 2).apply();
         }
-        dxNonDx = p.getBoolean("dxNonDx", dxNonDx);
-        dxKeepS = p.getBoolean("dxKeepS", dxKeepS);
-        dxKeepU = p.getBoolean("dxKeepU", dxKeepU);
-        dxKeepA = p.getBoolean("dxKeepA", dxKeepA);
+        dxShA = p.getBoolean("dxShA", dxShA);
+        dxShE = p.getBoolean("dxShE", dxShE);
+        dxShS = p.getBoolean("dxShS", dxShS);
+        dxShU = p.getBoolean("dxShU", dxShU);
+        dxShD = p.getBoolean("dxShD", dxShD);
+        dxShL = p.contains("dxShL") ? p.getBoolean("dxShL", true) : !p.getBoolean("dxNonDx", false);   // the old "exclude non-DX" = local ordinary calls off
         if (dxHost.equals("hamqth.com") && dxPort == 7300) { dxHost = "dxc.ve7cc.net"; dxPort = 23; }   // the former default: the CC cluster is the default now
         onHour = p.getInt("onHour", onHour);
         offHour = p.getInt("offHour", offHour);
@@ -146,7 +148,7 @@ final class Config {
         SharedPreferences.Editor e = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit();
         e.putFloat("lat", (float) lat).putFloat("lon", (float) lon).putBoolean("posSet", posSet).putBoolean("tzCustom", tzCustom).putInt("tzOff", tzOffsetMin).putString("st1", stPrimary).putString("st2", stBackup);
         e.putBoolean("esNA", esNA).putBoolean("stormOn", stormOn).putBoolean("dxcOn", dxcOn);
-        e.putString("dxHost", dxHost).putString("dxCall", dxCall).putString("dxFlt", dxFlt).putInt("dxPort", dxPort).putInt("dxInt", dxInt).putInt("dxAge", dxAge).putInt("dxBnd2", dxBands).putInt("dxModes", dxModes).putInt("dxSub", dxSub).putBoolean("dxNonDx", dxNonDx).putBoolean("dxKeepS", dxKeepS).putBoolean("dxKeepU", dxKeepU).putBoolean("dxKeepA", dxKeepA);
+        e.putString("dxHost", dxHost).putString("dxCall", dxCall).putString("dxFlt", dxFlt).putInt("dxPort", dxPort).putInt("dxInt", dxInt).putInt("dxAge", dxAge).putInt("dxBnd2", dxBands).putInt("dxModes", dxModes).putInt("dxSub", dxSub).putBoolean("dxShA", dxShA).putBoolean("dxShE", dxShE).putBoolean("dxShS", dxShS).putBoolean("dxShU", dxShU).putBoolean("dxShD", dxShD).putBoolean("dxShL", dxShL);
         e.putInt("onHour", onHour).putInt("offHour", offHour).putBoolean("nightBlank", nightBlank).putInt("brightness", brightness);
         e.putString("vcUrl", vcUrl).putInt("vcPower", vcPower).putInt("vcMode", vcMode).putFloat("vcToa", vcToa);
         for (int i = 0; i < VC_REGIONS; i++)

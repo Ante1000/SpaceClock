@@ -99,7 +99,7 @@ final class Nondx {
 
     /** A call that looks like a special event station: a special prefix, a long call, a long suffix (4 and more letters), more than one digit after the prefix,
      *  a prefix of more than 2 characters (HF100PL), the area digit 0 (except the ordinary 0 areas), or the comment says special event / expedition. */
-    private static boolean special(Call c, int flags) {
+    private static boolean special(Call c, int flags, boolean local) {
         if ((flags & 1) != 0) return true;
         String b = c.base;
         int len = b.length(), suf = 0;
@@ -113,7 +113,7 @@ final class Nondx {
         if (i0 >= 2 && d0 >= 2) return true;
         int pre = len - suf - 1;                                      // the characters before the area digit
         if (pre > 2 && Character.isDigit(b.charAt(len - suf - 1))) return true;   // e.g. HF100PL
-        if (pre >= 1 && b.charAt(len - suf - 1) == '0') {             // the area digit 0: special event calls (DL0, SP0 ...) except the ordinary 0 areas
+        if (local && pre >= 1 && b.charAt(len - suf - 1) == '0') {             // the area digit 0: special event calls (DL0, SP0 ...) except the ordinary 0 areas
             for (String z : zeroOk) if (z.length() == pre && b.startsWith(z)) return false;
             return true;
         }
@@ -121,29 +121,30 @@ final class Nondx {
     }
 
     /** Other unusual calls (not a special event): /MM /AM /LH /LGT, a suffix of one letter, no letters at the end / no digit at all, no prefix. */
-    private static boolean odd(Call c) {
+    private static boolean odd(Call c, boolean local) {
         if (c.mark) return true;
         String b = c.base;
         int len = b.length(), suf = 0;
         while (suf < len && Character.isLetter(b.charAt(len - 1 - suf))) suf++;
-        if (suf == 0 || suf == len || suf == 1) return true;
+        if (suf == 0 || suf == len || (local && suf == 1)) return true;
         int pre = len - suf - 1;
         return pre < 1 || !Character.isDigit(b.charAt(len - suf - 1));
     }
 
-    /** true = the spot is not listed (a non-DX station). */
+    /** true = the spot is not listed. Every spot has one class (the first that fits): IOTA / SOTA ..., DX expedition, special, unusual, other DX, other local. */
     static boolean hide(Model.Spot s) {
-        if (!Config.dxNonDx) return false;
+        if ((s.flags & 2) != 0) return !Config.dxShA;
+        if ((s.flags & 4) != 0) return !Config.dxShE;
+        Call c = split(s.call);
         int bit = 1 << s.band;
         boolean in1 = (g1Bands & bit) != 0, in2 = (g2Bands & bit) != 0;
-        if (!in1 && !in2) return false;                               // only on the listed bands
-        Call c = split(s.call);
-        for (String t : exc) if (exception(c, t)) return false;
-        boolean hit = (in1 && any(g1, c.op)) || (in2 && any(g2, c.op));
-        if (!hit) return false;
-        if (Config.dxKeepS && special(c, s.flags)) return false;      // looks like a special event station
-        if (Config.dxKeepA && (s.flags & 2) != 0) return false;       // IOTA / SOTA / POTA ... in the comment
-        if (Config.dxKeepU && odd(c)) return false;                   // another unusual call
-        return true;
+        boolean local = false;                                        // a call of the local lists, on the listed bands, that is not an exception
+        if (in1 || in2) {
+            local = (in1 && any(g1, c.op)) || (in2 && any(g2, c.op));
+            for (String t : exc) if (local && exception(c, t)) local = false;
+        }
+        if (special(c, s.flags, local)) return !Config.dxShS;
+        if (odd(c, local)) return !Config.dxShU;
+        return local ? !Config.dxShL : !Config.dxShD;
     }
 }

@@ -39,7 +39,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     private CheckBox cStorm, cBlank, cDxc;
     private TextView dxHeader;
     private EditText eDxHost, eDxPort, eDxCall, eDxInt, eDxAge, eDxFlt;
-    private CheckBox cNonDx, cKeepS, cKeepU, cKeepA;
+    private CheckBox cShA, cShE, cShS, cShU, cShD, cShL;
     private final CheckBox[] cDxBand = new CheckBox[Config.DX_BAND.length], cDxMode = new CheckBox[Config.DX_MODE.length], cDxSub = new CheckBox[Config.DX_SUB.length];
     private SeekBar sbBright;
     private final EditText[] eAbbr = new EditText[Config.VC_REGIONS], eName = new EditText[Config.VC_REGIONS];
@@ -70,6 +70,15 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         build();
         if (getIntent().getIntExtra("page", 0) == 1) sv.post(() -> sv.scrollTo(0, vcHeader.getTop() + box.getTop()));   // straight to the VOACAP section
         if (getIntent().getIntExtra("page", 0) == 2) sv.post(() -> sv.scrollTo(0, dxHeader.getTop() + box.getTop()));   // straight to the DX cluster section
+    }
+
+    private CheckBox sw(String text, boolean on) {
+        CheckBox c = new CheckBox(this);
+        c.setText(text);
+        c.setTextColor(TEXT);
+        c.setChecked(on);
+        box.addView(c);
+        return c;
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
@@ -191,32 +200,16 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         box.addView(label("Show spots not older than [min], 1 ... 720", 14, false));
         eDxAge = edit(String.valueOf(Config.dxAge), InputType.TYPE_CLASS_NUMBER);
         box.addView(eDxAge);
-        box.addView(label("Only these callsigns: P6 or P6* or 3Y0?, separated by spaces; empty = all", 14, false));
+        box.addView(label("Show these classes of spots", 14, false));
+        cShA = sw("IOTA/SOTA/etc. (IOTA, COTA, SOTA, POTA, LOTA, ILLW, TOTA, MOTA, ROTA, YOTA, JOTA, WWFF, FLORA, FAUNA in the comment)", Config.dxShA);
+        cShE = sw("DX expeditions (DXPED or EXPEDITION in the comment)", Config.dxShE);
+        cShS = sw("Special calls (look like a special event: a special prefix, a long call or suffix, the area digit 0 ...)", Config.dxShS);
+        cShU = sw("Unusual calls (a suffix of one letter, /MM /AM /LH ...)", Config.dxShU);
+        cShD = sw("Other DX calls", Config.dxShD);
+        cShL = sw("Other local calls (the prefixes of nondx_stations.txt)", Config.dxShL);
+        box.addView(label("Filter by call: only these callsigns: P6 or P6* or 3Y0?, separated by spaces; empty = all", 14, false));
         eDxFlt = edit(Config.dxFlt, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         box.addView(eDxFlt);
-        cNonDx = new CheckBox(this);
-        cNonDx.setText("Exclude non-DX spots (nondx_stations.txt)");
-        cNonDx.setTextColor(TEXT);
-        cNonDx.setChecked(Config.dxNonDx);
-        box.addView(cNonDx);
-        cKeepS = new CheckBox(this);
-        cKeepS.setText("Keep special calls (look like a special event: a special prefix, a long call or suffix, the area digit 0 ...)");
-        cKeepS.setTextColor(TEXT);
-        cKeepS.setChecked(Config.dxKeepS);
-        box.addView(cKeepS);
-        cKeepA = new CheckBox(this);
-        cKeepA.setText("Keep IOTA/SOTA/etc. calls (IOTA, COTA, SOTA, POTA, LOTA, ILLW, TOTA, MOTA, ROTA, YOTA, JOTA, WWFF, FLORA, FAUNA in the comment)");
-        cKeepA.setTextColor(TEXT);
-        cKeepA.setChecked(Config.dxKeepA);
-        box.addView(cKeepA);
-        cKeepU = new CheckBox(this);
-        cKeepU.setText("Keep other unusual calls (a suffix of one letter, /MM /AM /LH ...)");
-        cKeepU.setTextColor(TEXT);
-        cKeepU.setChecked(Config.dxKeepU);
-        box.addView(cKeepU);
-        final CheckBox[] keeps = { cKeepS, cKeepA, cKeepU };
-        cNonDx.setOnCheckedChangeListener((b, on) -> { for (CheckBox k : keeps) { k.setEnabled(on); k.setAlpha(on ? 1f : 0.35f); } });
-        for (CheckBox k : keeps) { k.setEnabled(cNonDx.isChecked()); k.setAlpha(cNonDx.isChecked() ? 1f : 0.35f); }
         box.addView(label("Bands", 14, false));
         for (int i = 0; i < cDxBand.length; i++) {
             cDxBand[i] = new CheckBox(this);
@@ -401,10 +394,12 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         if (!host.isEmpty()) Config.dxHost = host;
         Config.dxCall = eDxCall.getText().toString().trim().toUpperCase(java.util.Locale.ENGLISH);
         Config.dxFlt = eDxFlt.getText().toString().trim().toUpperCase(java.util.Locale.ENGLISH);
-        Config.dxNonDx = cNonDx.isChecked();
-        Config.dxKeepS = cKeepS.isChecked();
-        Config.dxKeepU = cKeepU.isChecked();
-        Config.dxKeepA = cKeepA.isChecked();
+        Config.dxShA = cShA.isChecked();
+        Config.dxShE = cShE.isChecked();
+        Config.dxShS = cShS.isChecked();
+        Config.dxShU = cShU.isChecked();
+        Config.dxShD = cShD.isChecked();
+        Config.dxShL = cShL.isChecked();
         Config.dxPort = (int) num(eDxPort, Config.dxPort, 1, 65535);
         Config.dxInt = (int) num(eDxInt, Config.dxInt, 30, 3600);
         Config.dxAge = (int) num(eDxAge, Config.dxAge, 1, 720);

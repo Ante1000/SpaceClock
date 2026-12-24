@@ -48,7 +48,7 @@ static const char *const NONDX_EXC[] = {
     "3Z0", "TA0", "YO0", "EA0", "EB0", "EC0", "ED0", "EE0", "EF0", "EG0", "EH0"
 };
 
-// AND THESE PREFIXES ARE SPECIAL-EVENT PREFIXES: such a call is kept when "Keep special calls" is on:
+// AND THESE PREFIXES ARE SPECIAL-EVENT PREFIXES: such a call is kept in the class "special calls":
 static const char *const NONDX_UNUSUAL[] = {
     "DQ", "DR", "SN0", "HF0", "3Z0", "II", "IQ", "TM", "OL"
 };
