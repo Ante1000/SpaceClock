@@ -2840,7 +2840,7 @@ static int currentMonth()
 
 // Values that are "high" are drawn bright orange, all the others white.
 // K >= 5 (a geomagnetic storm)
-static bool kHigh(int k) { return k > 3; }
+static bool kHigh(int k) { return k > 4; }
 // Bz <= -5 nT (southward field: storm likely)
 static bool bzHigh(float bz) { return !isnan(bz) && bz <= -5.0f; }
 // X-ray class C, M or X
@@ -3888,23 +3888,13 @@ static void settingsLoad()
     t = prefs.getString("dxCall", "");                snprintf(cfg.dxCall, sizeof(cfg.dxCall), "%s", t.c_str());
     t = prefs.getString("dxFlt", "");                 snprintf(cfg.dxFlt, sizeof(cfg.dxFlt), "%s", t.c_str());
     cfg.dxInt   = prefs.getUShort("dxInt", 120);
-    cfg.dxAge   = prefs.getUShort("dxAge", 30);
+    cfg.dxAge   = prefs.getUShort("dxAge", 60);
     cfg.dxHist  = prefs.getUChar("dxHist", 20);
     cfg.dxBands = prefs.getUInt("dxBnd2", 0x40);                // 20 m only, until the user chooses
     cfg.dxModes = prefs.getUChar("dxModes", 7);
     cfg.dxSub   = prefs.getUShort("dxSub", 1);
-    if (prefs.getUChar("dxSubV", 0) < 2) {                      // older order of the submodes: ... PSK, other, Unknown, WSPR  ->  now ... PSK, Unknown, WSPR, other
-        const uint16_t o = cfg.dxSub;
-        cfg.dxSub = (uint16_t)((o & 0x7F) | (((o >> 9) & 3) << 7) | (((o >> 8) & 1) << 10));
-        prefs.putUShort("dxSub", cfg.dxSub);
-        prefs.putUChar("dxSubV", 2);
-    }
-    if (prefs.getUChar("dxSubV", 0) < 3) {                      // "Unknown" has no menu item any more (shown whenever Digital is on): ... PSK, WSPR, other
-        const uint16_t o = cfg.dxSub;
-        cfg.dxSub = (uint16_t)((o & 0xFF) | (((o >> 9) & 3) << 8));
-        prefs.putUShort("dxSub", cfg.dxSub);
-        prefs.putUChar("dxSubV", 3);
-    }
+    if (prefs.getUChar("dxSubV", 0) < 3) cfg.dxSub = 1;         // the submode bits changed (Unknown has no item, WSPR / other moved up): older values are dropped once (the version is written by settingsSave;
+                                                                // the namespace is open read-only here, so a migration could not be stored and would repeat at every start)
     cfg.dxShL   = prefs.isKey("dxShL") ? prefs.getUChar("dxShL", 1) : (uint8_t)(prefs.getUChar("dxNonDx", 0) ? 0 : 1);   // the old "exclude non-DX" = local ordinary calls off
     cfg.dxShA   = prefs.getUChar("dxShA", 1);
     cfg.dxShE   = prefs.getUChar("dxShE", 1);
@@ -3951,7 +3941,7 @@ static void settingsLoad()
     if (!cfg.dxHost[0]) snprintf(cfg.dxHost, sizeof(cfg.dxHost), "dxc.ve7cc.net");
     if (cfg.dxPort < 1) cfg.dxPort = 23;
     if (cfg.dxInt < 30 || cfg.dxInt > 3600) cfg.dxInt = 120;
-    if (cfg.dxAge < 1 || cfg.dxAge > 720) cfg.dxAge = 30;
+    if (cfg.dxAge < 1 || cfg.dxAge > 720) cfg.dxAge = 60;
     if (cfg.dxHist < 1 || cfg.dxHist > 40) cfg.dxHist = 20;
     cfg.dxBands &= 0x1FFFF;
     cfg.dxModes &= 7;
@@ -3998,6 +3988,7 @@ static void settingsSave()
     prefs.putUInt("dxBnd2", cfg.dxBands);
     prefs.putUChar("dxModes", cfg.dxModes);
     prefs.putUShort("dxSub", cfg.dxSub);
+    prefs.putUChar("dxSubV", 3);
     prefs.putUChar("dxShA", cfg.dxShA);
     prefs.putUChar("dxShE", cfg.dxShE);
     prefs.putUChar("dxShS", cfg.dxShS);
@@ -4028,6 +4019,7 @@ static void settingsSave()
 #define SET_LIST_Y      34
 #define SET_LIST_H      156                      // 6 rows of 26 px: one page
 #define SET_ROW_H        26
+#define DX_HIT_W         44                      // DX spots settings: the touch area of a row (px from its right edge; the cluster host row reacts over its whole width)
 #define SET_PER_PAGE      6                      // rows per page
 #define SET_PAGES         3                      // main menu: 13 rows = 3 pages; the VOACAP menu has 2 (see setPages())
 
@@ -4783,7 +4775,8 @@ static void settingsBuildPage()
         lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
         lv_obj_set_style_border_color(row, lv_color_hex(0x145A2A), 0);
         lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+        const bool narrowHit = (setMenu == 2 && i != SI_DX_HOST);     // the DX spots rows react only near the right edge (not the cluster host)
+        if (!narrowHit) lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_t *nm = setLabel(row, FONT_UNIT, 0xFFFFFF, settingName[i]);
         lv_obj_align(nm, LV_ALIGN_LEFT_MID, 6, 0);
         setRowName[i] = nm;
@@ -4795,7 +4788,15 @@ static void settingsBuildPage()
         lv_obj_set_style_text_align(val, LV_TEXT_ALIGN_RIGHT, 0);
         lv_obj_align(val, LV_ALIGN_RIGHT_MID, -6, 0);
         setRowVal[i] = val;
-        lv_obj_add_event_cb(row, settingRowCb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        if (narrowHit) {                                              // an invisible touch area: the last DX_HIT_W pixels of the row
+            lv_obj_t *hit = lv_obj_create(row);
+            lv_obj_remove_style_all(hit);
+            lv_obj_set_size(hit, DX_HIT_W, SET_ROW_H);
+            lv_obj_align(hit, LV_ALIGN_RIGHT_MID, 0, 0);
+            lv_obj_clear_flag(hit, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_add_flag(hit, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(hit, settingRowCb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        } else lv_obj_add_event_cb(row, settingRowCb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
     settingsRefreshRows();
     if (setMenu == 0 && SI_DXC >= rowFrom && SI_DXC < rowTo) {     // the warning under the DX cluster row

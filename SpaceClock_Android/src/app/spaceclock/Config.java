@@ -56,7 +56,7 @@ final class Config {
     static volatile boolean dxcOn = false;
     // DX cluster (telnet): host, port, the callsign used to log in, poll period [s], max spot age [min], bands (bit i: <160 160 80 60 40 30 20 17 15 12 10 6 4 2 1.25 m, 70 cm, 33 cm+), modes (bit 0 CW, 1 SSB, 2 digital)
     static volatile String dxHost = "dxc.ve7cc.net", dxCall = "", dxFlt = "";   // dxFlt: only these callsigns (prefixes / patterns with * ?), "" = all
-    static volatile int dxPort = 23, dxInt = 120, dxAge = 30, dxHist = 20, dxBands = 0x40, dxModes = 7;
+    static volatile int dxPort = 23, dxInt = 120, dxAge = 60, dxHist = 20, dxBands = 0x40, dxModes = 7;
     static final String[] DX_BAND = { "<160 m", "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m", "4 m", "2 m", "1.25 m", "70 cm", "33 cm+" };
     static final String[] DX_MODE = { "CW", "SSB", "Digital" };
     static final String[] DX_SUB = { "All digital modes", "FT4", "FT8", "RTTY", "MFSK", "SSTV", "HELL", "PSK", "WSPR", "Other" };   // digital submodes (bit 0 = all: no filtering)

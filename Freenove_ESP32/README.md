@@ -19,7 +19,7 @@ One screen, everything inside one big rounded capsule:
 
   A blinking alert (2 s on / 2 s off) covers the middle field:
   `E sporadic !`, `MID LAT Aurora`, `HI LAT Aurora`, `Flare!` for X-ray class M, `Blackout!` for X
-* **second row:** K index, SFI, sunspot number (SN), Bz and X-ray class. Values are white. Bright orange = disturbed: K > 3, Bz <= -5 nT, X-ray class C, M or X.
+* **second row:** K index, SFI, sunspot number (SN), Bz and X-ray class. Values are white. Bright orange = disturbed: K > 4, Bz <= -5 nT, X-ray class C, M or X.
   Green = excellent propagation: SFI / SN above a limit that follows the 11-year solar cycle (x0.8 in Nov-Feb).
   For an X-class flare only the reading is shown, without the `X` caption
 * **middle:** big clock (UTC or local time, normal or SAN digits)

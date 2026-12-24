@@ -699,7 +699,7 @@ final class Renderer {
             ssn >= 0 ? String.valueOf(ssn) : "--",
             !Float.isNaN(bz) ? String.format(Locale.ENGLISH, "%.1f", bz) : "--",
             !xr.isEmpty() ? (xr.indexOf('.') > 0 ? xr.substring(0, xr.indexOf('.')) : xr) : "--" };     // the class as a whole number: "B2.5" is shown as "B2"
-        boolean[] high = { k > 3, sfi > 0 && sfi >= sfiLimit(now), ssn >= 0 && ssn >= snLimit(now),
+        boolean[] high = { k > 4, sfi > 0 && sfi >= sfiLimit(now), ssn >= 0 && ssn >= snLimit(now),
                            !Float.isNaN(bz) && bz <= -5f, xrayHigh(xr) };
         boolean[] green = { false, true, true, false, false };        // SFI and SN: green = excellent propagation, K / B / X-ray: orange = disturbed
         boolean hideCap4 = !xr.isEmpty() && (xr.charAt(0) == 'X' || xr.charAt(0) == 'x');   // an X-class flare: only the reading
