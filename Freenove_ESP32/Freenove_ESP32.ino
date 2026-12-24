@@ -479,6 +479,7 @@ static const lv_coord_t UI_H = 240;
 // ----------------------------------------------------------------------------
 //  Shared data (written by the network task, read by the UI)
 // ----------------------------------------------------------------------------
+struct NdxCall { char op[16]; char base[16]; bool mark; bool athos; };   // op = the part that gives the place of operation, base = the callsign itself (defined early: the Arduino IDE puts the function prototypes above the code)
 struct SpaceData {
     float    fof2, mufd, foe;     // MHz, NAN when missing
     int      k, sfi;
@@ -5396,8 +5397,6 @@ static bool ndxAny(const char *const *list, size_t n, const char *call)
     for (size_t i = 0; i < n; i++) if (ndxTok(list[i], call)) return true;
     return false;
 }
-
-struct NdxCall { char op[16]; char base[16]; bool mark; bool athos; };   // op = the part that gives the place of operation, base = the callsign itself
 
 // Splits a callsign: /P /M /QRP are ignored, /A = Mount Athos, /MM /AM /LH /LGT mark an unusual station, a one digit part is a call area;
 // of a compound call (EA/SP6ABC, SP6ABC/EA8) the longer part is the callsign and the shorter one the place of operation
