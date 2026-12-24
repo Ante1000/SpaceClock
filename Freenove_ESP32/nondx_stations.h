@@ -49,8 +49,13 @@ static const char *const NONDX_EXC[] = {
 
 // A CALL OF THESE PREFIXES IS A SPECIAL-EVENT CALL (any country; for a local call the area digit 0, a suffix of 4 and more letters
 // and more than one digit after the prefix also make a call special):
+static const char *const NONDX_SPECIAL[] = {
+    "DQ", "DR", "II", "IQ", "TM", "OL", "GB", "ES9", "TC"
+};
+
+// A CALL OF THESE PREFIXES IS AN UNUSUAL CALL (rare European prefixes, not ordinary stations):
 static const char *const NONDX_UNUSUAL[] = {
-    "DQ", "DR", "II", "IQ", "TM", "OL", "GB", "ES9"
+    "SR", "DE", "DP", "SX", "SY", "SZ", "J4", "YP", "YQ", "YR", "ED", "EE", "EF", "YM", "GX", "MX", "Z6"
 };
 
 // A LOCAL CALL WITH THE AREA DIGIT 0 AFTER THESE PREFIXES IS AN ORDINARY STATION, NOT A SPECIAL EVENT CALL:

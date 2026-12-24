@@ -5485,14 +5485,15 @@ static bool ndxSpecial(const NdxCall &nc, uint8_t flags, bool local)
         }
         return true;
     }
-    return ndxAny(NONDX_UNUSUAL, sizeof(NONDX_UNUSUAL) / sizeof(NONDX_UNUSUAL[0]), b);   // prefixes used for special events
+    return ndxAny(NONDX_SPECIAL, sizeof(NONDX_SPECIAL) / sizeof(NONDX_SPECIAL[0]), b);   // prefixes used for special events
 }
 
-// Other unusual calls (not a special event): a /MM /AM /LH /LGT mark, a suffix of one letter (a local call only: for DX it is normal), no letters at the end / no digit at all, or no prefix
+// Other unusual calls (not a special event): a rare prefix (NONDX_UNUSUAL), a /MM /AM /LH /LGT mark, a suffix of one letter (a local call only: for DX it is normal), no letters at the end / no digit at all, or no prefix
 static bool ndxOdd(const NdxCall &nc, bool local)
 {
     if (nc.mark) return true;
     const char *b = nc.base;
+    if (ndxAny(NONDX_UNUSUAL, sizeof(NONDX_UNUSUAL) / sizeof(NONDX_UNUSUAL[0]), b)) return true;   // rare prefixes
     const int len = (int)strlen(b);
     int suf = 0;
     while (suf < len && isalpha((unsigned char)b[len - 1 - suf])) suf++;

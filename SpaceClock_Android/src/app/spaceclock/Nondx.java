@@ -8,7 +8,7 @@ import java.util.Locale;
 
 /** The non-DX spot filter: the prefix lists are in assets/nondx_stations.txt (the same lists as nondx_stations.h of the Freenove version). */
 final class Nondx {
-    private static String[] g1 = new String[0], g2 = new String[0], exc = new String[0], unu = new String[0], zeroOk = new String[0];
+    private static String[] g1 = new String[0], g2 = new String[0], exc = new String[0], unu = new String[0], zeroOk = new String[0], spec = new String[0];
     private static int g1Bands = 0, g2Bands = 0;                 // bit i = the band with the index i of the DX list (1 = 160 m ... 10 = 10 m)
 
     private Nondx() { }
@@ -20,7 +20,7 @@ final class Nondx {
 
     static void parse(java.io.InputStream in) {
         final int[] bandNo = { 0, 160, 80, 60, 40, 30, 20, 17, 15, 12, 10 };
-        ArrayList<String> cur = null, a1 = new ArrayList<>(), a2 = new ArrayList<>(), ae = new ArrayList<>(), au = new ArrayList<>(), az = new ArrayList<>();
+        ArrayList<String> cur = null, a1 = new ArrayList<>(), a2 = new ArrayList<>(), ae = new ArrayList<>(), au = new ArrayList<>(), az = new ArrayList<>(), as = new ArrayList<>();
         int group = 0, mask = 0;
         try {
             BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
@@ -43,6 +43,7 @@ final class Nondx {
                     continue;
                 } else if (line.startsWith("Prefixes:")) { cur = group == 1 ? a1 : a2; rest = line.substring(9); }
                 else if (line.startsWith("Exceptions:")) { cur = ae; rest = line.substring(11); }
+                else if (line.startsWith("Special prefixes:")) { cur = as; rest = line.substring(17); }
                 else if (line.startsWith("Unusual prefixes:")) { cur = au; rest = line.substring(17); }
                 else if (line.startsWith("Ordinary area 0:")) { cur = az; rest = line.substring(16); }
                 if (cur == null) continue;
@@ -50,7 +51,7 @@ final class Nondx {
             }
             r.close();
         } catch (Exception e) { /* no file: nothing is excluded */ }
-        g1 = a1.toArray(new String[0]); g2 = a2.toArray(new String[0]); exc = ae.toArray(new String[0]); unu = au.toArray(new String[0]); zeroOk = az.toArray(new String[0]);
+        g1 = a1.toArray(new String[0]); g2 = a2.toArray(new String[0]); exc = ae.toArray(new String[0]); unu = au.toArray(new String[0]); zeroOk = az.toArray(new String[0]); spec = as.toArray(new String[0]);
     }
 
     /** An item matches as a complete prefix: the call starts with it and the item ends with a digit, or the call ends there, or a digit follows (F matches F5ABC, not FR5ABC). '?' = any one letter. */
@@ -116,13 +117,14 @@ final class Nondx {
             for (String z : zeroOk) if (z.length() == pre && b.startsWith(z)) return false;
             return true;
         }
-        return any(unu, b);                                           // prefixes used for special events
+        return any(spec, b);                                          // prefixes used for special events
     }
 
     /** Other unusual calls (not a special event): /MM /AM /LH /LGT, a suffix of one letter, no letters at the end / no digit at all, no prefix. */
     private static boolean odd(Call c, boolean local) {
         if (c.mark) return true;
         String b = c.base;
+        if (any(unu, b)) return true;                                 // rare prefixes
         int len = b.length(), suf = 0;
         while (suf < len && Character.isLetter(b.charAt(len - 1 - suf))) suf++;
         if (suf == 0 || suf == len || (local && suf == 1)) return true;
