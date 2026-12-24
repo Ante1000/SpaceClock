@@ -427,7 +427,7 @@ final class Renderer {
         java.util.ArrayList<Model.Spot> pick = new java.util.ArrayList<>();        // the spots that pass the band / mode / age filters, newest first
         for (Model.Spot s : list) {
             if (((Config.dxBands >> s.band) & 1) == 0 || ((Config.dxModes >> s.mode) & 1) == 0) continue;
-            if (s.mode == 2 && (Config.dxSub & 1) == 0 && ((Config.dxSub >> (1 + Math.min(s.sub, 9))) & 1) == 0) continue;       // digital submode filter (bit 0 = all)
+            if (s.mode == 2 && (Config.dxSub & 1) == 0 && s.sub != 7 && ((Config.dxSub >> (s.sub < 7 ? 1 + s.sub : Math.min(s.sub, 9))) & 1) == 0) continue;       // digital submode filter (bit 0 = all)
             if (!DxCountry.filterOk(s.call, Config.dxFlt)) continue;
             if (Nondx.hide(s)) continue;                                                 // a non-DX station (nondx_stations.txt)
             int spMin = (s.hhmm / 100) * 60 + s.hhmm % 100;

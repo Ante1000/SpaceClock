@@ -3898,6 +3898,12 @@ static void settingsLoad()
         prefs.putUShort("dxSub", cfg.dxSub);
         prefs.putUChar("dxSubV", 2);
     }
+    if (prefs.getUChar("dxSubV", 0) < 3) {                      // "Unknown" has no menu item any more (shown whenever Digital is on): ... PSK, WSPR, other
+        const uint16_t o = cfg.dxSub;
+        cfg.dxSub = (uint16_t)((o & 0xFF) | (((o >> 9) & 3) << 8));
+        prefs.putUShort("dxSub", cfg.dxSub);
+        prefs.putUChar("dxSubV", 3);
+    }
     cfg.dxShL   = prefs.isKey("dxShL") ? prefs.getUChar("dxShL", 1) : (uint8_t)(prefs.getUChar("dxNonDx", 0) ? 0 : 1);   // the old "exclude non-DX" = local ordinary calls off
     cfg.dxShA   = prefs.getUChar("dxShA", 1);
     cfg.dxShE   = prefs.getUChar("dxShE", 1);
@@ -3948,7 +3954,7 @@ static void settingsLoad()
     if (cfg.dxHist < 1 || cfg.dxHist > 40) cfg.dxHist = 20;
     cfg.dxBands &= 0x1FFFF;
     cfg.dxModes &= 7;
-    cfg.dxSub &= 0x7FF;
+    cfg.dxSub &= 0x3FF;
     cfg.dxShA &= 1; cfg.dxShE &= 1; cfg.dxShS &= 1; cfg.dxShU &= 1; cfg.dxShD &= 1; cfg.dxShL &= 1;
 }
 
@@ -4032,7 +4038,7 @@ enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_
                  SI_DX_B0, SI_DX_B1, SI_DX_B2, SI_DX_B3, SI_DX_B4, SI_DX_B5, SI_DX_B6, SI_DX_B7, SI_DX_B8, SI_DX_B9, SI_DX_B10,
                  SI_DX_B11, SI_DX_B12, SI_DX_B13, SI_DX_B14, SI_DX_B15, SI_DX_B16,
                  SI_DX_M0, SI_DX_M1, SI_DX_M2,
-                 SI_DX_S0, SI_DX_S1, SI_DX_S2, SI_DX_S3, SI_DX_S4, SI_DX_S5, SI_DX_S6, SI_DX_S7, SI_DX_S8, SI_DX_S9, SI_DX_S10, SI_COUNT };
+                 SI_DX_S0, SI_DX_S1, SI_DX_S2, SI_DX_S3, SI_DX_S4, SI_DX_S5, SI_DX_S6, SI_DX_S7, SI_DX_S8, SI_DX_S9, SI_COUNT };
 #define IS_REGION_ITEM(i) ((i) >= SI_VC_R0 && (i) <= SI_VC_R5)
 #define DX_BANDS 17
 static const char *const dxBandName[DX_BANDS] = { "<160 m", "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m", "4 m", "2 m", "1.25 m", "70 cm", "33 cm+" };
@@ -4045,7 +4051,7 @@ static const char *const settingName[SI_COUNT] = {
     "Band <160 m", "Band 160 m", "Band 80 m", "Band 60 m", "Band 40 m", "Band 30 m", "Band 20 m", "Band 17 m", "Band 15 m", "Band 12 m", "Band 10 m",
     "Band 6 m", "Band 4 m", "Band 2 m", "Band 1.25 m", "Band 70 cm", "Band 33 cm+",
     "Mode CW", "Mode SSB", "Mode Digital",
-    "Digital: all", "Digital: FT4", "Digital: FT8", "Digital: RTTY", "Digital: MFSK", "Digital: SSTV", "Digital: HELL", "Digital: PSK", "Digital: Unknown (D?)", "Digital: WSPR", "Digital: other"
+    "Digital: all", "Digital: FT4", "Digital: FT8", "Digital: RTTY", "Digital: MFSK", "Digital: SSTV", "Digital: HELL", "Digital: PSK", "Digital: WSPR", "Digital: other"
 };
 // What changed while the menu was open: decides which downloads are repeated when it is closed
 enum { CH_WIFI = 1, CH_STATION = 2, CH_QTH = 4, CH_ES = 8, CH_STORM = 16, CH_VOACAP = 32, CH_DXC = 64 };
@@ -4127,7 +4133,7 @@ static void settingValueText(int id, char *out, size_t n)
         snprintf(out, n, "%s", (cfg.dxBands >> (id - SI_DX_B0)) & 1 ? "ON" : "OFF"); break;
     case SI_DX_M0: case SI_DX_M1: case SI_DX_M2:
         snprintf(out, n, "%s", (cfg.dxModes >> (id - SI_DX_M0)) & 1 ? "ON" : "OFF"); break;
-    case SI_DX_S0: case SI_DX_S1: case SI_DX_S2: case SI_DX_S3: case SI_DX_S4: case SI_DX_S5: case SI_DX_S6: case SI_DX_S7: case SI_DX_S8: case SI_DX_S9: case SI_DX_S10:
+    case SI_DX_S0: case SI_DX_S1: case SI_DX_S2: case SI_DX_S3: case SI_DX_S4: case SI_DX_S5: case SI_DX_S6: case SI_DX_S7: case SI_DX_S8: case SI_DX_S9:
         snprintf(out, n, "%s", (cfg.dxSub >> (id - SI_DX_S0)) & 1 ? "ON" : "OFF"); break;
     default:        out[0] = '\0';
     }
@@ -4162,7 +4168,7 @@ static void settingsRefreshRows()
             }
         }
         const bool digOff  = !((cfg.dxModes >> 2) & 1);                                // the Digital mode is off: "all" and the submodes are inactive
-        const bool greyed  = (i >= SI_DX_S0 && i <= SI_DX_S10 && digOff) || (i >= SI_DX_S1 && i <= SI_DX_S10 && (cfg.dxSub & 1));   // ... and "all" is on: the single submodes are inactive
+        const bool greyed  = (i >= SI_DX_S0 && i <= SI_DX_S9 && digOff) || (i >= SI_DX_S1 && i <= SI_DX_S9 && (cfg.dxSub & 1));   // ... and "all" is on: the single submodes are inactive
         if (setRowName[i]) lv_obj_set_style_text_color(setRowName[i], lv_color_hex(greyed ? 0x4A5A4E : 0xFFFFFF), 0);
         lv_obj_set_style_text_color(setRowVal[i], lv_color_hex(greyed ? 0x4A5A4E : COL_SET_TEXT), 0);
         lv_label_set_long_mode(setRowVal[i], LV_LABEL_LONG_CLIP);
@@ -4646,7 +4652,7 @@ static void settingActivate(int id)
     case SI_DX_OLC: cfg.dxShL ^= 1; settingsSave(); settingsRefreshRows(); break;
     case SI_DX_M0: case SI_DX_M1: case SI_DX_M2:
         cfg.dxModes ^= (uint8_t)(1u << (id - SI_DX_M0)); settingsSave(); settingsRefreshRows(); break;
-    case SI_DX_S0: case SI_DX_S1: case SI_DX_S2: case SI_DX_S3: case SI_DX_S4: case SI_DX_S5: case SI_DX_S6: case SI_DX_S7: case SI_DX_S8: case SI_DX_S9: case SI_DX_S10:
+    case SI_DX_S0: case SI_DX_S1: case SI_DX_S2: case SI_DX_S3: case SI_DX_S4: case SI_DX_S5: case SI_DX_S6: case SI_DX_S7: case SI_DX_S8: case SI_DX_S9:
         if (!((cfg.dxModes >> 2) & 1)) break;                           // inactive (greyed) while the Digital mode is off
         if (id != SI_DX_S0 && (cfg.dxSub & 1)) break;                   // inactive (greyed) while "all" is on
         cfg.dxSub ^= (uint16_t)(1u << (id - SI_DX_S0)); settingsSave(); settingsRefreshRows(); break;
@@ -5729,7 +5735,7 @@ static void dxcUiTick()
     for (int i = 0; i < n; i++) {
         const DxSpot &sp = loc[i];
         if (!((cfg.dxBands >> sp.band) & 1) || !((cfg.dxModes >> sp.mode) & 1)) continue;
-        if (sp.mode == 2 && !(cfg.dxSub & 1) && !((cfg.dxSub >> (1 + (sp.sub > 9 ? 9 : sp.sub))) & 1)) continue;      // digital submode filter ("all" = off)
+        if (sp.mode == 2 && !(cfg.dxSub & 1) && !(sp.sub == 7 || (cfg.dxSub >> (sp.sub < 7 ? 1 + sp.sub : sp.sub)) & 1)) continue;      // digital submode filter ("all" = off)
         if (!dxFilterOk(sp.call)) continue;
         if (dxNonDxHide(sp)) continue;
         const int spMin = (sp.hhmm / 100) * 60 + sp.hhmm % 100;

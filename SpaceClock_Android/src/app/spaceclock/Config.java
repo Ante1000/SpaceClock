@@ -59,7 +59,7 @@ final class Config {
     static volatile int dxPort = 23, dxInt = 120, dxAge = 30, dxHist = 20, dxBands = 0x40, dxModes = 7;
     static final String[] DX_BAND = { "<160 m", "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m", "4 m", "2 m", "1.25 m", "70 cm", "33 cm+" };
     static final String[] DX_MODE = { "CW", "SSB", "Digital" };
-    static final String[] DX_SUB = { "All digital modes", "FT4", "FT8", "RTTY", "MFSK", "SSTV", "HELL", "PSK", "Unknown (D?)", "WSPR", "Other" };   // digital submodes (bit 0 = all: no filtering)
+    static final String[] DX_SUB = { "All digital modes", "FT4", "FT8", "RTTY", "MFSK", "SSTV", "HELL", "PSK", "WSPR", "Other" };   // digital submodes (bit 0 = all: no filtering)
     static volatile int dxSub = 1;
     static volatile boolean dxShA = true, dxShE = true, dxShS = true, dxShU = true, dxShD = true, dxShL = true;   // the classes of the DX spots that are listed (IOTA etc., expeditions, special, unusual, other DX, other local)
 
@@ -116,11 +116,16 @@ final class Config {
         dxHist = Math.max(1, Math.min(40, p.getInt("dxHist", dxHist)));
         dxBands = p.getInt("dxBnd2", dxBands);
         dxModes = p.getInt("dxModes", dxModes);
-        dxSub = p.getInt("dxSub", dxSub) & 0x7FF;
+        dxSub = p.getInt("dxSub", dxSub) & 0x7FF;   // (the migration below leaves 10 bits)
         if (p.getInt("dxSubV", 0) < 2) {                                               // older order: ... PSK, Other, Unknown, WSPR  ->  now ... PSK, Unknown, WSPR, Other
             int o = dxSub;
             dxSub = (o & 0x7F) | (((o >> 9) & 3) << 7) | (((o >> 8) & 1) << 10);
             p.edit().putInt("dxSub", dxSub).putInt("dxSubV", 2).apply();
+        }
+        if (p.getInt("dxSubV", 0) < 3) {                                               // "Unknown" has no item any more (shown whenever digital is on)
+            int o = dxSub;
+            dxSub = (o & 0xFF) | (((o >> 9) & 3) << 8);
+            p.edit().putInt("dxSub", dxSub).putInt("dxSubV", 3).apply();
         }
         dxShA = p.getBoolean("dxShA", dxShA);
         dxShE = p.getBoolean("dxShE", dxShE);
