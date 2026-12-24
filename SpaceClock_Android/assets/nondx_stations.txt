@@ -17,26 +17,38 @@ Prefixes:
   HA, HG, TF, EI, EJ, I, IA, IB, IC, ID, IE, IF, IG, IH, II, IJ, IK, IL, IN, IO, IP, IQ, IT, IU, IV, IW, IX, IZ, YL,
   LX, Z3, ER, 4O, PA, PB, PC, PD, PE, PF, PG, PH, PI, LA, LB, LC, LD, LE, LF, LG, LH, LI, LJ, LK, LL, LM, LN, CQ, CR,
   CS, CT, YO, YT, YU, S5, EA, EB, EC, EG, EH, SA, SB, SC, SD, SE, SF, SG, SH, SI, SJ, SK, SL, SM, 7S, 8S, HB, HE, TA,
-  TB, ZA, G, M, 2E
+  TB, ZA, G, M, 2E, GM, GW
 
 // BUT THESE CALLS ARE NOT LOCAL (islands, Asiatic Russia, Kaliningrad ...; SV/A = a call with /A, Mount Athos):
 Exceptions:
-  1A, 3A, 4U1ITU, 4U1VIC, 9H, C3, HB0, HV, T7, ZB2, TK, GD, GT, GI, GN, GJ, GH, GM, GS, GU, GP, GW, GC, CQ1, CQ2,
-  CQ3, CQ8, CQ9, CR1, CR2, CR3, CR8, CR9, CS3, CS4, CS8, CS9, CT3, CT8, CT9, CU0, CU1, CU2, CU3, CU4, CU5, CU6, CU7,
-  CU8, CU9, EA6, EB6, EC6, EG6, EH6, EA8, EB8, EC8, EG8, EH8, EA9, EB9, EC9, ED9, EE9, EF9, EG9, EH9, IM0, IS0, JW,
-  JX, OH0, OJ0, OY, R1FJ, SV/A, SV5, J45, SV9, J49, R2, R?2, UA2, UB2, UC2, UD2, UE2, UF2, UG2, UH2, UI2, R0, R8, R9,
-  R?0, R?8, R?9, UA0, UA8, UA9, UB0, UB8, UB9, UC0, UC8, UC9, UD0, UD8, UD9, UE0, UE8, UE9, UF0, UF8, UF9, UG0, UG8,
-  UG9, UH0, UH8, UH9, UI0, UI8, UI9, ED0, EE0, EF0
+  1A, 3A, 4U1ITU, 4U1VIC, 9H, C3, HB0, HV, T7, ZB2, TK, GD, GT, GI, GN, GJ, GH, GS, GU, GP, GC, CQ1, CQ2, CQ3, CQ8,
+  CQ9, CR1, CR2, CR3, CR8, CR9, CS3, CS4, CS8, CS9, CT3, CT8, CT9, CU0, CU1, CU2, CU3, CU4, CU5, CU6, CU7, CU8, CU9,
+  EA6, EB6, EC6, EG6, EH6, EA8, EB8, EC8, EG8, EH8, EA9, EB9, EC9, ED9, EE9, EF9, EG9, EH9, IM0, IS0, JW, JX, OH0,
+  OJ0, OY, R1FJ, SV/A, SV5, J45, SV9, J49, R2, R?2, UA2, UB2, UC2, UD2, UE2, UF2, UG2, UH2, UI2, R0, R8, R9, R?0,
+  R?8, R?9, UA0, UA8, UA9, UB0, UB8, UB9, UC0, UC8, UC9, UD0, UD8, UD9, UE0, UE8, UE9, UF0, UF8, UF9, UG0, UG8, UG9,
+  UH0, UH8, UH9, UI0, UI8, UI9, ED0, EE0, EF0
 
 // A CALL OF THESE PREFIXES IS A SPECIAL-EVENT CALL (any country; for a local call the area digit 0, a suffix of 4 and more letters
 // and more than one digit after the prefix also make a call special):
 Special prefixes:
   DQ, DR, II, IQ, TM, OL, GB, ES9, TC
 
-// A CALL OF THESE PREFIXES IS AN UNUSUAL CALL (rare European prefixes, not ordinary stations):
+// A CALL OF THESE PREFIXES IS AN UNUSUAL CALL (rare European prefixes, organisations such as ITU, UN, WMO):
 Unusual prefixes:
-  SR, DE, DP, SX, SY, SZ, J4, YP, YQ, YR, ED, EE, EF, YM, GX, MX, Z6
+  SR, DE, DP, SX, SY, SZ, J4, YP, YQ, YR, ED, EE, EF, YM, GX, MX, Z6, 4U1ITU, 4U1UN, 4U1VIC, C7, 1A
 
 // A LOCAL CALL WITH THE AREA DIGIT 0 AFTER THESE PREFIXES IS AN ORDINARY STATION, NOT A SPECIAL EVENT CALL:
 Ordinary area 0:
   I, IK, IZ, IW, IU, IN, SM, SA, SK, SL, SH, PA, PD, PE, PH, PI, F, SP, SQ
+
+// A CALL OF THESE PREFIXES IS FROM A RARE PLACE (islands, remote territories, rare countries): shown as a DX expedition.
+// A mask matches the start of the call: a letter or digit as it is, # = a digit, ? = a letter, @ = any letter or digit, [A-C0] = one of the listed characters.
+DX expedition prefixes:
+  P5, 3Y, KP1, FT#W, FT#X, FT#Z, FT#E, FT#G, FT#T, FT#J, FT#Y, BS7, VP8, VK0, VK9, 9M0, 1S, DX0, 3D2, T3#, H40, KH1,
+  KH3, KH4, KH5, KH7K, KH9, KP5, TX, FW, E6, ZK1, ZK2, ZK3, ZL7, ZL8, ZL9, CE0X, CE0Y, CE0Z, XF4, YV0, JD1, JW, JX,
+  OJ0, ZD7, ZD8, ZD9, ZS8, 3B6, 3B7, 3B9, VQ9, S0, E3, T5, Z8, 7O, YK, T6, 5A, TT, 9U, D6, A5, XW, T2, C2, V7, V6,
+  T8, VP6, TI9, 3C0, HK0, PY0, VU4, VU7, CY0, CY9, CE9, IA0, DT8
+
+// A CALL THAT STARTS LIKE THESE MASKS HAS A PREFIX THAT IS NOT ISSUED (typing error, experimental call): shown as an unusual call (from the DX Atlas prefix list).
+Unassigned masks:
+  ##, 0@, 1[C-Z], 4N, Q?, [OX]#, [ACDLPV][01], E[0189], H[015], [JT][019], Z[014579], Y[01Z], S[14]

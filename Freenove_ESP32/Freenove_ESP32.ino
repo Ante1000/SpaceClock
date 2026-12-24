@@ -5249,8 +5249,8 @@ static bool dxParse(const char *src, DxSpot &sp)
     sp.flags = 0;
     // the comment of an interesting station: bit 0 = a special event word, bit 1 = an activity programme (IOTA, SOTA, POTA ...), bit 2 = a DX expedition
     static const char *const spWords[]  = { "EVENT", "SES", "SPECIAL", "ANNIV" };
-    static const char *const expWords[] = { "DXPED", "EXPEDITION" };
-    static const char *const actWords[] = { "IOTA", "COTA", "SOTA", "POTA", "LOTA", "ILLW", "TOTA", "MOTA", "ROTA", "YOTA", "JOTA", "WWFF", "FLORA", "FAUNA" };
+    static const char *const expWords[] = { "DXP", "EXPED", "PILEUP", "SPLIT", "LISTENING" };   // DXPED, EXPEDITION ... ("UP" is checked below)
+    static const char *const actWords[] = { "IOTA", "COTA", "SOTA", "POTA", "LOTA", "ILLW", "TOTA", "MOTA", "ROTA", "YOTA", "JOTA", "WWFF", "FLORA", "FAUNA", "ACTIVATION" };
     for (int i = f + 2; i < nt; i++) {
         char w[16];
         snprintf(w, sizeof(w), "%.15s", tok[i]);
@@ -5259,7 +5259,8 @@ static bool dxParse(const char *src, DxSpot &sp)
             const size_t n = strlen(spWords[k]);
             if (!strncmp(w, spWords[k], n) && (k >= 2 || !isalpha((unsigned char)w[n]))) sp.flags |= 1;     // the word alone (SES is not SESSION); SPECIAL.. / DXPED.. / ANNIV.. may go on
         }
-        for (size_t k = 0; k < sizeof(expWords) / sizeof(expWords[0]); k++) if (!strncmp(w, expWords[k], strlen(expWords[k]))) sp.flags |= 4;   // DXPED / DXPEDITION / EXPEDITION
+        for (size_t k = 0; k < sizeof(expWords) / sizeof(expWords[0]); k++) if (!strncmp(w, expWords[k], strlen(expWords[k]))) sp.flags |= 4;   // DXP.. / EXPED.. / PILEUP / SPLIT / LISTENING..
+        if (w[0] == 'U' && w[1] == 'P' && !isalpha((unsigned char)w[2])) sp.flags |= 4;                                                   // UP, UP5, UP+ (not UPDATE)
         for (size_t k = 0; k < sizeof(actWords) / sizeof(actWords[0]); k++) {
             const size_t n = strlen(actWords[k]);
             if (!strncmp(w, actWords[k], n) && !isalpha((unsigned char)w[n])) sp.flags |= 2;                 // the word alone (ROTA is not ROTATOR)
@@ -5502,6 +5503,38 @@ static bool ndxException(const NdxCall &nc, const char *item)
 // An unusual callsign (a special event, a long or odd one) is kept even when its prefix is on the non-DX lists
 // A call that looks like a special event station: a special prefix, a long call, a long suffix (4 and more letters), more than one digit after the prefix,
 // the area digit 0 (a local call only, and not after the ordinary 0 areas of NONDX_ZERO_OK), or the comment says special event
+// A mask matches the start of the call: a letter or digit as it is, # = a digit, ? = a letter, @ = any letter or digit, [A-C0] = one of the listed characters
+static bool ndxMaskChar(char m, char c)
+{
+    return m == '#' ? isdigit((unsigned char)c) != 0 : m == '?' ? isalpha((unsigned char)c) != 0 : m == '@' ? isalnum((unsigned char)c) != 0 : m == c;
+}
+static bool ndxMask(const char *m, const char *s)
+{
+    while (*m) {
+        if (!*s) return false;
+        const char c = (char)toupper((unsigned char)*s);
+        if (*m == '[') {
+            bool ok = false;
+            for (m++; *m && *m != ']'; ) {
+                if (m[1] == '-' && m[2] && m[2] != ']') { if (c >= m[0] && c <= m[2]) ok = true; m += 3; }
+                else { if (ndxMaskChar(m[0], c)) ok = true; m++; }
+            }
+            if (*m == ']') m++;
+            if (!ok) return false;
+        } else {
+            if (!ndxMaskChar(*m, c)) return false;
+            m++;
+        }
+        s++;
+    }
+    return true;
+}
+static bool ndxAnyMask(const char *const *list, size_t n, const char *call)
+{
+    for (size_t i = 0; i < n; i++) if (ndxMask(list[i], call)) return true;
+    return false;
+}
+
 static bool ndxSpecial(const NdxCall &nc, uint8_t flags, bool local)
 {
     if (flags & 1) return true;
@@ -5534,7 +5567,8 @@ static bool ndxOdd(const NdxCall &nc, bool local)
 {
     if (nc.mark) return true;
     const char *b = nc.base;
-    if (ndxAny(NONDX_UNUSUAL, sizeof(NONDX_UNUSUAL) / sizeof(NONDX_UNUSUAL[0]), b)) return true;   // rare prefixes
+    if (ndxAny(NONDX_UNUSUAL, sizeof(NONDX_UNUSUAL) / sizeof(NONDX_UNUSUAL[0]), b)) return true;   // rare prefixes, organisations
+    if (ndxAnyMask(NONDX_UNASSIGNED, sizeof(NONDX_UNASSIGNED) / sizeof(NONDX_UNASSIGNED[0]), nc.op)) return true;   // a prefix that is not issued
     const int len = (int)strlen(b);
     int suf = 0;
     while (suf < len && isalpha((unsigned char)b[len - 1 - suf])) suf++;
@@ -5547,9 +5581,9 @@ static bool ndxOdd(const NdxCall &nc, bool local)
 static bool dxNonDxHide(const DxSpot &sp)
 {
     if (sp.flags & 2) return !cfg.dxShA;
-    if (sp.flags & 4) return !cfg.dxShE;
     NdxCall nc;
     ndxSplit(sp.call, nc);
+    if ((sp.flags & 4) || ndxAnyMask(NONDX_DXPED, sizeof(NONDX_DXPED) / sizeof(NONDX_DXPED[0]), nc.op)) return !cfg.dxShE;   // the comment says DX expedition, or a rare place
     const uint32_t bit = 1u << sp.band;
     const bool onBand = (NONDX_BANDS & bit) != 0;
     bool local = false;                                              // a call of the local lists, on the listed bands, that is not an exception

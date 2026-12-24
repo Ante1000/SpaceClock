@@ -121,14 +121,15 @@ final class DxCluster {
         s.sub = sub[0];
         // the comment of an interesting station: bit 0 = a special event word, bit 1 = an activity programme (IOTA, SOTA, POTA ...), bit 2 = a DX expedition
         String[] spWords = { "EVENT", "SES", "SPECIAL", "ANNIV" };
-        String[] actWords = { "IOTA", "COTA", "SOTA", "POTA", "LOTA", "ILLW", "TOTA", "MOTA", "ROTA", "YOTA", "JOTA", "WWFF", "FLORA", "FAUNA" };
+        String[] actWords = { "IOTA", "COTA", "SOTA", "POTA", "LOTA", "ILLW", "TOTA", "MOTA", "ROTA", "YOTA", "JOTA", "WWFF", "FLORA", "FAUNA", "ACTIVATION" };
         for (int i = f + 2; i < t.length; i++) {
             String w = t[i].toUpperCase(Locale.ENGLISH);
             for (int k = 0; k < spWords.length; k++) {
                 int n = spWords[k].length();
                 if (w.startsWith(spWords[k]) && (k >= 2 || w.length() == n || !Character.isLetter(w.charAt(n)))) s.flags |= 1;   // the word alone (SES is not SESSION)
             }
-            if (w.startsWith("DXPED") || w.startsWith("EXPEDITION")) s.flags |= 4;
+            for (String e : new String[] { "DXP", "EXPED", "PILEUP", "SPLIT", "LISTENING" }) if (w.startsWith(e)) s.flags |= 4;   // DXPED, EXPEDITION ...
+            if (w.startsWith("UP") && (w.length() == 2 || !Character.isLetter(w.charAt(2)))) s.flags |= 4;                      // UP, UP5, UP+ (not UPDATE)
             for (String k : actWords) if (w.startsWith(k) && (w.length() == k.length() || !Character.isLetter(w.charAt(k.length())))) s.flags |= 2;   // ROTA is not ROTATOR
         }
         return s;

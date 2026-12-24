@@ -8,7 +8,7 @@ import java.util.Locale;
 
 /** The non-DX spot filter: the prefix lists are in assets/nondx_stations.txt (the same lists as nondx_stations.h of the Freenove version). */
 final class Nondx {
-    private static String[] pre = new String[0], exc = new String[0], unu = new String[0], zeroOk = new String[0], spec = new String[0];
+    private static String[] pre = new String[0], exc = new String[0], unu = new String[0], zeroOk = new String[0], spec = new String[0], dxped = new String[0], unass = new String[0];
     private static int bands = 0;                 // bit i = the band with the index i of the DX list (1 = 160 m ... 10 = 10 m)
 
     private Nondx() { }
@@ -20,7 +20,7 @@ final class Nondx {
 
     static void parse(java.io.InputStream in) {
         final int[] bandNo = { 0, 160, 80, 60, 40, 30, 20, 17, 15, 12, 10 };
-        ArrayList<String> cur = null, a1 = new ArrayList<>(), ae = new ArrayList<>(), au = new ArrayList<>(), az = new ArrayList<>(), as = new ArrayList<>();
+        ArrayList<String> cur = null, a1 = new ArrayList<>(), ae = new ArrayList<>(), au = new ArrayList<>(), az = new ArrayList<>(), as = new ArrayList<>(), ad = new ArrayList<>(), an = new ArrayList<>();
         int mask = 0;
         try {
             BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
@@ -45,12 +45,14 @@ final class Nondx {
                 else if (line.startsWith("Special prefixes:")) { cur = as; rest = line.substring(17); }
                 else if (line.startsWith("Unusual prefixes:")) { cur = au; rest = line.substring(17); }
                 else if (line.startsWith("Ordinary area 0:")) { cur = az; rest = line.substring(16); }
+                else if (line.startsWith("DX expedition prefixes:")) { cur = ad; rest = line.substring(23); }
+                else if (line.startsWith("Unassigned masks:")) { cur = an; rest = line.substring(17); }
                 if (cur == null) continue;
                 for (String t : rest.split("[,\\s]+")) if (!t.isEmpty()) cur.add(t.toUpperCase(Locale.ENGLISH));
             }
             r.close();
         } catch (Exception e) { /* no file: nothing is excluded */ }
-        pre = a1.toArray(new String[0]); exc = ae.toArray(new String[0]); unu = au.toArray(new String[0]); zeroOk = az.toArray(new String[0]); spec = as.toArray(new String[0]);
+        pre = a1.toArray(new String[0]); exc = ae.toArray(new String[0]); unu = au.toArray(new String[0]); zeroOk = az.toArray(new String[0]); spec = as.toArray(new String[0]); dxped = ad.toArray(new String[0]); unass = an.toArray(new String[0]);
     }
 
     /** An item matches as a complete prefix: the call starts with it and the item ends with a digit, or the call ends there, or a digit follows (F matches F5ABC, not FR5ABC). '?' = any one letter. */
@@ -120,10 +122,36 @@ final class Nondx {
     }
 
     /** Other unusual calls (not a special event): /MM /AM /LH /LGT, a suffix of one letter, no letters at the end / no digit at all, no prefix. */
+    /** A mask matches the start of the call: a letter or digit as it is, # = a digit, ? = a letter, @ = any letter or digit, [A-C0] = one of the listed characters. */
+    private static boolean maskChar(char m, char c) {
+        return m == '#' ? Character.isDigit(c) : m == '?' ? Character.isLetter(c) : m == '@' ? Character.isLetterOrDigit(c) : m == c;
+    }
+    private static boolean mask(String m, String s) {
+        int j = 0;
+        for (int i = 0; i < m.length(); i++) {
+            if (j >= s.length()) return false;
+            char c = Character.toUpperCase(s.charAt(j++));
+            if (m.charAt(i) == '[') {
+                boolean ok = false;
+                for (i++; i < m.length() && m.charAt(i) != ']'; ) {
+                    if (i + 2 < m.length() && m.charAt(i + 1) == '-' && m.charAt(i + 2) != ']') { if (c >= m.charAt(i) && c <= m.charAt(i + 2)) ok = true; i += 3; }
+                    else { if (maskChar(m.charAt(i), c)) ok = true; i++; }
+                }
+                if (!ok) return false;
+            } else if (!maskChar(m.charAt(i), c)) return false;
+        }
+        return true;
+    }
+    private static boolean anyMask(String[] list, String call) {
+        for (String m : list) if (mask(m, call)) return true;
+        return false;
+    }
+
     private static boolean odd(Call c, boolean local) {
         if (c.mark) return true;
         String b = c.base;
-        if (any(unu, b)) return true;                                 // rare prefixes
+        if (any(unu, b)) return true;                                 // rare prefixes, organisations
+        if (anyMask(unass, c.op)) return true;                        // a prefix that is not issued
         int len = b.length(), suf = 0;
         while (suf < len && Character.isLetter(b.charAt(len - 1 - suf))) suf++;
         if (suf == 0 || suf == len || (local && suf == 1)) return true;
@@ -134,8 +162,8 @@ final class Nondx {
     /** true = the spot is not listed. Every spot has one class (the first that fits): IOTA / SOTA ..., DX expedition, special, unusual, other DX, other local. */
     static boolean hide(Model.Spot s) {
         if ((s.flags & 2) != 0) return !Config.dxShA;
-        if ((s.flags & 4) != 0) return !Config.dxShE;
         Call c = split(s.call);
+        if ((s.flags & 4) != 0 || anyMask(dxped, c.op)) return !Config.dxShE;   // the comment says DX expedition, or a rare place
         int bit = 1 << s.band;
         boolean onBand = (bands & bit) != 0;
         boolean local = false;                                        // a call of the local lists, on the listed bands, that is not an exception
