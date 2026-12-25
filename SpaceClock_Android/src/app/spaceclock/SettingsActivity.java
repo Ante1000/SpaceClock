@@ -39,7 +39,8 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
     private CheckBox cStorm, cBlank, cDxc;
     private TextView dxHeader;
     private EditText eDxHost, eDxPort, eDxCall, eDxInt, eDxAge, eDxHist, eDxFlt;
-    private CheckBox cShA, cShE, cShS, cShU, cShD, cShL, cRus;
+    private CheckBox cRus;
+    private android.widget.Button cShA, cShE, cShS, cShU, cShD, cShL;       // OFF / ON / BLINK (tap to cycle)
     private final CheckBox[] cDxBand = new CheckBox[Config.DX_BAND.length], cDxMode = new CheckBox[Config.DX_MODE.length], cDxSub = new CheckBox[Config.DX_SUB.length];
     private SeekBar sbBright;
     private final EditText[] eAbbr = new EditText[Config.VC_REGIONS], eName = new EditText[Config.VC_REGIONS];
@@ -71,6 +72,33 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         if (getIntent().getIntExtra("page", 0) == 1) sv.post(() -> sv.scrollTo(0, vcHeader.getTop() + box.getTop()));   // straight to the VOACAP section
         if (getIntent().getIntExtra("page", 0) == 2) sv.post(() -> sv.scrollTo(0, dxHeader.getTop() + box.getTop()));   // straight to the DX cluster section
     }
+
+    private static final String[] TRI = { "OFF", "ON", "BLINK" };
+
+    /** A three-state switch (OFF / ON / BLINK = on and the callsign of that class blinks in the list): tap to cycle. */
+    private android.widget.Button tri(String text, int v) {
+        android.widget.Button b = new android.widget.Button(this);
+        b.setTag(Integer.valueOf(v));
+        b.setAllCaps(false);
+        b.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+        b.setText(text + "   [" + TRI[v] + "]");
+        b.setOnClickListener(new TriClick(text));
+        box.addView(b);
+        return b;
+    }
+
+    private static final class TriClick implements android.view.View.OnClickListener {
+        private final String label;
+        TriClick(String label) { this.label = label; }
+        @Override public void onClick(android.view.View x) {
+            android.widget.Button b = (android.widget.Button) x;
+            int n = (((Integer) b.getTag()) + 1) % 3;
+            b.setTag(Integer.valueOf(n));
+            b.setText(label + "   [" + TRI[n] + "]");
+        }
+    }
+
+    private static int triVal(android.widget.Button b) { return (Integer) b.getTag(); }
 
     private CheckBox sw(String text, boolean on) {
         CheckBox c = new CheckBox(this);
@@ -203,13 +231,13 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         box.addView(label("History pages, 1 ... 40 (4 spots per page, 1 = no history)", 14, false));
         eDxHist = edit(String.valueOf(Config.dxHist), InputType.TYPE_CLASS_NUMBER);
         box.addView(eDxHist);
-        box.addView(label("Show these classes of spots", 14, false));
-        cShA = sw("IOTA/SOTA/etc. (IOTA, COTA, SOTA, POTA, LOTA, ILLW, TOTA, MOTA, ROTA, YOTA, JOTA, WWFF, FLORA, FAUNA in the comment)", Config.dxShA);
-        cShE = sw("DX expeditions (DXPED or EXPEDITION in the comment)", Config.dxShE);
-        cShS = sw("Special calls (look like a special event: a special prefix, a long call or suffix, the area digit 0 ...)", Config.dxShS);
-        cShU = sw("Unusual calls (/MM /AM /LH, a rare prefix ...)", Config.dxShU);
-        cShD = sw("Other DX calls", Config.dxShD);
-        cShL = sw("Other local calls (the prefixes of nondx_stations.txt)", Config.dxShL);
+        box.addView(label("Show these classes of spots (tap: OFF / ON / BLINK = shown, and the callsign blinks)", 14, false));
+        cShA = tri("IOTA/SOTA/etc. (IOTA, COTA, SOTA, POTA, LOTA, ILLW, TOTA, MOTA, ROTA, YOTA, JOTA, WWFF, FLORA, FAUNA in the comment)", Config.dxShA);
+        cShE = tri("DX expeditions (DXPED or EXPEDITION in the comment)", Config.dxShE);
+        cShS = tri("Special calls (look like a special event: a special prefix, a long call or suffix, the area digit 0 ...)", Config.dxShS);
+        cShU = tri("Unusual calls (/MM /AM /LH, a rare prefix ...)", Config.dxShU);
+        cShD = tri("Other DX calls", Config.dxShD);
+        cShL = tri("Other local calls (the prefixes of nondx_stations.txt)", Config.dxShL);
         box.addView(label("Filter by call: only these callsigns, separated by spaces: SP9 = calls starting with SP9, =G1ABB = exactly this call, ? = one character, * = any text (G1A??, G1*); empty = all", 14, false));
         eDxFlt = edit(Config.dxFlt, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         box.addView(eDxFlt);
@@ -398,12 +426,12 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         if (!host.isEmpty()) Config.dxHost = host;
         Config.dxCall = eDxCall.getText().toString().trim().toUpperCase(java.util.Locale.ENGLISH);
         Config.dxFlt = eDxFlt.getText().toString().trim().toUpperCase(java.util.Locale.ENGLISH);
-        Config.dxShA = cShA.isChecked();
-        Config.dxShE = cShE.isChecked();
-        Config.dxShS = cShS.isChecked();
-        Config.dxShU = cShU.isChecked();
-        Config.dxShD = cShD.isChecked();
-        Config.dxShL = cShL.isChecked();
+        Config.dxShA = triVal(cShA);
+        Config.dxShE = triVal(cShE);
+        Config.dxShS = triVal(cShS);
+        Config.dxShU = triVal(cShU);
+        Config.dxShD = triVal(cShD);
+        Config.dxShL = triVal(cShL);
         Config.dxRus = cRus.isChecked();
         Config.dxPort = (int) num(eDxPort, Config.dxPort, 1, 65535);
         Config.dxInt = (int) num(eDxInt, Config.dxInt, 30, 3600);

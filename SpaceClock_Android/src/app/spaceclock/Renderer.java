@@ -166,6 +166,53 @@ final class Renderer {
         return sn < 0 ? 0 : (int) (sn + 0.5);
     }
 
+    // ---- the propagation figure (SFI against the limit of the 11-year cycle, K, X-ray class) as the colour of a small radio tower ----
+    private static final String RADIO_HEX = "0097A8000000000000000000AC5D0033FF344B0D0000000000173944E915D2912AFF15000000000030FF0DBEACFF24C57B4CA5000000B92EA8A341FFF516EE26CE7A29DC11A0B141E420FFFA19F826DA602DFF1583BC37E820FFFF20DA6669BE1B4719CE4984BC30FFE67F41FF1005F3FFDD0023FF2A9CCA48FF1C7B0F12FFFFFF03217325FF3500B0B100004BFFFFFF370000C4990000000700007DFFFFFF6600000D00000000000000B5FFFFFFA300000000000000000000E4FFFFFFDD00000000000000000007FFFFFFFFFF0200000000000000002DFFFFFFFFFF28000000000000000061FFFFFFFFFF5D000000000000000085FFFFFFFFFF8500000000";
+    private static final int RADIO_W = 15, RADIO_H = 17;
+    private android.graphics.Bitmap radio;
+    private final Paint radioPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+    /** 0 (bad) .. 1 (excellent), -1 = no data. */
+    static float propScore(int k, int sfi, String xr, long now) {
+        float sc = 0, w = 0;
+        if (sfi > 0) {
+            float lim = sfiLimit(now), lo = 70f;
+            float n = (lim > lo + 5f) ? (sfi - lo) / (lim - lo) : (sfi >= lim ? 1f : 0f);
+            n = Math.max(0f, Math.min(1f, n));
+            sc += 0.55f * n; w += 0.55f;
+        }
+        if (k >= 0) {
+            float n = Math.max(0f, Math.min(1f, 1f - (k - 1f) / 4f));       // K 0..1 = 1, K 5 and more = 0
+            sc += 0.45f * n; w += 0.45f;
+        }
+        if (w <= 0) return -1f;
+        sc /= w;
+        if (xr != null && !xr.isEmpty()) {
+            char x = Character.toUpperCase(xr.charAt(0));
+            sc *= x == 'X' ? 0.3f : x == 'M' ? 0.6f : x == 'C' ? 0.9f : 1f;
+        }
+        return sc;
+    }
+
+    static int propColor(float s) {
+        int[] c0 = { 0xE0, 0x30, 0x30 }, c1 = { 0xFF, 0xD2, 0x00 }, c2 = { 0x30, 0xC0, 0x50 };
+        int[] a = s < 0.5f ? c0 : c1, b = s < 0.5f ? c1 : c2;
+        float u = s < 0.5f ? s / 0.5f : (s - 0.5f) / 0.5f;
+        return 0xFF000000 | (Math.round(a[0] + (b[0] - a[0]) * u) << 16) | (Math.round(a[1] + (b[1] - a[1]) * u) << 8) | Math.round(a[2] + (b[2] - a[2]) * u);
+    }
+
+    private void drawRadio(Canvas c, int k, int sfi, String xr, long now) {
+        float sc = propScore(k, sfi, xr, now);
+        if (sc < 0) return;                                                  // no data: no tower
+        if (radio == null) {
+            int[] px = new int[RADIO_W * RADIO_H];
+            for (int i = 0; i < px.length; i++) px[i] = Integer.parseInt(RADIO_HEX.substring(2 * i, 2 * i + 2), 16) << 24 | 0xFFFFFF;
+            radio = android.graphics.Bitmap.createBitmap(px, RADIO_W, RADIO_H, android.graphics.Bitmap.Config.ARGB_8888);
+        }
+        radioPaint.setColorFilter(new android.graphics.PorterDuffColorFilter(propColor(sc), android.graphics.PorterDuff.Mode.SRC_IN));
+        c.drawBitmap(radio, 24, 94, radioPaint);
+    }
+
     private static boolean xrayHigh(String x) { return x != null && !x.isEmpty() && "CcMmXx".indexOf(x.charAt(0)) >= 0; }
 
     // ---- the whole screen ----
@@ -446,7 +493,8 @@ final class Renderer {
             text(c, String.format(Locale.ENGLISH, "%.1f", s.khz), 26, y, 12, BLUE_CAP, 0, 56);      // QRG (blue), the columns are left aligned
             String call = s.call;
             while (call.length() > 1 && width(call, 12) > 84) call = call.substring(0, call.length() - 1);   // a long (special event) call is cut off at the right
-            text(c, call, 86, y, 12, VALUE, 0, 84);                                                 // callsign (white)
+            int cm = Nondx.mode(s);                                                                 // 2 = BLINK: white / orange every second
+            text(c, call, 86, y, 12, (cm == 2 && (now / 1000L) % 2 == 1) ? HIGH : VALUE, 0, 84);   // callsign (white)
             text(c, s.mode == 2 ? subShort[Math.min(s.sub, 9)] : modeShort[s.mode], 172, y, 12, MAXIM, 0, 32);                                   // mode (yellow)
             text(c, country, 206, y, 12, HIGH, 0, 92);                                              // country (orange)
             shown++;
@@ -717,6 +765,7 @@ final class Renderer {
             n++;
             sum += wCap[i] + (wCap[i] > 0 ? 2 : 0) + wVal[i];
         }
+        drawRadio(c, k, sfi, xr, now);                              // the small radio tower under the K index: the colour is the propagation figure
         float inset = n == 3 ? 15 : 0;                             // only 3 indicators (K, SFI, X): the row starts and ends 15 px further from the edge
         float gap = (296 - 24 - 2 * inset - sum) / (n - 1);        // equal gaps between the groups (SPACE_BETWEEN)
         float x = 24 + inset;

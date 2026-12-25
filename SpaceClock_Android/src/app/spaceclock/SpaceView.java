@@ -30,7 +30,7 @@ final class SpaceView extends View {
     boolean statsCycled;
 
     final Runnable redraw = () -> invalidate();
-    private static final int LONG_BAR_MS = 1000;      // long press on the middle of the bottom field: two pages <-> one combined page
+    private static final int LONG_BAR_MS = 800;       // long press on the middle of the bottom field: two pages <-> one combined page
     static final int Z_NONE = 0, Z_PREV = 1, Z_MID = 2, Z_NEXT = 3, Z_STATS = 4, Z_CLOCK = 5, Z_BAR_L = 6, Z_CLOSE = 7, Z_GEAR = 8, Z_ABOUT = 9, Z_BAR_R = 10, Z_BAR_MID = 11;
 
     SpaceView(Context ctx, Model m, Renderer r) {
@@ -59,6 +59,11 @@ final class SpaceView extends View {
             }
             else if (zone == Z_MID && m.topMode == 2) { longDone = true; m.aboutOpen = true; m.aboutEgg = true; m.aboutMs = System.currentTimeMillis(); invalidate(); }   // the bands page: the picture
             else if (zone == Z_MID && m.topMode == 3) { longDone = true; openSettings(1); }                  // VOACAP settings
+            else if (zone == Z_BAR_R && Config.dxcOn && m.bottomPage == 2) {                                   // 2 s: erase the spots and the history
+                longDone = true;
+                synchronized (m.spots) { m.spots.clear(); }
+                m.dxPage = 0; invalidate();
+            }
             else if (zone == Z_BAR_MID && Config.dxcOn && m.bottomPage == 2) { longDone = true; openSettings(2); }   // the DX cluster page: its settings
             else if (zone == Z_BAR_MID) {                                                                      // two pages <-> one combined page
                 longDone = true;
@@ -154,7 +159,7 @@ final class SpaceView extends View {
                 h.removeCallbacks(statCycle);
                 if (m.aboutOpen) return true;                                                  // About: only a tap (closes it)
                 if (zone == Z_STATS) h.postDelayed(statCycle, 500);                            // the indices row cycles after 0.5 s of touching
-                int delay = (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : zone == Z_BAR_MID ? LONG_BAR_MS : zone == Z_STATS ? (int) Demo.PRESS_MS : LONG_MID_MS;
+                int delay = (zone == Z_CLOCK || zone == Z_PREV) ? LONG_MS : zone == Z_BAR_MID ? LONG_BAR_MS : (zone == Z_BAR_R && Config.dxcOn && m.bottomPage == 2) ? 2000 : zone == Z_STATS ? (int) Demo.PRESS_MS : LONG_MID_MS;
                 h.postDelayed(longPress, delay);
                 return true;
             case MotionEvent.ACTION_UP:

@@ -50,6 +50,14 @@ final class Config {
     static volatile boolean h12 = false;       // 12-hour clock with AM / PM: taken from the phone's system settings (readSystem)
     private static long sysMs = 0;
 
+    /** A class switch: older versions stored a boolean, now 0 / 1 / 2 (off / on / blink). */
+    private static int cls(android.content.SharedPreferences p, String key, int def) {
+        Object o = p.getAll().get(key);
+        if (o instanceof Boolean) return ((Boolean) o) ? 1 : 0;
+        if (o instanceof Integer) return Math.max(0, Math.min(2, (Integer) o));
+        return def;
+    }
+
     /** Date order and 12 / 24 hour clock follow the phone's system settings (read at most every 2 s). */
     static void readSystem(Context ctx) {
         long now = System.currentTimeMillis();
@@ -75,7 +83,8 @@ final class Config {
     static final String[] DX_MODE = { "CW", "SSB", "Digital" };
     static final String[] DX_SUB = { "All digital modes", "FT4", "FT8", "RTTY", "MFSK", "SSTV", "HELL", "PSK", "WSPR", "Other" };   // digital submodes (bit 0 = all: no filtering)
     static volatile int dxSub = 1;
-    static volatile boolean dxShA = true, dxShE = true, dxShS = true, dxShU = true, dxShD = true, dxShL = true, dxRus = false;   // the classes of the DX spots that are listed (IOTA etc., expeditions, special, unusual, other DX, other local)
+    static volatile int dxShA = 1, dxShE = 1, dxShS = 1, dxShU = 1, dxShD = 1, dxShL = 1;   // 0 = off, 1 = on, 2 = on and the callsign blinks
+    static volatile boolean dxRus = false;   // the classes of the DX spots that are listed (IOTA etc., expeditions, special, unusual, other DX, other local)
 
     /** True when the local hour of the time ms lies inside the active window (the window may wrap over midnight; on == off: always). */
     static boolean inWindow(long ms) {
@@ -140,13 +149,13 @@ final class Config {
             dxSub = (o & 0xFF) | (((o >> 9) & 3) << 8);
             p.edit().putInt("dxSub", dxSub).putInt("dxSubV", 3).apply();
         }
-        dxShA = p.getBoolean("dxShA", dxShA);
-        dxShE = p.getBoolean("dxShE", dxShE);
-        dxShS = p.getBoolean("dxShS", dxShS);
-        dxShU = p.getBoolean("dxShU", dxShU);
-        dxShD = p.getBoolean("dxShD", dxShD);
+        dxShA = cls(p, "dxShA", dxShA);
+        dxShE = cls(p, "dxShE", dxShE);
+        dxShS = cls(p, "dxShS", dxShS);
+        dxShU = cls(p, "dxShU", dxShU);
+        dxShD = cls(p, "dxShD", dxShD);
         dxRus = p.getBoolean("dxRus", false);                          // 1 = hide the common Russian calls R?1 .. R?9
-        dxShL = p.contains("dxShL") ? p.getBoolean("dxShL", true) : !p.getBoolean("dxNonDx", false);   // the old "exclude non-DX" = local ordinary calls off
+        dxShL = p.contains("dxShL") ? cls(p, "dxShL", 1) : (p.getBoolean("dxNonDx", false) ? 0 : 1);   // the old "exclude non-DX" = local ordinary calls off
         if (dxHost.equals("hamqth.com") && dxPort == 7300) { dxHost = "dxc.ve7cc.net"; dxPort = 23; }   // the former default: the CC cluster is the default now
         onHour = p.getInt("onHour", onHour);
         offHour = p.getInt("offHour", offHour);
@@ -168,7 +177,7 @@ final class Config {
         SharedPreferences.Editor e = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit();
         e.putFloat("lat", (float) lat).putFloat("lon", (float) lon).putBoolean("posSet", posSet).putBoolean("tzCustom", tzCustom).putInt("tzOff", tzOffsetMin).putString("st1", stPrimary).putString("st2", stBackup);
         e.putBoolean("esNA", esNA).putBoolean("stormOn", stormOn).putBoolean("dxcOn", dxcOn);
-        e.putString("dxHost", dxHost).putString("dxCall", dxCall).putString("dxFlt", dxFlt).putInt("dxPort", dxPort).putInt("dxInt", dxInt).putInt("dxAge", dxAge).putInt("dxHist", dxHist).putInt("dxBnd2", dxBands).putInt("dxModes", dxModes).putInt("dxSub", dxSub).putBoolean("dxShA", dxShA).putBoolean("dxShE", dxShE).putBoolean("dxShS", dxShS).putBoolean("dxShU", dxShU).putBoolean("dxShD", dxShD).putBoolean("dxShL", dxShL).putBoolean("dxRus", dxRus);
+        e.putString("dxHost", dxHost).putString("dxCall", dxCall).putString("dxFlt", dxFlt).putInt("dxPort", dxPort).putInt("dxInt", dxInt).putInt("dxAge", dxAge).putInt("dxHist", dxHist).putInt("dxBnd2", dxBands).putInt("dxModes", dxModes).putInt("dxSub", dxSub).putInt("dxShA", dxShA).putInt("dxShE", dxShE).putInt("dxShS", dxShS).putInt("dxShU", dxShU).putInt("dxShD", dxShD).putInt("dxShL", dxShL).putBoolean("dxRus", dxRus);
         e.putInt("onHour", onHour).putInt("offHour", offHour).putBoolean("nightBlank", nightBlank).putInt("brightness", brightness);
         e.putString("vcUrl", vcUrl).putInt("vcPower", vcPower).putInt("vcMode", vcMode).putFloat("vcToa", vcToa);
         for (int i = 0; i < VC_REGIONS; i++)

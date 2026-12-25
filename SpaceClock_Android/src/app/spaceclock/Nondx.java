@@ -159,11 +159,15 @@ final class Nondx {
         return pre < 1 || !Character.isDigit(b.charAt(len - suf - 1));
     }
 
-    /** true = the spot is not listed. Every spot has one class (the first that fits): IOTA / SOTA ..., DX expedition, special, unusual, other DX, other local. */
-    static boolean hide(Model.Spot s) {
-        if ((s.flags & 2) != 0) return !Config.dxShA;
+    /** true = the spot is not listed. */
+    static boolean hide(Model.Spot s) { return mode(s) == 0; }
+
+    /** The switch of the class of the spot: 0 = hidden, 1 = shown, 2 = shown and the callsign blinks.
+     *  Every spot has one class (the first that fits): IOTA / SOTA ..., DX expedition, special, unusual, other DX, other local. */
+    static int mode(Model.Spot s) {
+        if ((s.flags & 2) != 0) return Config.dxShA;
         Call c = split(s.call);
-        if ((s.flags & 4) != 0 || anyMask(dxped, c.op)) return !Config.dxShE;   // the comment says DX expedition, or a rare place
+        if ((s.flags & 4) != 0 || anyMask(dxped, c.op)) return Config.dxShE;   // the comment says DX expedition, or a rare place
         int bit = 1 << s.band;
         boolean onBand = (bands & bit) != 0;
         boolean local = false;                                        // a call of the local lists, on the listed bands, that is not an exception
@@ -171,11 +175,11 @@ final class Nondx {
             local = any(pre, c.op);
             for (String t : exc) if (local && exception(c, t)) local = false;
         }
-        if (special(c, s.flags, local)) return !Config.dxShS;
-        if (odd(c, local)) return !Config.dxShU;
+        if (special(c, s.flags, local)) return Config.dxShS;
+        if (odd(c, local)) return Config.dxShU;
         String o = c.op;                                              // the common Russian calls R?1 .. R?9 and UA1 .. UI9 (area 0 stays)
         if (Config.dxRus && o.length() > 2 && o.charAt(2) >= '1' && o.charAt(2) <= '9'
-            && ((o.charAt(0) == 'R' && Character.isLetter(o.charAt(1))) || (o.charAt(0) == 'U' && o.charAt(1) >= 'A' && o.charAt(1) <= 'I'))) return true;
-        return local ? !Config.dxShL : !Config.dxShD;
+            && ((o.charAt(0) == 'R' && Character.isLetter(o.charAt(1))) || (o.charAt(0) == 'U' && o.charAt(1) >= 'A' && o.charAt(1) <= 'I'))) return 0;
+        return local ? Config.dxShL : Config.dxShD;
     }
 }

@@ -148,6 +148,7 @@ final class DataService {
                 + "&current=weather_code,cape,lifted_index,temperature_2m,pressure_msl",
                 lat, latN, lat, latS, lat, lon, lon, lonE, lon, lonW);
         int[] level = new int[5];
+        if (m.wxHave && System.currentTimeMillis() - m.wxMs > 60L * 60000L) m.pressSeeded = false;   // after a gap (the screen was off): read the last hours again
         if (!m.pressSeeded) {                                                  // once after a start: the hourly pressure of the last hours (the trend arrow at once)
             try {
                 String hu = String.format(Locale.ENGLISH, "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f"
