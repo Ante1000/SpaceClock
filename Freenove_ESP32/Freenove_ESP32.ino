@@ -3124,7 +3124,11 @@ static void propTextShow()
         lv_label_set_recolor(lblProp, true);
         lv_obj_set_style_bg_opa(lblProp, LV_OPA_COVER, 0);                // on the colour of the capsule: it covers the digits behind it
         lv_obj_set_style_bg_color(lblProp, lv_color_hex(COL_CAP_BG), 0);
-        lv_obj_set_style_pad_all(lblProp, 2, 0);
+        lv_obj_set_style_pad_hor(lblProp, 6, 0);
+        lv_obj_set_style_pad_ver(lblProp, 3, 0);
+        lv_obj_set_style_radius(lblProp, 6, 0);                          // a capsule with slightly rounded corners
+        lv_obj_set_style_border_width(lblProp, 1, 0);
+        lv_obj_set_style_border_color(lblProp, lv_color_hex(COL_CAP_LINE), 0);
         lv_obj_clear_flag(lblProp, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_pos(lblProp, STATS_X0 - 2, ZONE_STATS_Y1 + 2);
     }

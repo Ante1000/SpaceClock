@@ -212,9 +212,14 @@ final class Renderer {
     /** A tap on the tower: the class of the propagation for 3 s, in its place (drawn after the clock: it covers the digits behind it). */
     private void drawRadioText(Canvas c, Model m, long now) {
         if (!m.radioOk || now >= m.radioUntilMs) return;
-        fill(c, 22, 92, 100, 31, CAP_BG);                                    // on the colour of the capsule
-        text(c, "PROPAGATION:", 24, 94, 12, UNIT, 0, 96);                   // yellow
-        text(c, propClass(m.radioScore), 24, 109, 12, VALUE, 0, 96);        // white
+        rf.set(22, 92, 122, 126);                                            // a capsule with slightly rounded corners, on the colour of the capsule
+        p.setStyle(Paint.Style.FILL); p.setColor(CAP_BG);
+        c.drawRoundRect(rf, 6, 6, p);
+        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1); p.setColor(CAP_LINE);
+        c.drawRoundRect(rf, 6, 6, p);
+        p.setStyle(Paint.Style.FILL);
+        text(c, "PROPAGATION:", 28, 95, 12, UNIT, 0, 90);                   // yellow
+        text(c, propClass(m.radioScore), 28, 110, 12, VALUE, 0, 90);        // white
     }
 
     private void drawRadio(Model m, Canvas c, int k, int sfi, String xr, long now) {
