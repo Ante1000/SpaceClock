@@ -2700,7 +2700,7 @@ static void buildUi()
     radioDsc.data = sc_radio_map;
     radioImg = lv_img_create(lv_scr_act());
     lv_img_set_src(radioImg, &radioDsc);
-    lv_obj_set_pos(radioImg, STATS_X0, ZONE_STATS_Y1 + 4);
+    lv_obj_set_pos(radioImg, STATS_X0-4, ZONE_STATS_Y1 + 8);
     lv_obj_clear_flag(radioImg, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_img_recolor(radioImg, lv_color_hex(0x4A6A8F), 0);
     lv_obj_set_style_img_recolor_opa(radioImg, LV_OPA_COVER, 0);
