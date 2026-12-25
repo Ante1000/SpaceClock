@@ -213,7 +213,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         box.addView(label("Filter by call: only these callsigns, separated by spaces: SP9 = calls starting with SP9, =G1ABB = exactly this call, ? = one character, * = any text (G1A??, G1*); empty = all", 14, false));
         eDxFlt = edit(Config.dxFlt, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         box.addView(eDxFlt);
-        cRus = sw("Exclude common Rus. pref (hides the ordinary calls R?1 .. R?9 and UA1 .. UI9, e.g. RW9, UA3; area 0 stays)", Config.dxRus);
+        cRus = sw("Exclude common Russian calls (hides the ordinary calls R?1 .. R?9 and UA1 .. UI9, e.g. RW9, UA3; area 0 stays)", Config.dxRus);
         box.addView(label("Bands", 14, false));
         for (int i = 0; i < cDxBand.length; i++) {
             cDxBand[i] = new CheckBox(this);
