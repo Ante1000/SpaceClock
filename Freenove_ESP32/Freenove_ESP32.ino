@@ -417,6 +417,8 @@ static const lv_coord_t UI_H = 240;
 #define TOUCH_INVERT_X 0
 #define TOUCH_INVERT_Y 1
 #define TOUCH_DEBUG    0                        // 1 = print the touch position on Serial
+#define TOUCH_Y_REF    226                      // the line where the vertical touch error is 0 (the buttons at the bottom)
+#define TOUCH_Y_K      0.086f                   // growth of the error per pixel above that line (0 = no correction)
 
 #define BACKLIGHT_LEVEL 200                     // 0..255 (start value)
 #define BACKLIGHT_MIN    16                     // never fully dark
@@ -2058,6 +2060,9 @@ static bool readTouch(int *x, int *y)
     int uy = TOUCH_SWAP_XY ? rx : ry;
     if (TOUCH_INVERT_X) ux = (UI_W - 1) - ux;
     if (TOUCH_INVERT_Y) uy = (UI_H - 1) - uy;
+    // The panel reports a position that is too high in the upper part of the screen (about 10 px around y = 110, 0 at the bottom):
+    // the error is TOUCH_Y_K * (TOUCH_Y_REF - y), so the true position is (reported + K * REF) / (1 + K). Tune K with TOUCH_DEBUG.
+    uy = (int)(((float)uy + TOUCH_Y_K * (float)TOUCH_Y_REF) / (1.0f + TOUCH_Y_K) + 0.5f);
     if (ux < 0) ux = 0;
     if (ux > UI_W - 1) ux = UI_W - 1;
     if (uy < 0) uy = 0;
@@ -4013,7 +4018,7 @@ static void settingsLoad()
     if (cfg.dxInt < 30 || cfg.dxInt > 3600) cfg.dxInt = 120;
     if (cfg.dxAge < 1 || cfg.dxAge > 720) cfg.dxAge = 60;
     if (cfg.dxHist < 1 || cfg.dxHist > 40) cfg.dxHist = 20;
-    cfg.dxBands &= 0x1FFFF;
+    cfg.dxBands &= 0x1FFFF & ~(1u << 14);                          // 1.25 m (222 MHz, the Americas only) has no tile: it stays off
     cfg.dxModes &= 7;
     cfg.dxSub &= 0x3FF;
     if (cfg.dxShA > 2) cfg.dxShA = 1; if (cfg.dxShE > 2) cfg.dxShE = 1; if (cfg.dxShS > 2) cfg.dxShS = 1;
@@ -4851,10 +4856,10 @@ static void dxBuildTiles(int page)
         { { SI_DX_B0, "<160M", true }, { SI_DX_B1, "160M", false }, { SI_DX_B2, "80M", false }, { SI_DX_B3, "60M", false }, { -1, "", false } },
         { { SI_DX_B4, "40M", false }, { SI_DX_B5, "30M", false }, { SI_DX_B6, "20M", false }, { SI_DX_B7, "17M", false }, { SI_DX_B8, "15M", false } },
         { { SI_DX_B9, "12M", false }, { SI_DX_B10, "10M", false }, { SI_DX_B11, "6M", false }, { SI_DX_B12, "4M", false }, { -1, "", false } },
-        { { SI_DX_B13, "2M", false }, { SI_DX_B14, "1.25M", true }, { SI_DX_B15, "70CM", true }, { SI_DX_B16, "33CM+", true }, { -1, "", false } } };
+        { { SI_DX_B13, "2M", false }, { SI_DX_B15, "70CM", true }, { SI_DX_B16, "33CM+", true }, { -1, "", false }, { -1, "", false } } };
     static const TileSpec modes[4][5] = {
         { { SI_DX_M0, "CW", false }, { SI_DX_M1, "SSB", false }, { SI_DX_M2, "DIGITAL", true }, { -1, "", false }, { -1, "", false } },
-        { { SI_DX_S0, "ALL", false }, { SI_DX_S1, "FT4", false }, { SI_DX_S2, "FT8", false }, { SI_DX_S3, "RTTY", false }, { -1, "", false } },
+        { { SI_DX_S0, "ALL D", true }, { SI_DX_S1, "FT4", false }, { SI_DX_S2, "FT8", false }, { SI_DX_S3, "RTTY", false }, { -1, "", false } },
         { { SI_DX_S4, "MFSK", false }, { SI_DX_S5, "SSTV", false }, { SI_DX_S6, "HELL", false }, { SI_DX_S7, "PSK", false }, { -1, "", false } },
         { { SI_DX_S8, "WSPR", false }, { SI_DX_S9, "OTHER", true }, { -1, "", false }, { -1, "", false }, { -1, "", false } } };
     const TileSpec (*spec)[5] = (page == DX_TILE_PAGE) ? bands : modes;
