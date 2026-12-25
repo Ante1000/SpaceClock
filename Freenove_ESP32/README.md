@@ -59,7 +59,7 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 | Tap the left / right quarter of the bottom field | beacon band down / up |
 | Long press on the middle of the bottom field (0.8 s) | two pages (NCDXF / maxims) <-> one combined page: the beacon band and call with a maxim instead of its frequency and QTH (kept in flash) |
 | Tap the middle of the bottom field (quarters 2 and 3) | next page of the bottom field: NCDXF beacon -> ham radio maxims, a new one every 20 s -> (DX spots, only when switched on in Settings); in the combined view: combined page <-> DX spots |
-| Long press on the middle of the bottom field while the DX spots page is shown (0.8 s) | the DX spots settings (host, port, your callsign, update period, max. spot age, history pages, spot classes, bands, modes, submodes (the bands and modes are tiles on page 3); the callsign filter and **Exclude common Rus. pref** are on the last page: ON hides the ordinary calls R?1 .. R?9 and UA1 .. UI9 such as RW9, RA3 or UA3; area 0 (RA0, UA0) stays) |
+| Long press on the middle of the bottom field while the DX spots page is shown (0.8 s) | the DX spots settings (host, port, your callsign, update period, max. spot age, history pages, spot classes, bands, modes, submodes (the bands are tiles on page 3, the modes and submodes tiles on page 4); the callsign filter and **Exclude common Rus. pref** are on the last page: ON hides the ordinary calls R?1 .. R?9 and UA1 .. UI9 such as RW9, RA3 or UA3; area 0 (RA0, UA0) stays) |
 | Long press on quarter 4 (right) of the bottom field while the DX spots page is shown (2 s) | erases the spots and the history |
 | Tap on the clock | UTC <-> local time |
 | Long press on the hours of the clock (0.6 s) | normal <-> SAN digits |

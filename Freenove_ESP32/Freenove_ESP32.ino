@@ -4211,9 +4211,16 @@ static void settingValueText(int id, char *out, size_t n)
 
 static uint8_t dxNextMode(uint8_t v) { return v == 1 ? 0 : v == 0 ? 2 : 1; }      // ON -> OFF -> BLINK -> ON
 
-static bool tileOn(int id)                                       // a band / mode tile: active = grey -> bright
+static bool tileOn(int id)                                       // a band / mode / submode tile: active = bright green, off = grey
 {
-    return id <= SI_DX_B16 ? ((cfg.dxBands >> (id - SI_DX_B0)) & 1) != 0 : ((cfg.dxModes >> (id - SI_DX_M0)) & 1) != 0;
+    if (id <= SI_DX_B16) return ((cfg.dxBands >> (id - SI_DX_B0)) & 1) != 0;
+    if (id <= SI_DX_M2)  return ((cfg.dxModes >> (id - SI_DX_M0)) & 1) != 0;
+    return ((cfg.dxSub >> (id - SI_DX_S0)) & 1) != 0;
+}
+static bool tileDim(int id)                                      // the submodes do not count while Digital is off, the single ones not while "all" is on
+{
+    if (id < SI_DX_S0 || id > SI_DX_S9) return false;
+    return !((cfg.dxModes >> 2) & 1) || (id != SI_DX_S0 && (cfg.dxSub & 1));
 }
 
 static void settingsRefreshRows()
@@ -4221,9 +4228,9 @@ static void settingsRefreshRows()
     if (!setRoot) return;
     for (int i = 0; i < SI_COUNT; i++) {
         if (setTile[i]) {
-            const bool on = tileOn(i);
-            lv_obj_set_style_bg_color(setTile[i], lv_color_hex(on ? 0x1F7A3C : 0x2B302D), 0);
-            lv_obj_set_style_text_color(setTileLbl[i], lv_color_hex(on ? 0xFFFFFF : 0x78857C), 0);
+            const bool on = tileOn(i), dim = tileDim(i);
+            lv_obj_set_style_bg_color(setTile[i], lv_color_hex(dim ? 0x1A1D1B : on ? 0x1F7A3C : 0x2B302D), 0);
+            lv_obj_set_style_text_color(setTileLbl[i], lv_color_hex(dim ? 0x4A5A4E : on ? 0xFFFFFF : 0x78857C), 0);
             continue;
         }
         if (!setRowVal[i]) continue;
@@ -4806,17 +4813,16 @@ static void settingsBackCb(lv_event_t *)
 
 static void settingsBuildPage();
 
-// The DX spots settings: page 3 holds the bands and the modes as tiles, the others are rows
-#define DX_PAGES     6
-#define DX_TILE_PAGE 2
+// The DX spots settings: pages 3 and 4 hold the bands, the modes and the submodes as tiles, the others are rows
+#define DX_PAGES     5
+#define DX_TILE_PAGE 2                  // pages 3 and 4 (index 2 and 3) are tiles
 static void dxPageRows(int page, int &from, int &to)
 {
     switch (page) {
     case 0:  from = SI_DX_HOST; to = SI_DX_HIST + 1; break;
     case 1:  from = SI_DX_ACT;  to = SI_DX_OLC + 1;  break;
-    case 2:  from = SI_DX_B0;   to = SI_DX_M2 + 1;   break;       // the tiles
-    case 3:  from = SI_DX_S0;   to = SI_DX_S5 + 1;   break;
-    case 4:  from = SI_DX_S6;   to = SI_DX_S9 + 1;   break;
+    case 2:  from = SI_DX_B0;   to = SI_DX_B16 + 1;  break;       // the bands (tiles)
+    case 3:  from = SI_DX_M0;   to = SI_DX_S9 + 1;   break;       // the modes and the submodes (tiles)
     default: from = SI_DX_FLT;  to = SI_COUNT;       break;       // the callsign filter (+ the Russian prefixes)
     }
 }
@@ -4837,32 +4843,42 @@ static void settingsPageCb(lv_event_t *)
     settingsBuildPage();
 }
 
-// The band and mode tiles: two sizes only (narrow, wide), 5 lines of tiles
-static void dxBuildTiles()
+// The tiles of a page: two sizes only (narrow, wide), every line centred, 4 lines spread over the page
+struct TileSpec { int8_t id; const char *name; bool wide; };
+static void dxBuildTiles(int page)
 {
-    static const char *const nm[SI_DX_M2 - SI_DX_B0 + 1] = { "<160M", "160M", "80M", "60M", "40M", "30M", "20M", "17M", "15M", "12M", "10M",
-                                                            "6M", "4M", "2M", "1.25M", "70CM", "33CM+", "CW", "SSB", "Digital" };
-    static const int8_t line[5][5] = { { 0, 1, 2, 3, 4 }, { 5, 6, 7, 8, 9 }, { 10, 11, 12, 13, 14 }, { 15, 16, -1, -1, -1 }, { 17, 18, 19, -1, -1 } };
-    const int wNarrow = 48, wWide = 64, gap = 4, pitch = SET_ROW_H + gap;
-    for (int r = 0; r < 5; r++) {
-        int x = 24;
-        for (int c = 0; c < 5 && line[r][c] >= 0; c++) {
-            const int idx = line[r][c], id = SI_DX_B0 + idx;
-            const bool wide = (idx == 0 || idx == 14 || idx == 15 || idx == 16 || idx == 19);
-            const int w = wide ? wWide : wNarrow;
+    static const TileSpec bands[4][5] = {
+        { { SI_DX_B0, "<160M", true }, { SI_DX_B1, "160M", false }, { SI_DX_B2, "80M", false }, { SI_DX_B3, "60M", false }, { -1, "", false } },
+        { { SI_DX_B4, "40M", false }, { SI_DX_B5, "30M", false }, { SI_DX_B6, "20M", false }, { SI_DX_B7, "17M", false }, { SI_DX_B8, "15M", false } },
+        { { SI_DX_B9, "12M", false }, { SI_DX_B10, "10M", false }, { SI_DX_B11, "6M", false }, { SI_DX_B12, "4M", false }, { -1, "", false } },
+        { { SI_DX_B13, "2M", false }, { SI_DX_B14, "1.25M", true }, { SI_DX_B15, "70CM", true }, { SI_DX_B16, "33CM+", true }, { -1, "", false } } };
+    static const TileSpec modes[4][5] = {
+        { { SI_DX_M0, "CW", false }, { SI_DX_M1, "SSB", false }, { SI_DX_M2, "DIGITAL", true }, { -1, "", false }, { -1, "", false } },
+        { { SI_DX_S0, "ALL", false }, { SI_DX_S1, "FT4", false }, { SI_DX_S2, "FT8", false }, { SI_DX_S3, "RTTY", false }, { -1, "", false } },
+        { { SI_DX_S4, "MFSK", false }, { SI_DX_S5, "SSTV", false }, { SI_DX_S6, "HELL", false }, { SI_DX_S7, "PSK", false }, { -1, "", false } },
+        { { SI_DX_S8, "WSPR", false }, { SI_DX_S9, "OTHER", true }, { -1, "", false }, { -1, "", false }, { -1, "", false } } };
+    const TileSpec (*spec)[5] = (page == DX_TILE_PAGE) ? bands : modes;
+    const int wNarrow = 48, wWide = 64, gap = 4, tileH = SET_ROW_H, y0 = 38, pitch = 40;     // 4 lines: y 38, 78, 118, 158
+    for (int r = 0; r < 4; r++) {
+        int total = -gap;                                         // the width of the line, to centre it
+        for (int c = 0; c < 5 && spec[r][c].id >= 0; c++) total += (spec[r][c].wide ? wWide : wNarrow) + gap;
+        int x = (UI_W - total) / 2;
+        for (int c = 0; c < 5 && spec[r][c].id >= 0; c++) {
+            const TileSpec &ts = spec[r][c];
+            const int w = ts.wide ? wWide : wNarrow;
             lv_obj_t *t = lv_obj_create(setPageBox);
             lv_obj_remove_style_all(t);
-            lv_obj_set_size(t, w, SET_ROW_H);
-            lv_obj_set_pos(t, x, SET_LIST_Y + r * pitch);
+            lv_obj_set_size(t, w, tileH);
+            lv_obj_set_pos(t, x, y0 + r * pitch);
             lv_obj_set_style_radius(t, 7, 0);
             lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
             lv_obj_clear_flag(t, LV_OBJ_FLAG_SCROLLABLE);
             lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
-            lv_obj_add_event_cb(t, settingRowCb, LV_EVENT_CLICKED, (void *)(intptr_t)id);
-            lv_obj_t *l = setLabel(t, FONT_UNIT, 0xFFFFFF, nm[idx]);
+            lv_obj_add_event_cb(t, settingRowCb, LV_EVENT_CLICKED, (void *)(intptr_t)ts.id);
+            lv_obj_t *l = setLabel(t, FONT_UNIT, 0xFFFFFF, ts.name);
             lv_obj_center(l);
-            setTile[id] = t;
-            setTileLbl[id] = l;
+            setTile[ts.id] = t;
+            setTileLbl[ts.id] = l;
             x += w + gap;
         }
     }
@@ -4894,7 +4910,7 @@ static void settingsBuildPage()
     lv_obj_clear_flag(list, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(list, 0, 0);
-    const bool tilePage = (setMenu == 2 && setPage == DX_TILE_PAGE);    // the bands and modes as tiles
+    const bool tilePage = (setMenu == 2 && (setPage == DX_TILE_PAGE || setPage == DX_TILE_PAGE + 1));    // the bands / the modes as tiles
     int rowFrom, rowTo;                                           // the rows of this page of the current menu
     if (setMenu == 0) { rowFrom = setPage * SET_PER_PAGE; rowTo = rowFrom + SET_PER_PAGE; if (rowTo > SI_VC_URL) rowTo = SI_VC_URL; }
     else if (setMenu == 2) dxPageRows(setPage, rowFrom, rowTo);
@@ -4938,7 +4954,7 @@ static void settingsBuildPage()
             lv_obj_add_event_cb(hit, settingRowCb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         } else lv_obj_add_event_cb(row, settingRowCb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
-    if (tilePage) dxBuildTiles();
+    if (tilePage) dxBuildTiles(setPage);
     settingsRefreshRows();
     if (setMenu == 0 && SI_DXC >= rowFrom && SI_DXC < rowTo) {     // the warning under the DX cluster row
         lv_obj_t *w = setLabel(setPageBox, FONT_UNIT, COL_ORANGE_CAPTION,
