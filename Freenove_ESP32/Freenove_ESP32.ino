@@ -2747,12 +2747,12 @@ static void buildUi()
     bootStep("ui: stats row");
 
     // ---- clock ----
-    lblTime = mkLabel(FONT_CLOCK, COL_VALUE, 10, 90, 300, LV_TEXT_ALIGN_CENTER, "--:--:--");   // shown until the RTC is set
+    lblTime = mkLabel(FONT_CLOCK, COL_VALUE, 15, 90, 300, LV_TEXT_ALIGN_CENTER, "--:--:--");   // shown until the RTC is set
     // normal digits: HH : MM : SS as separate labels in a row, so the gaps around the colons can be wider
     timeRow = lv_obj_create(lv_scr_act());
     lv_obj_remove_style_all(timeRow);
     lv_obj_set_size(timeRow, 300, 56);
-    lv_obj_set_pos(timeRow, 10, 90);
+    lv_obj_set_pos(timeRow, 15, 90);
     lv_obj_clear_flag(timeRow, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(timeRow, LV_OBJ_FLAG_CLICKABLE);
     lblHH = lv_label_create(timeRow);
@@ -2785,7 +2785,7 @@ static void buildUi()
     sanBox = lv_obj_create(lv_scr_act());            // SAN digits: same place as the normal digits
     lv_obj_remove_style_all(sanBox);
     lv_obj_set_size(sanBox, 300, SAN_H);
-    lv_obj_set_pos(sanBox, 10, 90 + 8);
+    lv_obj_set_pos(sanBox, 15, 90 + 8);
     lv_obj_clear_flag(sanBox, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(sanBox, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(sanBox, sanDrawCb, LV_EVENT_DRAW_MAIN, NULL);
