@@ -27,7 +27,7 @@ a **settings** screen and **About**.
 | tap the middle of the top line (logo page) | logo hands / digital clock: local time <-> UTC |
 | tap the middle of the top line (logo page) | local time <-> UTC (dial and digital clock) |
 | long press the middle of the top line (logo page) | dial clock <-> digital clock (its colour follows the hour through the light spectrum) |
-| long press the middle of the top line (date page) | the date alone: `DD.MM.YYYY` <-> `MM/DD/YYYY`; date + weather: °C <-> °F |
+| long press the middle of the top line (date page) | date + weather: °C <-> °F (the date order `DD.MM.YYYY` / `MM/DD/YYYY` and the 12 / 24 hour clock with AM / PM follow the phone's system settings) |
 | long press the middle of the top line (bands page) | the picture with the greeting |
 | long press the middle of the top line (chart page) | settings, scrolled to the VOACAP section |
 | long press the left quarter of the top line | `*LUF` (computed without foE) for 3 s, when foE is available |

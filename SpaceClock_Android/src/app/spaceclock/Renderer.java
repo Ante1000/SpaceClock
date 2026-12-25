@@ -596,8 +596,11 @@ final class Renderer {
         if (m.logoDigital) {                              // the digital clock instead of the dial: orange, the size of the date alone
             Calendar t = cal(now, m.logoLocal);
             final int FS = 20, GAP = 3;                   // one size larger than the date alone; a small space around the colons
-            String sh = two(t.get(Calendar.HOUR_OF_DAY)), sm = two(t.get(Calendar.MINUTE)), ss = two(t.get(Calendar.SECOND));
-            String zone = m.logoLocal ? "LOC" : "UTC";
+            int lh = t.get(Calendar.HOUR_OF_DAY);
+            String ampm = lh >= 12 ? " PM" : " AM";
+            if (Config.h12) { lh = lh % 12; if (lh == 0) lh = 12; }                // the phone's system setting
+            String sh = two(lh), sm = two(t.get(Calendar.MINUTE)), ss = two(t.get(Calendar.SECOND));
+            String zone = (m.logoLocal ? "LOC" : "UTC") + (Config.h12 ? ampm : "");
             float wMax = 0;
             for (char ch = '0'; ch <= '9'; ch++) wMax = Math.max(wMax, width(String.valueOf(ch), FS));
             float wH = width(sh, FS), wM = width(sm, FS), wC = width(":", FS), wS = 2 * wMax, wz = width(zone, 8);
@@ -732,6 +735,8 @@ final class Renderer {
         Calendar t = cal(now, m.useLocal);
         int hh = t.get(Calendar.HOUR_OF_DAY), mm = t.get(Calendar.MINUTE), ss = t.get(Calendar.SECOND);
         final boolean sec = Config.showSec;                          // HH:MM:SS or HH:MM
+        final boolean pm = hh >= 12;
+        if (Config.h12) { hh = hh % 12; if (hh == 0) hh = 12; }      // the phone's system setting: a 12-hour clock with AM / PM
         if (m.useSan) {
             int[] dg = { hh / 10, hh % 10, mm / 10, mm % 10, ss / 10, ss % 10 };
             final int N = sec ? 8 : 5;
@@ -777,6 +782,12 @@ final class Renderer {
         String cap = m.useLocal ? "LOC" : "UTC";                    // on the phone just the zone (the RTC label stays on the ESP32 boards)
         text(c, cap, 80, 144, 12, CLOCK_CAP, 1, 160);               // bold = drawn twice, 1 px apart
         text(c, cap, 81, 144, 12, CLOCK_CAP, 1, 160);
+        if (Config.h12) {                                            // AM / PM: small, amber, centred under the two hour digits
+            String ap = pm ? "PM" : "AM";
+            float ax = clockHourEnd - 44 - 20;
+            text(c, ap, ax, 144, 12, UNIT, 1, 40);
+            text(c, ap, ax + 1, 144, 12, UNIT, 1, 40);
+        }
     }
 
     private static String two(int v) { return v < 10 ? "0" + v : String.valueOf(v); }

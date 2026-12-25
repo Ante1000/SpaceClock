@@ -643,7 +643,7 @@ static lv_obj_t *lblLufCap, *lblLuf, *lblMufCap, *lblMuf, *lblUnit, *lblUnit2, *
 static uint8_t statMode = 0;                       // indices row (long press): 0 all, 1 without SN, 2 without B, 3 without SN and B
 static lv_obj_t *statsRow, *lblKCap, *lblK, *lblSfiCap, *lblSfi, *lblSnCap, *lblSn, *lblBCap, *lblB, *lblXrCap, *lblXr;
 static lv_obj_t *timeRow, *lblHH, *lblC1, *lblMM, *lblC2, *lblSS;   // clock with wider spaces around the colons
-static lv_obj_t *lblTime, *sanBox, *lblTimeCap, *lblTimeCap2;
+static lv_obj_t *lblTime, *sanBox, *lblTimeCap, *lblTimeCap2, *lblAmPm, *lblAmPm2;   // lblAmPm: AM / PM under the hours (US date format)
 static lv_obj_t *lblBand, *lblBand2, *lblBeacon, *lblFreq, *lblQth;
 static lv_obj_t *lblDiagTag, *lblStormInfo, *lblTemp, *lblDriftCap, *lblDrift, *lblAdjCap, *lblAdj, *lblHint, *lblBright, *lblNight;
 static lv_obj_t *cardStorm, *lblStorm;          // storm warning in the bottom (NCDXF) field
@@ -2653,6 +2653,8 @@ static void applyView()
     lv_obj_set_y(sanBox,  rowY + 8);
     lv_obj_set_y(lblTimeCap,  diagMode ? 120 : 144);
     lv_obj_set_y(lblTimeCap2, diagMode ? 120 : 144);
+    lv_obj_set_y(lblAmPm,  diagMode ? 120 : 144);
+    lv_obj_set_y(lblAmPm2, diagMode ? 120 : 144);
     lv_obj_set_y(sepA, diagMode ? 62  : ZONE_STATS_Y1);
     lv_obj_set_y(sepB, diagMode ? 140 : SEP_B_Y);
     maximApply();                                     // the page of the bottom field
@@ -2792,6 +2794,8 @@ static void buildUi()
     lv_obj_add_flag(sanBox, LV_OBJ_FLAG_HIDDEN);
 
     lblTimeCap = mkBold(FONT_SMALL, COL_CLOCK_CAPTION, UI_W / 2 - 80, 144, 160, LV_TEXT_ALIGN_CENTER, "RTC UTC", &lblTimeCap2);
+    lblAmPm = mkBold(FONT_SMALL, COL_UNIT, 50, 144, 40, LV_TEXT_ALIGN_CENTER, "AM", &lblAmPm2);   // small amber AM / PM under the hours
+    setHidden(lblAmPm, true); setHidden(lblAmPm2, true);
 
     bootStep("ui: clock");
     // ---- bottom bar: NCDXF band + beacon transmitting now ----
@@ -3309,13 +3313,15 @@ static void updateClock()
     static bool   lastSan = false;
     static bool   lastLocal = false;
     static bool   lastSec2 = true;
+    static bool   lastUS = false;
     static char   cHH[3] = "", cMM[3] = "", cSS[3] = "";
     const time_t now   = time(nullptr);
     const bool   valid = timeIsValid(now);
     const time_t key   = valid ? now : 0;
-    if (key == lastKey && useSan == lastSan && useLocal == lastLocal && showSec == lastSec2) return;    // refresh only once per second
+    if (key == lastKey && useSan == lastSan && useLocal == lastLocal && showSec == lastSec2 && dateUS == lastUS) return;    // refresh only once per second
     const bool secChanged = (showSec != lastSec2);
     lastSec2 = showSec;
+    lastUS = dateUS;
     const bool modeChanged = (useSan != lastSan) || (lastKey == (time_t)-1) || ((key == 0) != (lastKey == 0));
     if (useLocal != lastLocal || lastKey == (time_t)-1) {
         setBoldText(lblTimeCap, lblTimeCap2, useLocal ? "RTC LOCAL" : "RTC UTC");
@@ -3325,6 +3331,7 @@ static void updateClock()
     lastLocal = useLocal;
 
     if (!valid) {
+        setHidden(lblAmPm, true); setHidden(lblAmPm2, true);
         lv_label_set_text(lblTime, "--:--:--");
         applyClockMode(false);
         return;
@@ -3333,6 +3340,14 @@ static void updateClock()
     struct tm t;
     if (useLocal) localtime_r(&now, &t);                // local time zone (TZ_LOCAL_STRING)
     else          gmtime_r(&now, &t);                   // UTC
+    if (dateUS) {                                       // the US date format goes with a 12-hour clock: 12 AM, 1 AM ... 12 PM, 1 PM ...
+        const bool pm = t.tm_hour >= 12;
+        t.tm_hour = t.tm_hour % 12; if (t.tm_hour == 0) t.tm_hour = 12;
+        setBoldText(lblAmPm, lblAmPm2, pm ? "PM" : "AM");
+        setHidden(lblAmPm, false); setHidden(lblAmPm2, false);
+    } else {
+        setHidden(lblAmPm, true); setHidden(lblAmPm2, true);
+    }
     if (useSan) {
         sanDigit[0] = t.tm_hour / 10; sanDigit[1] = t.tm_hour % 10;
         sanDigit[2] = t.tm_min  / 10; sanDigit[3] = t.tm_min  % 10;
@@ -3350,6 +3365,9 @@ static void updateClock()
         if (relayout) clockLayoutNormal(hh, mm);
     }
     if (modeChanged) applyClockMode(true);
+    const lv_coord_t amX = clockHourEnd - 44 - 20;                          // centred under the two hour digits (the same for both digit styles)
+    lv_obj_set_x(lblAmPm,  amX);
+    lv_obj_set_x(lblAmPm2, amX + 1);
 }
 
 // Which NCDXF beacon is transmitting now on the selected band (from the RTC, UTC).

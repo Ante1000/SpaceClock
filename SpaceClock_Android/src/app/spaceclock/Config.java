@@ -46,7 +46,21 @@ final class Config {
     static volatile boolean bottomCombined = false;   // bottom field: one combined page (beacon + maxim) instead of two pages (long press on its middle)
     static volatile boolean showSec = true;    // both digital clocks: HH:MM:SS or HH:MM (long press on the minutes / seconds)
     static volatile int statMode = 0;          // indices row (long press): 0 all, 1 without SN, 2 without B, 3 without SN and B
-    static volatile boolean dateUS = false;    // the date alone: DD.MM.YYYY or MM/DD/YYYY (long press on it)
+    static volatile boolean dateUS = false;    // the date order: MM/DD/YYYY (US) or DD.MM.YYYY: taken from the phone's system settings (readSystem)
+    static volatile boolean h12 = false;       // 12-hour clock with AM / PM: taken from the phone's system settings (readSystem)
+    private static long sysMs = 0;
+
+    /** Date order and 12 / 24 hour clock follow the phone's system settings (read at most every 2 s). */
+    static void readSystem(Context ctx) {
+        long now = System.currentTimeMillis();
+        if (now - sysMs < 2000) return;
+        sysMs = now;
+        try {
+            h12 = !android.text.format.DateFormat.is24HourFormat(ctx);
+            char[] o = android.text.format.DateFormat.getDateFormatOrder(ctx);        // e.g. {'M','d','y'} for the US order
+            dateUS = o != null && o.length > 0 && (o[0] == 'M' || o[0] == 'L');
+        } catch (RuntimeException e) { /* keep the previous values */ }
+    }
     static volatile boolean useF = false;      // temperature in Fahrenheit (long press on the date + weather)
     static volatile boolean tzCustom = false;  // false = the time zone of the phone, true = an own fixed offset
     static volatile int tzOffsetMin = 60;      // the own offset from UTC in minutes
@@ -96,7 +110,6 @@ final class Config {
         lon = p.getFloat("lon", (float) lon);
         posSet = p.getBoolean("posSet", p.contains("lat"));
         showSec = p.getBoolean("showSec", showSec);
-        dateUS = p.getBoolean("dateUS", dateUS);
         statMode = p.getInt("statMode", statMode) & 3;
         useF = p.getBoolean("useF", useF);
         bottomCombined = p.getBoolean("btmComb", bottomCombined);
@@ -172,7 +185,7 @@ final class Config {
 
     /** The three long-press toggles are stored at once; this does not restart the data thread. */
     static synchronized void saveFlags(Context ctx) {
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("showSec", showSec).putBoolean("dateUS", dateUS).putBoolean("useF", useF).putBoolean("btmComb", bottomCombined).putInt("statMode", statMode).apply();
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("showSec", showSec).putBoolean("useF", useF).putBoolean("btmComb", bottomCombined).putInt("statMode", statMode).apply();
     }
 
     /** Maidenhead locator (6 characters) of a position. */

@@ -53,7 +53,7 @@ final class SpaceView extends View {
             else if (zone == Z_MID && m.topMode == 0) { longDone = true; m.logoDigital = !m.logoDigital; invalidate(); }   // dial <-> digital clock
             else if (zone == Z_MID && m.topMode == 1) {                                                        // date alone: DD.MM <-> MM/DD (US); date + weather: C <-> F
                 longDone = true;
-                if (m.dateOnly) Config.dateUS = !Config.dateUS; else Config.useF = !Config.useF;
+                if (!m.dateOnly) Config.useF = !Config.useF;                  // (the date order follows the phone's system settings)
                 Config.saveFlags(getContext());
                 invalidate();
             }
@@ -116,6 +116,7 @@ final class SpaceView extends View {
 
     @Override protected void onDraw(Canvas c) {
         m.nowMs = System.currentTimeMillis();
+        Config.readSystem(getContext());
         r.draw(c, getWidth(), getHeight(), m);
     }
 
