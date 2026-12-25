@@ -22,6 +22,7 @@ a **settings** screen and **About**.
 | Gesture | Action |
 |---|---|
 | tap the left / right quarter of the top line | previous / next page (logo, date + weather, bands, VOACAP chart) |
+| tap the radio tower under the K index | for 3 s `PROPAGATION:` and the class of the propagation figure (Abysmal ... Excellent) replace it |
 | tap the middle of the top line (date page) | date + weather <-> the date alone |
 | tap the middle of the top line (chart page) | the next region of the chart (it also changes by itself every 15 s) |
 | tap the middle of the top line (logo page) | logo hands / digital clock: local time <-> UTC |

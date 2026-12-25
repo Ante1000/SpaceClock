@@ -4,6 +4,9 @@ package app.spaceclock;
 final class Model {
     // time / view
     volatile long nowMs;                 // wall clock for the renderer (the view sets it before every frame)
+    volatile boolean radioOk = false;     // the radio tower is shown (there are data): a tap on it shows the class of the propagation
+    volatile float radioScore = 0;        // the last propagation figure 0 .. 1
+    volatile long radioUntilMs = 0;       // the text PROPAGATION: ... replaces the tower until then
     volatile boolean useLocal = false;   // digital clock: UTC <-> local time
     volatile boolean useSan = false;     // digital clock: normal digits <-> SAN digits
     volatile boolean logoLocal = true;   // logo hands / digital clock of the logo page: local time <-> UTC

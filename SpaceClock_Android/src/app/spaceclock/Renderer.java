@@ -201,9 +201,28 @@ final class Renderer {
         return 0xFF000000 | (Math.round(a[0] + (b[0] - a[0]) * u) << 16) | (Math.round(a[1] + (b[1] - a[1]) * u) << 8) | Math.round(a[2] + (b[2] - a[2]) * u);
     }
 
-    private void drawRadio(Canvas c, int k, int sfi, String xr, long now) {
+    private static final String[] PROP_CLASS = { "Abysmal", "Very bad", "Bad", "Poor", "Fair", "Good", "Very good", "Great", "Superb", "Excellent" };
+
+    /** The class of the propagation figure, steps of 0.1: 0 .. 0.1 Abysmal, ... above 0.9 Excellent. */
+    static String propClass(float s) {
+        int i = s <= 0.1f ? 0 : (int) Math.ceil(s * 10f - 0.0001f) - 1;
+        return PROP_CLASS[Math.max(0, Math.min(9, i))];
+    }
+
+    /** A tap on the tower: the class of the propagation for 3 s, in its place (drawn after the clock: it covers the digits behind it). */
+    private void drawRadioText(Canvas c, Model m, long now) {
+        if (!m.radioOk || now >= m.radioUntilMs) return;
+        fill(c, 22, 92, 100, 31, CAP_BG);                                    // on the colour of the capsule
+        text(c, "PROPAGATION:", 24, 94, 12, UNIT, 0, 96);                   // yellow
+        text(c, propClass(m.radioScore), 24, 109, 12, VALUE, 0, 96);        // white
+    }
+
+    private void drawRadio(Model m, Canvas c, int k, int sfi, String xr, long now) {
         float sc = propScore(k, sfi, xr, now);
+        m.radioOk = sc >= 0;
         if (sc < 0) return;                                                  // no data: no tower
+        m.radioScore = sc;
+        if (now < m.radioUntilMs) return;                                    // a tap on the tower: the text replaces it (drawRadioText, over the clock)
         if (radio == null) {
             int[] px = new int[RADIO_W * RADIO_H];
             for (int i = 0; i < px.length; i++) px[i] = Integer.parseInt(RADIO_HEX.substring(2 * i, 2 * i + 2), 16) << 24 | 0xFFFFFF;
@@ -260,6 +279,7 @@ final class Renderer {
             drawStormCard(c, m, now);
             drawStats(c, m, now);
             drawClock(c, m, now);
+            drawRadioText(c, m, now);
             drawGear(c, 22, 150);
             text(c, "?", W - 22 - 20, 150, 12, ICON, 2, 20);                  // About
             String net = m.netText == null ? "" : m.netText;
@@ -765,7 +785,7 @@ final class Renderer {
             n++;
             sum += wCap[i] + (wCap[i] > 0 ? 2 : 0) + wVal[i];
         }
-        drawRadio(c, k, sfi, xr, now);                              // the small radio tower under the K index: the colour is the propagation figure
+        drawRadio(m, c, k, sfi, xr, now);                              // the small radio tower under the K index: the colour is the propagation figure
         float inset = n == 3 ? 15 : 0;                             // only 3 indicators (K, SFI, X): the row starts and ends 15 px further from the edge
         float gap = (296 - 24 - 2 * inset - sum) / (n - 1);        // equal gaps between the groups (SPACE_BETWEEN)
         float x = 24 + inset;

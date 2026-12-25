@@ -574,7 +574,7 @@ static int     clockHourEnd = 120;              // screen x where the hours of t
 
 // Touch zones. NOTE: must stay above the first function - the Arduino IDE inserts
 // auto-generated function prototypes there and they need this type.
-enum Zone { Z_NONE, Z_PREV, Z_MID, Z_NEXT, Z_STATS, Z_CLOCK, Z_BAR_LEFT, Z_BAR_RIGHT, Z_BAR_MID, Z_GEAR, Z_ABOUT };
+enum Zone { Z_NONE, Z_PREV, Z_MID, Z_NEXT, Z_STATS, Z_CLOCK, Z_BAR_LEFT, Z_BAR_RIGHT, Z_BAR_MID, Z_GEAR, Z_ABOUT, Z_RADIO };
 
 // ----------------------------------------------------------------------------
 #if DISPLAY_LOVYANGFX
@@ -638,6 +638,9 @@ static lv_color_t        *frame_buf = nullptr;
 
 static lv_obj_t *capsule, *sepA, *sepB;
 static bool       radioData = false;             // false: no data, the tower is not shown
+static float      radioScore = 0;                // the last propagation figure 0 .. 1
+static uint32_t   radioTextUntil = 0;            // millis(): the text PROPAGATION: ... replaces the tower until then (0 = not shown)
+static lv_obj_t  *lblProp;
 static lv_obj_t *radioImg;                       // the small radio tower under the K index: its colour is the propagation figure
 static lv_obj_t *lblLufCap, *lblLuf, *lblMufCap, *lblMuf, *lblUnit, *lblUnit2, *lblAlert;
 static uint8_t statMode = 0;                       // indices row (long press): 0 all, 1 without SN, 2 without B, 3 without SN and B
@@ -3103,10 +3106,50 @@ static uint32_t propColor(float s)
     return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)bl;
 }
 
+// The class of the propagation figure (steps of 0.1): 0 .. 0.1 Abysmal, ... above 0.9 Excellent
+static const char *propClass(float s)
+{
+    static const char *const cls[10] = { "Abysmal", "Very bad", "Bad", "Poor", "Fair", "Good", "Very good", "Great", "Superb", "Excellent" };
+    int i = (s <= 0.1f) ? 0 : (int)ceilf(s * 10.0f - 0.0001f) - 1;
+    return cls[i < 0 ? 0 : i > 9 ? 9 : i];
+}
+
+// A tap on the radio tower: "PROPAGATION:" (yellow) and the class (white) replace it for 3 s
+static void propTextShow()
+{
+    if (!lblProp) {
+        lblProp = lv_label_create(lv_scr_act());
+        lv_obj_set_style_text_font(lblProp, FONT_SMALL, 0);               // the size of the country in the DX spots
+        lv_obj_set_style_text_color(lblProp, lv_color_hex(COL_VALUE), 0);
+        lv_label_set_recolor(lblProp, true);
+        lv_obj_set_style_bg_opa(lblProp, LV_OPA_COVER, 0);                // on the colour of the capsule: it covers the digits behind it
+        lv_obj_set_style_bg_color(lblProp, lv_color_hex(COL_CAP_BG), 0);
+        lv_obj_set_style_pad_all(lblProp, 2, 0);
+        lv_obj_clear_flag(lblProp, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_pos(lblProp, STATS_X0 - 2, ZONE_STATS_Y1 + 2);
+    }
+    char t[64];
+    snprintf(t, sizeof(t), "#FFC857 PROPAGATION:#\n%s", propClass(radioScore));
+    lv_label_set_text(lblProp, t);
+    lv_obj_clear_flag(lblProp, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(radioImg, LV_OBJ_FLAG_HIDDEN);
+    radioTextUntil = millis() + 3000UL;
+    if (radioTextUntil == 0) radioTextUntil = 1;
+}
+
+static void propTextTick()
+{
+    if (radioTextUntil == 0 || (int32_t)(millis() - radioTextUntil) < 0) return;
+    radioTextUntil = 0;
+    if (lblProp) lv_obj_add_flag(lblProp, LV_OBJ_FLAG_HIDDEN);
+    if (radioImg) setHidden(radioImg, diagMode || !radioData);
+}
+
 static void propLineUpdate(int k, int sfi, const char *xr, int month)
 {
     float sc;
     radioData = propScore(k, sfi, xr, month, &sc);                  // no data: the tower is not shown at all
+    if (radioData) radioScore = sc;
     if (radioImg) {
         if (radioData) lv_obj_set_style_img_recolor(radioImg, lv_color_hex(propColor(sc)), 0);
         setHidden(radioImg, diagMode || !radioData);
@@ -5282,6 +5325,7 @@ static Zone zoneOf(int x, int y)
         return diagMode ? Z_NONE : Z_MID;
     }
     if (y < ZONE_CLOCK_Y0) return Z_STATS;
+    if (!diagMode && radioData && x >= 18 && x < 56 && y < ZONE_CLOCK_Y0 + 33) return Z_RADIO;   // the radio tower: a tap shows the propagation class
     if (y < ZONE_BAR_Y)    return Z_CLOCK;
     if (x < ZONE_PREV_X) return Z_BAR_LEFT;                  // bottom field: quarter 1 = band down, quarter 4 = band up,
     if (x >= ZONE_NEXT_X) return Z_BAR_RIGHT;                // the middle (quarters 2 and 3) = the next page
@@ -5429,6 +5473,8 @@ static void handleTouch()
                 logoHandsUpdate();
                 logoDigitalUpdate(true);
             }                                       // bands page: nothing
+        } else if (zone == Z_RADIO) {
+            propTextShow();                         // the radio tower: the class of the propagation for 3 s
         } else if (zone == Z_CLOCK) {
             useLocal = !useLocal;                   // UTC <-> local time
         } else if (zone == Z_BAR_LEFT) {
@@ -6302,6 +6348,7 @@ void loop()
     stormLedUpdate();
     stormTextUpdate();
     lv_timer_handler();
+    propTextTick();
     updateBacklight();
     idleWait();
 }

@@ -31,7 +31,7 @@ final class SpaceView extends View {
 
     final Runnable redraw = () -> invalidate();
     private static final int LONG_BAR_MS = 800;       // long press on the middle of the bottom field: two pages <-> one combined page
-    static final int Z_NONE = 0, Z_PREV = 1, Z_MID = 2, Z_NEXT = 3, Z_STATS = 4, Z_CLOCK = 5, Z_BAR_L = 6, Z_CLOSE = 7, Z_GEAR = 8, Z_ABOUT = 9, Z_BAR_R = 10, Z_BAR_MID = 11;
+    static final int Z_NONE = 0, Z_PREV = 1, Z_MID = 2, Z_NEXT = 3, Z_STATS = 4, Z_CLOCK = 5, Z_BAR_L = 6, Z_CLOSE = 7, Z_GEAR = 8, Z_ABOUT = 9, Z_BAR_R = 10, Z_BAR_MID = 11, Z_RADIO = 12;
 
     SpaceView(Context ctx, Model m, Renderer r) {
         super(ctx);
@@ -133,6 +133,7 @@ final class SpaceView extends View {
         if (x >= 296 && y < 16) return Z_CLOSE;                               // the small x in the top right corner
         if (y < 56) return x >= 240 ? Z_NEXT : x < 80 ? Z_PREV : Z_MID;     // top line: quarters
         if (y < 90) return Z_STATS;
+        if (m.radioOk && x >= 18 && x < 56 && y < 123) return Z_RADIO;        // the radio tower: a tap shows the class of the propagation for 3 s
         if (y >= 142 && y < 166 && x < 46) return Z_GEAR;                      // the small icons above the bottom separator
         if (y >= 142 && y < 166 && x >= 274) return Z_ABOUT;
         if (y < 166) return Z_CLOCK;
@@ -176,6 +177,7 @@ final class SpaceView extends View {
                     else if (zone == Z_MID && m.topMode == 3) { m.vcSwitchMs = System.currentTimeMillis(); m.vcNext(m.vcSwitchMs); }   // the next region
                     else if (zone == Z_GEAR) openSettings(0);
                     else if (zone == Z_ABOUT) { m.aboutOpen = true; m.aboutMs = System.currentTimeMillis(); }
+                    else if (zone == Z_RADIO) m.radioUntilMs = System.currentTimeMillis() + 3000L;
                     else if (zone == Z_CLOCK) m.useLocal = !m.useLocal;                       // UTC <-> local time
                     else if (zone == Z_BAR_L && Config.dxcOn && m.bottomPage == 2) m.dxPageStep(+1, System.currentTimeMillis());   // DX spots: back in the history
                     else if (zone == Z_BAR_R && Config.dxcOn && m.bottomPage == 2) m.dxPageStep(-1, System.currentTimeMillis());   // DX spots: towards the present

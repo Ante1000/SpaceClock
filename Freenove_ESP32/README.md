@@ -52,6 +52,7 @@ data downloads (KC2G ionosondes, hamqsl, Open-Meteo) work as in the Touchbar ver
 | Gesture | Action |
 |---|---|
 | Tap the left / right quarter of the top row | previous / next page of the middle field (logo, date + weather, bands, VOACAP chart) |
+| Tap the small radio tower under the K index | for 3 s `PROPAGATION:` (yellow) and the class of the propagation figure (white) replace it: Abysmal, Very bad, Bad, Poor, Fair, Good, Very good, Great, Superb, Excellent (steps of 0.1) |
 | Tap the two middle quarters of the top row | VOACAP chart: next region; date page: date + weather <-> date alone; logo page: local time <-> UTC (dial and digital clock); bands page: nothing |
 | Long press the two middle quarters (0.8 s) | VOACAP settings; on the logo page: dial <-> digital clock; on the date page: the date alone -> `DD.MM.YYYY` <-> `MM/DD/YYYY` (the US order also switches the main clock to 12 hours with a small amber AM / PM under the hours), date + weather -> °C <-> °F |
 | Long press the left quarter, on LUF (0.6 s) | show the `*LUF` estimate (without foE) for 3 s |

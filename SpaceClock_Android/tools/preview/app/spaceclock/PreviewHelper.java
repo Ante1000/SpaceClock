@@ -7,7 +7,7 @@ import java.util.TimeZone;
 public class PreviewHelper {
     public static Object renderer(Typeface tf, Typeface italic, Typeface script, Bitmap b, Bitmap egg) { return new Renderer(tf, italic, script, b, egg); }
     public static void draw(Object r, Canvas c, int w, int h, Object m) { ((Renderer) r).draw(c, w, h, (Model) m); }
-    public static final String[] NAMES = { "date", "bands", "alert", "lufstar", "stale", "logo", "chart", "storm1", "storm3", "maxim", "about", "logodig", "egg", "offline", "dateus", "datef", "sannosec", "logodignosec", "combined", "dxc", "dateeu" };
+    public static final String[] NAMES = { "date", "bands", "alert", "lufstar", "stale", "logo", "chart", "storm1", "storm3", "maxim", "about", "logodig", "egg", "offline", "dateus", "datef", "sannosec", "logodignosec", "combined", "dxc", "dateeu", "radiotext" };
 
     public static Object model(int variant) {
         Config.posSet = true; Config.stPrimary = "PQ052"; Config.showSec = true; Config.dateUS = false; Config.useF = false;   // the usual state first
@@ -69,6 +69,7 @@ public class PreviewHelper {
         if (variant == 18) { Config.bottomCombined = true; m.maximIdx = 0; m.maxims = new String[] { "Genius is one percent inspiration, ninety-nine percent perspiration (Edison)" }; }
         else Config.bottomCombined = false;
         if (variant == 20) { m.topMode = 1; m.dateOnly = true; Config.dateUS = false; }
+        if (variant == 21) { m.radioUntilMs = m.nowMs + 3000L; }
         Config.dxcOn = variant == 19;
         if (variant == 19) {
             m.bottomPage = 2; m.dxState = 2;
