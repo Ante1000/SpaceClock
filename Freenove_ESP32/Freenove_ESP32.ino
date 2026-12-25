@@ -633,6 +633,7 @@ static lv_disp_drv_t      disp_drv;
 static lv_color_t        *frame_buf = nullptr;
 
 static lv_obj_t *capsule, *sepA, *sepB;
+static uint32_t propLineCol = 0x28507D;          // the colour of the two thin lines of the clock (the propagation figure; the diagnostic mode has its own)
 static lv_obj_t *lblLufCap, *lblLuf, *lblMufCap, *lblMuf, *lblUnit, *lblUnit2, *lblAlert;
 static uint8_t statMode = 0;                       // indices row (long press): 0 all, 1 without SN, 2 without B, 3 without SN and B
 static lv_obj_t *statsRow, *lblKCap, *lblK, *lblSfiCap, *lblSfi, *lblSnCap, *lblSn, *lblBCap, *lblB, *lblXrCap, *lblXr;
@@ -1452,7 +1453,8 @@ static int stormLevel(int wmoCode, float cape, float liftedIndex)
 static time_t        g_pressSeedT[PRESS_SEED_N];
 static int           g_pressSeedV[PRESS_SEED_N];
 static volatile int  g_pressSeedN = 0;                 // > 0: the main task takes the samples into the history
-static volatile bool pressSeeded = false;
+static volatile bool pressNeedSeed = true;              // true: the hourly history is read with the next good answer (after a start and after a pause, e.g. the night)
+static time_t        lastWxOk = 0;                     // the time of the last good weather answer
 
 static bool readPressureHistory()
 {
@@ -1819,7 +1821,14 @@ static void runNetSession(uint32_t req)
                 ok = readStorm();
                 if (!ok && i < 1) vTaskDelay(pdMS_TO_TICKS(1000));
             }
-            if (ok && !pressSeeded && readPressureHistory()) pressSeeded = true;     // the trend arrow at once after a start (a second, small request)
+            if (ok) {
+                const time_t nowT = time(nullptr);
+                if (timeIsValid(nowT)) {
+                    if (lastWxOk && nowT - lastWxOk > 60 * 60) pressNeedSeed = true;   // a pause of more than an hour (the screen / data were off): the history is old
+                    lastWxOk = nowT;
+                }
+                if (pressNeedSeed && readPressureHistory()) pressNeedSeed = false;      // the trend arrow at once (a second, small request)
+            }
             if (!ok) {                           // tell the UI that the check failed (the mode stays as it is)
                 netErrors |= NE_METEO;
                 portENTER_CRITICAL(&g_mux);
@@ -2605,8 +2614,8 @@ static void applyView()
     lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(diagMode ? COL_ORANGE_SCREEN : COL_SCREEN_BG), 0);
     lv_obj_set_style_bg_color(capsule, lv_color_hex(diagMode ? COL_ORANGE_BG : COL_CAP_BG), 0);
     lv_obj_set_style_border_color(capsule, lv_color_hex(diagMode ? COL_ORANGE_BORDER : COL_CAP_BORDER), 0);
-    lv_obj_set_style_bg_color(sepA, lv_color_hex(diagMode ? COL_ORANGE_LINE : COL_CAP_LINE), 0);
-    lv_obj_set_style_bg_color(sepB, lv_color_hex(diagMode ? COL_ORANGE_LINE : COL_CAP_LINE), 0);
+    lv_obj_set_style_bg_color(sepA, lv_color_hex(diagMode ? COL_ORANGE_LINE : propLineCol), 0);
+    lv_obj_set_style_bg_color(sepB, lv_color_hex(diagMode ? COL_ORANGE_LINE : propLineCol), 0);
     const uint32_t cap = diagMode ? COL_ORANGE_CAPTION : COL_CLOCK_CAPTION;
     lv_obj_set_style_text_color(lblTimeCap,  lv_color_hex(cap), 0);
     lv_obj_set_style_text_color(lblTimeCap2, lv_color_hex(cap), 0);
@@ -2768,6 +2777,7 @@ static void buildUi()
     lblDxc = mkLabel(FONT_SMALL, 0xFFFFFF, STORM_CARD_X + 4, STORM_CARD_Y, STORM_CARD_W - 8, LV_TEXT_ALIGN_LEFT, "");   // DX cluster page: messages
     lblDxQ = mkLabel(FONT_SMALL, COL_BLUE_CAPTION, 26,  STORM_CARD_Y, 56, LV_TEXT_ALIGN_LEFT, "");    // QRG (blue)
     lblDxC = mkLabel(FONT_SMALL, 0xFFFFFF,         86,  STORM_CARD_Y, 84, LV_TEXT_ALIGN_LEFT, "");    // callsign (white)
+    lv_label_set_recolor(lblDxC, true);                                                                // a blinking callsign: "#RRGGBB call#"
     lblDxM = mkLabel(FONT_SMALL, COL_MAXIM,        172, STORM_CARD_Y, 32, LV_TEXT_ALIGN_LEFT, "");    // mode (yellow)
     lblDxK = mkLabel(FONT_SMALL, COL_HIGH,         206, STORM_CARD_Y, 92, LV_TEXT_ALIGN_LEFT, "");    // country (orange, cut off at the edge)
     lblDxP = mkLabel(FONT_SMALL, COL_BLUE_CAPTION, UI_W - 22 - 20 - 20 - 22 - 20, 150, 36, LV_TEXT_ALIGN_RIGHT, "1/1");    // page number (blue, the font of the QRG), left of the WiFi mark
@@ -3012,6 +3022,52 @@ static void statsApplyMode()                         // hidden groups drop out o
     lv_obj_invalidate(statsRow);
 }
 
+// A propagation figure 0 (bad) .. 1 (excellent) from the SFI (against the "very good" limit of the 11-year cycle), the K index and the X-ray class.
+// The SFI and K weigh 55 : 45; a flare lowers the figure (C x 0.9, M x 0.6, X x 0.3). false = no data.
+static bool propScore(int k, int sfi, const char *xr, int month, float *out)
+{
+    float sc = 0, w = 0;
+    if (sfi > 0) {
+        const float lim = (float)sfiLimitNow(month), lo = 70.0f;
+        float n = (lim > lo + 5.0f) ? ((float)sfi - lo) / (lim - lo) : (sfi >= lim ? 1.0f : 0.0f);
+        n = n < 0 ? 0 : n > 1 ? 1 : n;
+        sc += 0.55f * n; w += 0.55f;
+    }
+    if (k >= 0) {
+        float n = 1.0f - ((float)k - 1.0f) / 4.0f;                    // K 0..1 = 1, K 5 and more = 0
+        n = n < 0 ? 0 : n > 1 ? 1 : n;
+        sc += 0.45f * n; w += 0.45f;
+    }
+    if (w <= 0) return false;
+    sc /= w;
+    if (xr && xr[0]) {
+        const char c = (char)toupper((unsigned char)xr[0]);
+        sc *= (c == 'X') ? 0.3f : (c == 'M') ? 0.6f : (c == 'C') ? 0.9f : 1.0f;
+    }
+    *out = sc;
+    return true;
+}
+
+// red (bad) - yellow (medium) - green (excellent), blended smoothly
+static uint32_t propColor(float s)
+{
+    const int c0[3] = { 0xE0, 0x30, 0x30 }, c1[3] = { 0xFF, 0xD2, 0x00 }, c2[3] = { 0x30, 0xC0, 0x50 };
+    const int *a = (s < 0.5f) ? c0 : c1, *b = (s < 0.5f) ? c1 : c2;
+    const float u = (s < 0.5f) ? s / 0.5f : (s - 0.5f) / 0.5f;
+    int r = a[0] + (int)((b[0] - a[0]) * u + 0.5f), g = a[1] + (int)((b[1] - a[1]) * u + 0.5f), bl = a[2] + (int)((b[2] - a[2]) * u + 0.5f);
+    return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)bl;
+}
+
+static void propLineUpdate(int k, int sfi, const char *xr, int month)
+{
+    float sc;
+    propLineCol = propScore(k, sfi, xr, month, &sc) ? propColor(sc) : (uint32_t)COL_CAP_LINE;
+    if (!diagMode && sepA && sepB) {
+        lv_obj_set_style_bg_color(sepA, lv_color_hex(propLineCol), 0);
+        lv_obj_set_style_bg_color(sepB, lv_color_hex(propLineCol), 0);
+    }
+}
+
 static void setStat(lv_obj_t *lbl, const char *text, bool high, uint32_t highCol = COL_HIGH)
 {
     lv_label_set_text(lbl, text);
@@ -3061,6 +3117,7 @@ static void showSolarData(float lufMHz, float mufMHz, int k, int sfiValue, int s
     }
     setStat(lblXr, xrShown, haveXr && xrayHigh(xray));
     setHidden(lblXrCap, haveXr && (xray[0] == 'X' || xray[0] == 'x'));
+    propLineUpdate(k, sfiValue, haveXr ? xray : "", month);          // the thin lines of the clock: the propagation figure
 }
 
 // Takes freshly downloaded data (or notices that it got stale), computes LUF and refreshes the solar values
@@ -3356,23 +3413,34 @@ static int pressureTrend()
     return (d >= 1) ? 1 : (d <= -1) ? -1 : 0;
 }
 
-// The hourly history read after the start goes in front of the samples that are already there
+// The hourly history read after a start or after a pause is merged with the samples that are already there:
+// sorted by time, samples closer than 10 min are one (the later wins), what is older than ~3 h before the newest one is dropped
 static void pressSeedApply()
 {
     if (g_pressSeedN <= 0) return;
-    time_t st[PRESS_SEED_N]; int sv[PRESS_SEED_N], sn;
+    time_t at[PRESS_HIST_N + PRESS_SEED_N]; int av[PRESS_HIST_N + PRESS_SEED_N], m = 0;
     portENTER_CRITICAL(&g_mux);
-    sn = g_pressSeedN;
-    for (int i = 0; i < sn; i++) { st[i] = g_pressSeedT[i]; sv[i] = g_pressSeedV[i]; }
+    for (int i = 0; i < g_pressSeedN && m < PRESS_HIST_N + PRESS_SEED_N; i++) { at[m] = g_pressSeedT[i]; av[m] = g_pressSeedV[i]; m++; }
     g_pressSeedN = 0;
     portEXIT_CRITICAL(&g_mux);
-    time_t nt[PRESS_HIST_N]; int nv[PRESS_HIST_N], m = 0;
-    for (int i = 0; i < sn && m < PRESS_HIST_N; i++) if (pressN == 0 || st[i] < pressT[0]) { nt[m] = st[i]; nv[m] = sv[i]; m++; }
-    for (int i = 0; i < pressN && m < PRESS_HIST_N; i++) { nt[m] = pressT[i]; nv[m] = pressV[i]; m++; }
+    for (int i = 0; i < pressN && m < PRESS_HIST_N + PRESS_SEED_N; i++) { at[m] = pressT[i]; av[m] = pressV[i]; m++; }
     if (m == 0) return;
-    int j = 0;
-    for (int i = 0; i < m; i++) if (nt[m - 1] - nt[i] <= 190 * 60) { pressT[j] = nt[i]; pressV[j] = nv[i]; j++; }
-    pressN = j;
+    for (int i = 1; i < m; i++) {                                    // insertion sort by time
+        const time_t tt = at[i]; const int vv = av[i];
+        int j = i - 1;
+        while (j >= 0 && at[j] > tt) { at[j + 1] = at[j]; av[j + 1] = av[j]; j--; }
+        at[j + 1] = tt; av[j + 1] = vv;
+    }
+    time_t nt[PRESS_HIST_N + PRESS_SEED_N]; int nv[PRESS_HIST_N + PRESS_SEED_N], k = 0;
+    for (int i = 0; i < m; i++) {
+        if (k > 0 && at[i] - nt[k - 1] < 10 * 60) { nt[k - 1] = at[i]; nv[k - 1] = av[i]; continue; }
+        nt[k] = at[i]; nv[k] = av[i]; k++;
+    }
+    int first = 0;
+    while (first < k && nt[k - 1] - nt[first] > 190 * 60) first++;   // forget what is older than ~3 h
+    if (k - first > PRESS_HIST_N) first = k - PRESS_HIST_N;
+    pressN = 0;
+    for (int i = first; i < k; i++) { pressT[pressN] = nt[i]; pressV[pressN] = nv[i]; pressN++; }
     Serial.printf("[WX] pressure history: %d samples\n", pressN);
 }
 
@@ -3948,7 +4016,8 @@ static void settingsLoad()
     cfg.dxBands &= 0x1FFFF;
     cfg.dxModes &= 7;
     cfg.dxSub &= 0x3FF;
-    cfg.dxShA &= 1; cfg.dxShE &= 1; cfg.dxShS &= 1; cfg.dxShU &= 1; cfg.dxShD &= 1; cfg.dxShL &= 1; cfg.dxRus &= 1;
+    if (cfg.dxShA > 2) cfg.dxShA = 1; if (cfg.dxShE > 2) cfg.dxShE = 1; if (cfg.dxShS > 2) cfg.dxShS = 1;
+    if (cfg.dxShU > 2) cfg.dxShU = 1; if (cfg.dxShD > 2) cfg.dxShD = 1; if (cfg.dxShL > 2) cfg.dxShL = 1; cfg.dxRus &= 1;
 }
 
 static void saveDisplayFlags()                       // the three long-press toggles are stored at once (own handle)
@@ -4058,6 +4127,8 @@ static uint8_t   settingsChanged = 0;
 static lv_obj_t *setRoot = nullptr;              // the settings screen (capsule + the current page)
 static lv_obj_t *setPageBox = nullptr;           // title, rows and buttons of the current page
 static int       setPage = 0;                    // 0 .. setPages() - 1
+static lv_obj_t *setTile[SI_COUNT];               // the tiles of the band / mode page (a tile instead of a row)
+static lv_obj_t *setTileLbl[SI_COUNT];
 static lv_obj_t *setRowVal[SI_COUNT];            // value label of every row
 static lv_obj_t *setRowName[SI_COUNT];           // name label of every row (the region rows show "abbreviation  name")
 static int       setMenu = 0;                    // 0 = main menu, 1 = VOACAP menu, 2 = DX cluster menu
@@ -4119,12 +4190,12 @@ static void settingValueText(int id, char *out, size_t n)
     case SI_DX_AGE:  snprintf(out, n, "%d min", (int)cfg.dxAge); break;
     case SI_DX_HIST: snprintf(out, n, "%d", (int)cfg.dxHist); break;
     case SI_DX_FLT:  snprintf(out, n, "%s", cfg.dxFlt[0] ? cfg.dxFlt : "(all)"); break;
-    case SI_DX_ACT:  snprintf(out, n, "%s", cfg.dxShA ? "ON" : "OFF"); break;
-    case SI_DX_EXP:  snprintf(out, n, "%s", cfg.dxShE ? "ON" : "OFF"); break;
-    case SI_DX_SPC:  snprintf(out, n, "%s", cfg.dxShS ? "ON" : "OFF"); break;
-    case SI_DX_UNU:  snprintf(out, n, "%s", cfg.dxShU ? "ON" : "OFF"); break;
-    case SI_DX_ODX:  snprintf(out, n, "%s", cfg.dxShD ? "ON" : "OFF"); break;
-    case SI_DX_OLC:  snprintf(out, n, "%s", cfg.dxShL ? "ON" : "OFF"); break;
+    case SI_DX_ACT:  snprintf(out, n, "%s", cfg.dxShA == 2 ? "BLINK" : cfg.dxShA ? "ON" : "OFF"); break;
+    case SI_DX_EXP:  snprintf(out, n, "%s", cfg.dxShE == 2 ? "BLINK" : cfg.dxShE ? "ON" : "OFF"); break;
+    case SI_DX_SPC:  snprintf(out, n, "%s", cfg.dxShS == 2 ? "BLINK" : cfg.dxShS ? "ON" : "OFF"); break;
+    case SI_DX_UNU:  snprintf(out, n, "%s", cfg.dxShU == 2 ? "BLINK" : cfg.dxShU ? "ON" : "OFF"); break;
+    case SI_DX_ODX:  snprintf(out, n, "%s", cfg.dxShD == 2 ? "BLINK" : cfg.dxShD ? "ON" : "OFF"); break;
+    case SI_DX_OLC:  snprintf(out, n, "%s", cfg.dxShL == 2 ? "BLINK" : cfg.dxShL ? "ON" : "OFF"); break;
     case SI_DX_RUS:  snprintf(out, n, "%s", cfg.dxRus ? "ON" : "OFF"); break;
     case SI_DX_B0: case SI_DX_B1: case SI_DX_B2: case SI_DX_B3: case SI_DX_B4: case SI_DX_B5:
     case SI_DX_B6: case SI_DX_B7: case SI_DX_B8: case SI_DX_B9: case SI_DX_B10: case SI_DX_B11: case SI_DX_B12: case SI_DX_B13:
@@ -4138,10 +4209,23 @@ static void settingValueText(int id, char *out, size_t n)
     }
 }
 
+static uint8_t dxNextMode(uint8_t v) { return v == 1 ? 0 : v == 0 ? 2 : 1; }      // ON -> OFF -> BLINK -> ON
+
+static bool tileOn(int id)                                       // a band / mode tile: active = grey -> bright
+{
+    return id <= SI_DX_B16 ? ((cfg.dxBands >> (id - SI_DX_B0)) & 1) != 0 : ((cfg.dxModes >> (id - SI_DX_M0)) & 1) != 0;
+}
+
 static void settingsRefreshRows()
 {
     if (!setRoot) return;
     for (int i = 0; i < SI_COUNT; i++) {
+        if (setTile[i]) {
+            const bool on = tileOn(i);
+            lv_obj_set_style_bg_color(setTile[i], lv_color_hex(on ? 0x1F7A3C : 0x2B302D), 0);
+            lv_obj_set_style_text_color(setTileLbl[i], lv_color_hex(on ? 0xFFFFFF : 0x78857C), 0);
+            continue;
+        }
         if (!setRowVal[i]) continue;
         char v[100];
         settingValueText(i, v, sizeof(v));
@@ -4648,12 +4732,13 @@ static void settingActivate(int id)
     case SI_DX_B6: case SI_DX_B7: case SI_DX_B8: case SI_DX_B9: case SI_DX_B10: case SI_DX_B11: case SI_DX_B12: case SI_DX_B13:
     case SI_DX_B14: case SI_DX_B15: case SI_DX_B16:
         cfg.dxBands ^= (uint32_t)(1u << (id - SI_DX_B0)); settingsSave(); settingsRefreshRows(); break;
-    case SI_DX_ACT: cfg.dxShA ^= 1; settingsSave(); settingsRefreshRows(); break;
-    case SI_DX_EXP: cfg.dxShE ^= 1; settingsSave(); settingsRefreshRows(); break;
-    case SI_DX_SPC: cfg.dxShS ^= 1; settingsSave(); settingsRefreshRows(); break;
-    case SI_DX_UNU: cfg.dxShU ^= 1; settingsSave(); settingsRefreshRows(); break;
-    case SI_DX_ODX: cfg.dxShD ^= 1; settingsSave(); settingsRefreshRows(); break;
-    case SI_DX_OLC: cfg.dxShL ^= 1; settingsSave(); settingsRefreshRows(); break;
+    // ON -> OFF -> BLINK (shown, the callsign blinks) -> ON
+    case SI_DX_ACT: cfg.dxShA = dxNextMode(cfg.dxShA); settingsSave(); settingsRefreshRows(); break;
+    case SI_DX_EXP: cfg.dxShE = dxNextMode(cfg.dxShE); settingsSave(); settingsRefreshRows(); break;
+    case SI_DX_SPC: cfg.dxShS = dxNextMode(cfg.dxShS); settingsSave(); settingsRefreshRows(); break;
+    case SI_DX_UNU: cfg.dxShU = dxNextMode(cfg.dxShU); settingsSave(); settingsRefreshRows(); break;
+    case SI_DX_ODX: cfg.dxShD = dxNextMode(cfg.dxShD); settingsSave(); settingsRefreshRows(); break;
+    case SI_DX_OLC: cfg.dxShL = dxNextMode(cfg.dxShL); settingsSave(); settingsRefreshRows(); break;
     case SI_DX_RUS: cfg.dxRus ^= 1; settingsSave(); settingsRefreshRows(); break;
     case SI_DX_M0: case SI_DX_M1: case SI_DX_M2:
         cfg.dxModes ^= (uint8_t)(1u << (id - SI_DX_M0)); settingsSave(); settingsRefreshRows(); break;
@@ -4688,7 +4773,7 @@ static void settingsClose(bool applyNet)
     if (setRoot) lv_obj_del_async(setRoot);
     setRoot = nullptr;
     setPageBox = nullptr;                        // deleted together with setRoot
-    for (int i = 0; i < SI_COUNT; i++) { setRowVal[i] = nullptr; setRowName[i] = nullptr; }
+    for (int i = 0; i < SI_COUNT; i++) { setRowVal[i] = nullptr; setRowName[i] = nullptr; setTile[i] = nullptr; setTileLbl[i] = nullptr; }
     settingsOpen = false;
     if (setMenu == 2) dxcRestart = true;                          // the filters / the host may have changed
     if (touchIndev) lv_indev_enable(touchIndev, false);
@@ -4721,7 +4806,22 @@ static void settingsBackCb(lv_event_t *)
 
 static void settingsBuildPage();
 
-static int setPages() { return setMenu == 0 ? SET_PAGES : setMenu == 1 ? 2 : (SI_COUNT - SI_DX_HOST + SET_PER_PAGE - 1) / SET_PER_PAGE; }
+// The DX spots settings: page 3 holds the bands and the modes as tiles, the others are rows
+#define DX_PAGES     6
+#define DX_TILE_PAGE 2
+static void dxPageRows(int page, int &from, int &to)
+{
+    switch (page) {
+    case 0:  from = SI_DX_HOST; to = SI_DX_HIST + 1; break;
+    case 1:  from = SI_DX_ACT;  to = SI_DX_OLC + 1;  break;
+    case 2:  from = SI_DX_B0;   to = SI_DX_M2 + 1;   break;       // the tiles
+    case 3:  from = SI_DX_S0;   to = SI_DX_S5 + 1;   break;
+    case 4:  from = SI_DX_S6;   to = SI_DX_S9 + 1;   break;
+    default: from = SI_DX_FLT;  to = SI_COUNT;       break;       // the callsign filter (+ the Russian prefixes)
+    }
+}
+
+static int setPages() { return setMenu == 0 ? SET_PAGES : setMenu == 1 ? 2 : DX_PAGES; }
 
 static void settingsPrevCb(lv_event_t *)
 {
@@ -4737,11 +4837,42 @@ static void settingsPageCb(lv_event_t *)
     settingsBuildPage();
 }
 
+// The band and mode tiles: two sizes only (narrow, wide), 5 lines of tiles
+static void dxBuildTiles()
+{
+    static const char *const nm[SI_DX_M2 - SI_DX_B0 + 1] = { "<160M", "160M", "80M", "60M", "40M", "30M", "20M", "17M", "15M", "12M", "10M",
+                                                            "6M", "4M", "2M", "1.25M", "70CM", "33CM+", "CW", "SSB", "Digital" };
+    static const int8_t line[5][5] = { { 0, 1, 2, 3, 4 }, { 5, 6, 7, 8, 9 }, { 10, 11, 12, 13, 14 }, { 15, 16, -1, -1, -1 }, { 17, 18, 19, -1, -1 } };
+    const int wNarrow = 48, wWide = 64, gap = 4, pitch = SET_ROW_H + gap;
+    for (int r = 0; r < 5; r++) {
+        int x = 24;
+        for (int c = 0; c < 5 && line[r][c] >= 0; c++) {
+            const int idx = line[r][c], id = SI_DX_B0 + idx;
+            const bool wide = (idx == 0 || idx == 14 || idx == 15 || idx == 16 || idx == 19);
+            const int w = wide ? wWide : wNarrow;
+            lv_obj_t *t = lv_obj_create(setPageBox);
+            lv_obj_remove_style_all(t);
+            lv_obj_set_size(t, w, SET_ROW_H);
+            lv_obj_set_pos(t, x, SET_LIST_Y + r * pitch);
+            lv_obj_set_style_radius(t, 7, 0);
+            lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
+            lv_obj_clear_flag(t, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_add_flag(t, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_event_cb(t, settingRowCb, LV_EVENT_CLICKED, (void *)(intptr_t)id);
+            lv_obj_t *l = setLabel(t, FONT_UNIT, 0xFFFFFF, nm[idx]);
+            lv_obj_center(l);
+            setTile[id] = t;
+            setTileLbl[id] = l;
+            x += w + gap;
+        }
+    }
+}
+
 // Builds the current page of the menu: title "Settings (n/2)", its rows and the two buttons
 static void settingsBuildPage()
 {
     if (!setRoot) return;
-    for (int i = 0; i < SI_COUNT; i++) { setRowVal[i] = nullptr; setRowName[i] = nullptr; }
+    for (int i = 0; i < SI_COUNT; i++) { setRowVal[i] = nullptr; setRowName[i] = nullptr; setTile[i] = nullptr; setTileLbl[i] = nullptr; }
     if (setPageBox) lv_obj_del_async(setPageBox);    // the old page goes away after this event is handled
     setPageBox = lv_obj_create(setRoot);
     lv_obj_remove_style_all(setPageBox);
@@ -4763,12 +4894,14 @@ static void settingsBuildPage()
     lv_obj_clear_flag(list, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(list, 0, 0);
+    const bool tilePage = (setMenu == 2 && setPage == DX_TILE_PAGE);    // the bands and modes as tiles
     int rowFrom, rowTo;                                           // the rows of this page of the current menu
     if (setMenu == 0) { rowFrom = setPage * SET_PER_PAGE; rowTo = rowFrom + SET_PER_PAGE; if (rowTo > SI_VC_URL) rowTo = SI_VC_URL; }
-    else if (setMenu == 2) { rowFrom = SI_DX_HOST + setPage * SET_PER_PAGE; rowTo = rowFrom + SET_PER_PAGE; if (rowTo > SI_COUNT) rowTo = SI_COUNT; }
+    else if (setMenu == 2) dxPageRows(setPage, rowFrom, rowTo);
     else if (setPage == 0) { rowFrom = SI_VC_URL; rowTo = SI_VC_TOA + 1; }
     else                   { rowFrom = SI_VC_R0;  rowTo = SI_VC_R5 + 1; }
     for (int i = rowFrom; i < rowTo; i++) {
+        if (tilePage) break;                                           // the tiles are made below
         const bool rusRow = (i == SI_DX_RUS);                          // not in the list: it stands under the hint text of the filter
         lv_obj_t *row = lv_obj_create(rusRow ? setPageBox : list);
         lv_obj_remove_style_all(row);
@@ -4805,6 +4938,7 @@ static void settingsBuildPage()
             lv_obj_add_event_cb(hit, settingRowCb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         } else lv_obj_add_event_cb(row, settingRowCb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
+    if (tilePage) dxBuildTiles();
     settingsRefreshRows();
     if (setMenu == 0 && SI_DXC >= rowFrom && SI_DXC < rowTo) {     // the warning under the DX cluster row
         lv_obj_t *w = setLabel(setPageBox, FONT_UNIT, COL_ORANGE_CAPTION,
@@ -5585,12 +5719,13 @@ static bool ndxOdd(const NdxCall &nc, bool local)
 }
 
 // true = the spot is not listed. Every spot has one class (the first that fits): IOTA / SOTA ..., DX expedition, special, unusual, other DX, other local
-static bool dxNonDxHide(const DxSpot &sp)
+// The switch of the class of the spot: 0 = hidden, 1 = shown, 2 = shown and the callsign blinks
+static uint8_t dxClassMode(const DxSpot &sp)
 {
-    if (sp.flags & 2) return !cfg.dxShA;
+    if (sp.flags & 2) return cfg.dxShA;
     NdxCall nc;
     ndxSplit(sp.call, nc);
-    if ((sp.flags & 4) || ndxAnyMask(NONDX_DXPED, sizeof(NONDX_DXPED) / sizeof(NONDX_DXPED[0]), nc.op)) return !cfg.dxShE;   // the comment says DX expedition, or a rare place
+    if ((sp.flags & 4) || ndxAnyMask(NONDX_DXPED, sizeof(NONDX_DXPED) / sizeof(NONDX_DXPED[0]), nc.op)) return cfg.dxShE;   // the comment says DX expedition, or a rare place
     const uint32_t bit = 1u << sp.band;
     const bool onBand = (NONDX_BANDS & bit) != 0;
     bool local = false;                                              // a call of the local lists, on the listed bands, that is not an exception
@@ -5598,12 +5733,13 @@ static bool dxNonDxHide(const DxSpot &sp)
         local = ndxAny(NONDX_PREFIXES, sizeof(NONDX_PREFIXES) / sizeof(NONDX_PREFIXES[0]), nc.op);
         for (size_t i = 0; local && i < sizeof(NONDX_EXC) / sizeof(NONDX_EXC[0]); i++) if (ndxException(nc, NONDX_EXC[i])) local = false;
     }
-    if (ndxSpecial(nc, sp.flags, local)) return !cfg.dxShS;
-    if (ndxOdd(nc, local)) return !cfg.dxShU;
+    if (ndxSpecial(nc, sp.flags, local)) return cfg.dxShS;
+    if (ndxOdd(nc, local)) return cfg.dxShU;
     if (cfg.dxRus && nc.op[2] >= '1' && nc.op[2] <= '9' &&
-        ((nc.op[0] == 'R' && isalpha((unsigned char)nc.op[1])) || (nc.op[0] == 'U' && nc.op[1] >= 'A' && nc.op[1] <= 'I'))) return true;   // the common Russian calls R?1 .. R?9 and UA1 .. UI9 (area 0 stays)
-    return local ? !cfg.dxShL : !cfg.dxShD;
+        ((nc.op[0] == 'R' && isalpha((unsigned char)nc.op[1])) || (nc.op[0] == 'U' && nc.op[1] >= 'A' && nc.op[1] <= 'I'))) return 0;   // the common Russian calls R?1 .. R?9 and UA1 .. UI9 (area 0 stays)
+    return local ? cfg.dxShL : cfg.dxShD;
 }
+static bool dxNonDxHide(const DxSpot &sp) { return dxClassMode(sp) == 0; }
 
 static DxSpot dxPend[DX_KEEP];                 // the spots of the last answer (newest first), moved to the list when it is complete
 static int    dxNPend = 0;
@@ -5816,13 +5952,17 @@ static void dxcUiTick()
     if (dxPage > 0 && (uint32_t)(millis() - dxPageMs) > 30000UL) dxPage = 0;      // the history is left alone: back to the newest spots
     const int maxPage = np > 0 ? (np - 1) / 4 : 0;
     if (dxPage > maxPage) dxPage = maxPage;
-    char q[64] = "", c[64] = "", m[32] = "", k[128] = "", msg[120] = "";
+    static uint32_t blinkMs = 0;                                 // a spot of a BLINK class: the callsign is white for 1 s, orange for 1 s
+    static bool blinkPh = false;
+    if ((uint32_t)(millis() - blinkMs) >= 1000) { blinkMs = millis(); blinkPh = !blinkPh; }
+    char q[64] = "", c[96] = "", m[32] = "", k[128] = "", msg[120] = "";
     int shown = 0;
     for (int j = dxPage * 4; j < np && shown < 4; j++) {
         const DxSpot &sp = loc[pick[j]];
         const char *sep = shown ? "\n" : "";
         snprintf(q + strlen(q), sizeof(q) - strlen(q), "%s%.1f", sep, sp.khz);
-        snprintf(c + strlen(c), sizeof(c) - strlen(c), "%s%s", sep, sp.call);
+        if (blinkPh && dxClassMode(sp) == 2) snprintf(c + strlen(c), sizeof(c) - strlen(c), "%s#%06X %s#", sep, (unsigned)COL_HIGH, sp.call);
+        else                                 snprintf(c + strlen(c), sizeof(c) - strlen(c), "%s%s", sep, sp.call);
         snprintf(m + strlen(m), sizeof(m) - strlen(m), "%s%s", sep, sp.mode == 2 ? subShort[sp.sub > 9 ? 9 : sp.sub] : modeShort[sp.mode]);
         snprintf(k + strlen(k), sizeof(k) - strlen(k), "%s%s", sep, dxCountryOf(sp.call));
         shown++;
