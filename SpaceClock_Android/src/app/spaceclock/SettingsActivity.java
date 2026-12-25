@@ -207,7 +207,7 @@ public class SettingsActivity extends Activity implements SeekBar.OnSeekBarChang
         cShA = sw("IOTA/SOTA/etc. (IOTA, COTA, SOTA, POTA, LOTA, ILLW, TOTA, MOTA, ROTA, YOTA, JOTA, WWFF, FLORA, FAUNA in the comment)", Config.dxShA);
         cShE = sw("DX expeditions (DXPED or EXPEDITION in the comment)", Config.dxShE);
         cShS = sw("Special calls (look like a special event: a special prefix, a long call or suffix, the area digit 0 ...)", Config.dxShS);
-        cShU = sw("Unusual calls (a suffix of one letter, /MM /AM /LH ...)", Config.dxShU);
+        cShU = sw("Unusual calls (/MM /AM /LH, a rare prefix ...)", Config.dxShU);
         cShD = sw("Other DX calls", Config.dxShD);
         cShL = sw("Other local calls (the prefixes of nondx_stations.txt)", Config.dxShL);
         box.addView(label("Filter by call: only these callsigns, separated by spaces: SP9 = calls starting with SP9, =G1ABB = exactly this call, ? = one character, * = any text (G1A??, G1*); empty = all", 14, false));

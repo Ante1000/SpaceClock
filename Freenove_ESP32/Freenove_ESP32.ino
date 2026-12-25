@@ -261,7 +261,7 @@ struct Settings {
     uint8_t  dxShA;               // 1 = show the stations of an activity programme (IOTA, SOTA, POTA ... in the comment)
     uint8_t  dxShE;               // 1 = show DX expeditions (DXPED / EXPEDITION in the comment)
     uint8_t  dxShS;               // 1 = show calls that look like a special event station
-    uint8_t  dxShU;               // 1 = show other unusual calls (a suffix of one letter, /MM /AM /LH ...)
+    uint8_t  dxShU;               // 1 = show other unusual calls (/MM /AM /LH, a rare prefix ...)
     uint8_t  dxShD;               // 1 = show the other (ordinary) DX calls
     uint8_t  dxShL;               // 1 = show the other (ordinary) local calls (the prefixes of nondx_stations.h)
     uint8_t  dxRus;               // 1 = hide the common Russian calls R?1 .. R?9 and UA1 .. UI9 (RW9, UA3 ...; area 0 stays)
@@ -5876,7 +5876,7 @@ static bool ndxSpecial(const NdxCall &nc, uint8_t flags, bool local)
     return ndxAny(NONDX_SPECIAL, sizeof(NONDX_SPECIAL) / sizeof(NONDX_SPECIAL[0]), b);   // prefixes used for special events
 }
 
-// Other unusual calls (not a special event): a rare prefix (NONDX_UNUSUAL), a /MM /AM /LH /LGT mark, a suffix of one letter (a local call only: for DX it is normal), no letters at the end / no digit at all, or no prefix
+// Other unusual calls (not a special event): a rare prefix (NONDX_UNUSUAL), a /MM /AM /LH /LGT mark (a suffix of one letter is an ordinary call), no letters at the end / no digit at all, or no prefix
 static bool ndxOdd(const NdxCall &nc, bool local)
 {
     if (nc.mark) return true;
@@ -5886,7 +5886,7 @@ static bool ndxOdd(const NdxCall &nc, bool local)
     const int len = (int)strlen(b);
     int suf = 0;
     while (suf < len && isalpha((unsigned char)b[len - 1 - suf])) suf++;
-    if (suf == 0 || suf == len || (local && suf == 1)) return true;
+    if (suf == 0 || suf == len) return true;
     const int pre = len - suf - 1;
     return pre < 1 || !isdigit((unsigned char)b[len - suf - 1]);
 }

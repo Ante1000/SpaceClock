@@ -121,7 +121,7 @@ final class Nondx {
         return any(spec, b);                                          // prefixes used for special events
     }
 
-    /** Other unusual calls (not a special event): /MM /AM /LH /LGT, a suffix of one letter, no letters at the end / no digit at all, no prefix. */
+    /** Other unusual calls (not a special event): /MM /AM /LH /LGT (a suffix of one letter is an ordinary call), no letters at the end / no digit at all, no prefix. */
     /** A mask matches the start of the call: a letter or digit as it is, # = a digit, ? = a letter, @ = any letter or digit, [A-C0] = one of the listed characters. */
     private static boolean maskChar(char m, char c) {
         return m == '#' ? Character.isDigit(c) : m == '?' ? Character.isLetter(c) : m == '@' ? Character.isLetterOrDigit(c) : m == c;
@@ -154,7 +154,7 @@ final class Nondx {
         if (anyMask(unass, c.op)) return true;                        // a prefix that is not issued
         int len = b.length(), suf = 0;
         while (suf < len && Character.isLetter(b.charAt(len - 1 - suf))) suf++;
-        if (suf == 0 || suf == len || (local && suf == 1)) return true;
+        if (suf == 0 || suf == len) return true;
         int pre = len - suf - 1;
         return pre < 1 || !Character.isDigit(b.charAt(len - suf - 1));
     }
