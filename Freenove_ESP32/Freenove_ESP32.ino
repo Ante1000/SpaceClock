@@ -769,8 +769,8 @@ static double estimate_luf(const IonoReading *r, int doy, float sfi)
 
 static Preferences prefs;
 static int64_t drift   = 0;                     // last measured offset [ms]
-static float   driftAv = 0;                     // accumulated drift correction [ms/day]
-static time_t  lastSyncEpoch  = 0;                 // UTC time of the last NTP sync (kept in flash): reference for the drift per day
+static float   driftAv = 0;                     // accumulated drift correction [ms/day]: kept in RAM only, measured from the start (0 after a reset)
+static time_t  lastSyncEpoch  = 0;                 // UTC time of the last NTP sync (RAM only, 0 after a reset): reference for the drift per day
 
 // SNTP callback: remembers the server time and our monotonic clock at that moment
 static volatile bool    ntpSyncReceived   = false;
@@ -1018,8 +1018,6 @@ static bool syncTime(bool daily)
         nowEpoch = time(nullptr);
         if (nowEpoch > MIN_VALID_EPOCH) {
             lastSyncEpoch = nowEpoch;
-            Preferences pf;                     // own handle: the shared one may be open in another task
-            if (pf.begin("spaceclock", false)) { pf.putULong("lastSync", (uint32_t)lastSyncEpoch); pf.end(); }
         }
     }
     if (successfulMeasurements == 0) {
@@ -1038,8 +1036,6 @@ static bool syncTime(bool daily)
     if (daily && elapsedS >= 6LL * 3600 && elapsedS <= 60LL * 3600) {
         const float perDay = (float)drift * 86400.0f / (float)elapsedS;
         driftAv = driftAv + perDay / 2.0f;
-        Preferences pf;
-        if (pf.begin("spaceclock", false)) { pf.putFloat("driftAv", driftAv); pf.end(); }
         Serial.print("[NTP] offset ");
         Serial.print((long)drift);
         Serial.print(" ms after ");
@@ -6172,13 +6168,10 @@ void setup()
     setenv("TZ", TZ_LOCAL_STRING, 1);
     tzset();
 
-    // Stored daily drift estimate (flash)
-    prefs.begin("spaceclock", true);
-    driftAv = prefs.getFloat("driftAv", 0.0f);
-    lastSyncEpoch = (time_t)prefs.getULong("lastSync", 0);
-    prefs.end();
-    Serial.print("[RTC] driftAv from flash = ");
-    Serial.println(driftAv);
+    // The daily drift estimate is measured from the start (RAM only): after a reset it begins at 0
+    driftAv = 0.0f;
+    lastSyncEpoch = 0;
+    Serial.println("[RTC] driftAv = 0 (measured from the start, not stored)");
 
     sntp_set_time_sync_notification_cb(ntpSyncCallback);
 
