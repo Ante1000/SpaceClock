@@ -2635,9 +2635,7 @@ static void applyView()
     if (diagMode) setHidden(lblAlert, true);
     alertShown = (const char *)1;                    // forces updateAlert() to redraw
     midCovered = false;
-    bootStep("view: top mid");
     applyTopMid();
-    bootStep("view: colours");
 
     lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(diagMode ? COL_ORANGE_SCREEN : COL_SCREEN_BG), 0);
     lv_obj_set_style_bg_color(capsule, lv_color_hex(diagMode ? COL_ORANGE_BG : COL_CAP_BG), 0);
@@ -2657,7 +2655,6 @@ static void applyView()
     lv_obj_set_y(lblTimeCap2, diagMode ? 120 : 144);
     lv_obj_set_y(sepA, diagMode ? 62  : ZONE_STATS_Y1);
     lv_obj_set_y(sepB, diagMode ? 140 : SEP_B_Y);
-    bootStep("view: maxim");
     maximApply();                                     // the page of the bottom field
     lv_obj_invalidate(lv_scr_act());
 }
@@ -2864,10 +2861,8 @@ static void buildUi()
     lv_label_set_long_mode(lblStorm, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_align(lblStorm, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_add_flag(cardStorm, LV_OBJ_FLAG_HIDDEN);
-    bootStep("ui: storm");
 
     applyView();
-    bootStep("ui: view");
 }
 
 // ----------------------------------------------------------------------------
