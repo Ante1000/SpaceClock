@@ -441,6 +441,7 @@ static const lv_coord_t UI_H = 240;
 #define ZONE_ICON_Y0    142                     // gear (settings) / "?" (About): y 142 ... ZONE_BAR_Y, x < 46 / x >= 274
 #define ZONE_ICON_W      46
 #define SC_VERSION      "v1.1"
+#define X_CLOCK_POS     25                      // X position of the big clock (all three variants: -- placeholder, normal digits, SAN digits)
 #define SEP_B_Y         168                     // separator above the bottom bar
 
 // ----------------------------------------------------------------------------
@@ -2746,12 +2747,12 @@ static void buildUi()
     bootStep("ui: stats row");
 
     // ---- clock ----
-    lblTime = mkLabel(FONT_CLOCK, COL_VALUE, 20, 90, 300, LV_TEXT_ALIGN_CENTER, "--:--:--");   // shown until the RTC is set
+    lblTime = mkLabel(FONT_CLOCK, COL_VALUE, X_CLOCK_POS, 90, 300, LV_TEXT_ALIGN_CENTER, "--:--:--");   // shown until the RTC is set
     // normal digits: HH : MM : SS as separate labels in a row, so the gaps around the colons can be wider
     timeRow = lv_obj_create(lv_scr_act());
     lv_obj_remove_style_all(timeRow);
     lv_obj_set_size(timeRow, 300, 56);
-    lv_obj_set_pos(timeRow, 20, 90);
+    lv_obj_set_pos(timeRow, X_CLOCK_POS, 90);
     lv_obj_clear_flag(timeRow, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(timeRow, LV_OBJ_FLAG_CLICKABLE);
     lblHH = lv_label_create(timeRow);
@@ -2784,7 +2785,7 @@ static void buildUi()
     sanBox = lv_obj_create(lv_scr_act());            // SAN digits: same place as the normal digits
     lv_obj_remove_style_all(sanBox);
     lv_obj_set_size(sanBox, 300, SAN_H);
-    lv_obj_set_pos(sanBox, 20, 90 + 8);
+    lv_obj_set_pos(sanBox, X_CLOCK_POS, 90 + 8);
     lv_obj_clear_flag(sanBox, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(sanBox, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(sanBox, sanDrawCb, LV_EVENT_DRAW_MAIN, NULL);
