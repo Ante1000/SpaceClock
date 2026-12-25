@@ -18,5 +18,10 @@ public class Canvas {
   public void drawCircle(float x, float y, float r, Paint p) { setup(p); Shape s = new Ellipse2D.Float(x - r, y - r, 2 * r, 2 * r); if (p.style == Paint.Style.FILL) g.fill(s); else g.draw(s); }
   public void drawPath(Path pa, Paint p) { setup(p); if (p.style == Paint.Style.FILL) g.fill(pa.p); else g.draw(pa.p); }
   public void drawBitmap(Bitmap b, Rect src, RectF d, Paint p) { g.drawImage(b.img, (int) Math.round(d.left), (int) Math.round(d.top), (int) Math.round(d.right - d.left), (int) Math.round(d.bottom - d.top), null); }
+  public void drawBitmap(Bitmap b, float x, float y, Paint p) {
+    java.awt.image.BufferedImage s = b.img;
+    if (p != null && p.cf != null) { java.awt.image.BufferedImage t = new java.awt.image.BufferedImage(s.getWidth(), s.getHeight(), java.awt.image.BufferedImage.TYPE_INT_ARGB);
+      for (int j = 0; j < s.getHeight(); j++) for (int i = 0; i < s.getWidth(); i++) t.setRGB(i, j, (s.getRGB(i, j) & 0xFF000000) | (p.cf.color & 0xFFFFFF)); s = t; }
+    g.drawImage(s, Math.round(x), Math.round(y), null); }
   public void drawText(String s, float x, float y, Paint p) { setup(p); g.setFont(p.tf.font.deriveFont(p.size)); g.drawString(s, x, y); }
 }

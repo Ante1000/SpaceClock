@@ -1,0 +1,2 @@
+package android.graphics;
+public class PorterDuffColorFilter extends ColorFilter { public PorterDuffColorFilter(int c, PorterDuff.Mode m) { color = c; } }

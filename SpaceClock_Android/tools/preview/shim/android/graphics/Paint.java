@@ -2,7 +2,9 @@ package android.graphics;
 public class Paint {
   public enum Style { FILL, STROKE }
   public enum Cap { BUTT, ROUND }
-  public static final int ANTI_ALIAS_FLAG = 1;
+  public static final int ANTI_ALIAS_FLAG = 1, FILTER_BITMAP_FLAG = 2;
+  public ColorFilter cf;
+  public void setColorFilter(ColorFilter f) { cf = f; }
   public Typeface tf; public float size = 12; public int color = 0xFF000000; public int alpha = 255; public Style style = Style.FILL;
   public float stroke = 1; public Cap cap = Cap.BUTT; public boolean filter;
   public Paint(int flags) {}

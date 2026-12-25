@@ -51,11 +51,11 @@ final class Renderer {
 
     // ---- text: positions follow LVGL (label top-left, baseline = top + line_height - base_line) ----
     private static int lineH(int s) {
-        switch (s) { case 7: return 5; case 8: return 10; case 10: return 11; case 12: return 15; case 14: return 16;
+        switch (s) { case 7: return 5; case 8: return 10; case 10: return 11; case 12: return 15; case 13: return 15; case 14: return 16; case 15: return 17;
                      case 16: return 18; case 20: return 23; case 26: return 29; default: return 52; }
     }
     private static int baseL(int s) {
-        switch (s) { case 7: return 0; case 8: case 10: return 2; case 12: case 14: case 16: return 3; case 20: return 4; case 26: return 5; default: return 9; }
+        switch (s) { case 7: return 0; case 8: case 10: return 2; case 12: case 13: case 14: case 15: case 16: return 3; case 20: return 4; case 26: return 5; default: return 9; }
     }
 
     private float width(String s, int size) { p.setTextSize(size); return p.measureText(s); }
