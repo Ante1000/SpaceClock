@@ -418,6 +418,7 @@ static const lv_coord_t UI_H = 240;
 #define TOUCH_INVERT_Y 1
 #define TOUCH_DEBUG    0                        // 1 = print the touch position on Serial
 #define TOUCH_Y_REF    226                      // the line where the vertical touch error is 0 (the buttons at the bottom)
+#define TOUCH_Y_LOW    10.0f                    // the extra shift of the touch downwards in the lower part of the screen (y > 170)
 #define TOUCH_Y_K      0.086f                   // growth of the error (the touch lands too low) per pixel above that line (0 = no correction)
 
 #define BACKLIGHT_LEVEL 200                     // 0..255 (start value)
@@ -2063,7 +2064,11 @@ static bool readTouch(int *x, int *y)
     // The panel reports a position that is too LOW in the upper part of the screen (about 10 px around y = 110, 0 at the bottom, so the
     // touch area of a button lies above the button): reported = true + K * (REF - true), so the true position is (reported - K * REF) / (1 - K).
     // Tune K with TOUCH_DEBUG (0 = no correction).
-    uy = (int)(((float)uy - TOUCH_Y_K * (float)TOUCH_Y_REF) / (1.0f - TOUCH_Y_K) + 0.5f);
+    // In the lower part (the last rows of the menus, the buttons at the bottom) that correction is too strong: from y = 130 to 170 a shift
+    // of TOUCH_Y_LOW pixels downwards is added, so that the upper part stays as it is.
+    float lowK = ((float)uy - 130.0f) / 40.0f;
+    lowK = lowK < 0.0f ? 0.0f : lowK > 1.0f ? 1.0f : lowK;
+    uy = (int)(((float)uy - TOUCH_Y_K * (float)TOUCH_Y_REF) / (1.0f - TOUCH_Y_K) + lowK * TOUCH_Y_LOW + 0.5f);
     if (ux < 0) ux = 0;
     if (ux > UI_W - 1) ux = UI_W - 1;
     if (uy < 0) uy = 0;
