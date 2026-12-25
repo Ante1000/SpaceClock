@@ -636,7 +636,7 @@ static lv_disp_drv_t      disp_drv;
 static lv_color_t        *frame_buf = nullptr;
 
 static lv_obj_t *capsule, *sepA, *sepB;
-static uint32_t propLineCol = 0x28507D;          // the colour of the two thin lines of the clock (the propagation figure; the diagnostic mode has its own)
+static lv_obj_t *radioImg;                       // the small radio tower under the K index: its colour is the propagation figure
 static lv_obj_t *lblLufCap, *lblLuf, *lblMufCap, *lblMuf, *lblUnit, *lblUnit2, *lblAlert;
 static uint8_t statMode = 0;                       // indices row (long press): 0 all, 1 without SN, 2 without B, 3 without SN and B
 static lv_obj_t *statsRow, *lblKCap, *lblK, *lblSfiCap, *lblSfi, *lblSnCap, *lblSn, *lblBCap, *lblB, *lblXrCap, *lblXr;
@@ -2042,6 +2042,17 @@ static bool touchReadRegs(uint8_t reg, uint8_t *buf, int n)
 }
 #endif
 
+// Touch calibration of the vertical axis (settings: "Touch calibration"): the raw positions measured at three known lines
+static int   g_rawUy = 0;                        // the vertical position of the finger before any correction
+static bool  touchCalOk = false;
+static float touchCalR[3] = { 0, 0, 0 };
+static const int TOUCH_CAL_Y[3] = { 30, 120, 210 };
+static float touchCalApply(float r)              // piecewise linear through the three points (the end slopes go on outside)
+{
+    const int sg = (r < touchCalR[1]) ? 0 : 1;
+    return (float)TOUCH_CAL_Y[sg] + (r - touchCalR[sg]) * (float)(TOUCH_CAL_Y[sg + 1] - TOUCH_CAL_Y[sg]) / (touchCalR[sg + 1] - touchCalR[sg]);
+}
+
 static bool readTouch(int *x, int *y)
 {
     uint8_t r[5];
@@ -2061,14 +2072,17 @@ static bool readTouch(int *x, int *y)
     int uy = TOUCH_SWAP_XY ? rx : ry;
     if (TOUCH_INVERT_X) ux = (UI_W - 1) - ux;
     if (TOUCH_INVERT_Y) uy = (UI_H - 1) - uy;
-    // The panel reports a position that is too LOW in the upper part of the screen (about 10 px around y = 110, 0 at the bottom, so the
-    // touch area of a button lies above the button): reported = true + K * (REF - true), so the true position is (reported - K * REF) / (1 - K).
-    // Tune K with TOUCH_DEBUG (0 = no correction).
-    // In the lower part (the last rows of the menus, the buttons at the bottom) that correction is too strong: from y = 130 to 170 a shift
-    // of TOUCH_Y_LOW pixels downwards is added, so that the upper part stays as it is.
-    float lowK = ((float)uy - 130.0f) / 40.0f;
-    lowK = lowK < 0.0f ? 0.0f : lowK > 1.0f ? 1.0f : lowK;
-    uy = (int)(((float)uy - TOUCH_Y_K * (float)TOUCH_Y_REF) / (1.0f - TOUCH_Y_K) + lowK * TOUCH_Y_LOW + 0.5f);
+    g_rawUy = uy;
+    if (touchCalOk) {
+        uy = (int)(touchCalApply((float)uy) + 0.5f);              // measured with the calibration (settings)
+    } else {
+        // Until it is calibrated: a rough correction. The panel reports a position that is too LOW in the upper part of the screen (about
+        // 10 px around y = 110, 0 at the bottom): reported = true + K * (REF - true), so true = (reported - K * REF) / (1 - K); in the lower part
+        // a shift of TOUCH_Y_LOW pixels downwards is added from y = 130 to 170.
+        float lowK = ((float)uy - 130.0f) / 40.0f;
+        lowK = lowK < 0.0f ? 0.0f : lowK > 1.0f ? 1.0f : lowK;
+        uy = (int)(((float)uy - TOUCH_Y_K * (float)TOUCH_Y_REF) / (1.0f - TOUCH_Y_K) + lowK * TOUCH_Y_LOW + 0.5f);
+    }
     if (ux < 0) ux = 0;
     if (ux > UI_W - 1) ux = UI_W - 1;
     if (uy < 0) uy = 0;
@@ -2625,8 +2639,9 @@ static void applyView()
     lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(diagMode ? COL_ORANGE_SCREEN : COL_SCREEN_BG), 0);
     lv_obj_set_style_bg_color(capsule, lv_color_hex(diagMode ? COL_ORANGE_BG : COL_CAP_BG), 0);
     lv_obj_set_style_border_color(capsule, lv_color_hex(diagMode ? COL_ORANGE_BORDER : COL_CAP_BORDER), 0);
-    lv_obj_set_style_bg_color(sepA, lv_color_hex(diagMode ? COL_ORANGE_LINE : propLineCol), 0);
-    lv_obj_set_style_bg_color(sepB, lv_color_hex(diagMode ? COL_ORANGE_LINE : propLineCol), 0);
+    lv_obj_set_style_bg_color(sepA, lv_color_hex(diagMode ? COL_ORANGE_LINE : COL_CAP_LINE), 0);
+    lv_obj_set_style_bg_color(sepB, lv_color_hex(diagMode ? COL_ORANGE_LINE : COL_CAP_LINE), 0);
+    setHidden(radioImg, diagMode);
     const uint32_t cap = diagMode ? COL_ORANGE_CAPTION : COL_CLOCK_CAPTION;
     lv_obj_set_style_text_color(lblTimeCap,  lv_color_hex(cap), 0);
     lv_obj_set_style_text_color(lblTimeCap2, lv_color_hex(cap), 0);
@@ -2676,6 +2691,19 @@ static void buildUi()
 
     sepA = mkSep();
     sepB = mkSep();
+    static lv_img_dsc_t radioDsc;                                    // the radio tower under the line, below the K index
+    radioDsc.header.cf = LV_IMG_CF_ALPHA_8BIT;
+    radioDsc.header.always_zero = 0;
+    radioDsc.header.w = SC_RADIO_W;
+    radioDsc.header.h = SC_RADIO_H;
+    radioDsc.data_size = sizeof(sc_radio_map);
+    radioDsc.data = sc_radio_map;
+    radioImg = lv_img_create(lv_scr_act());
+    lv_img_set_src(radioImg, &radioDsc);
+    lv_obj_set_pos(radioImg, STATS_X0 + 2, ZONE_STATS_Y1 + 4);
+    lv_obj_clear_flag(radioImg, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_img_recolor(radioImg, lv_color_hex(0x4A6A8F), 0);
+    lv_obj_set_style_img_recolor_opa(radioImg, LV_OPA_COVER, 0);
     bootStep("ui: capsule");
 
     // ---- top row: LUF - MUF  MHz ----
@@ -3072,11 +3100,8 @@ static uint32_t propColor(float s)
 static void propLineUpdate(int k, int sfi, const char *xr, int month)
 {
     float sc;
-    propLineCol = propScore(k, sfi, xr, month, &sc) ? propColor(sc) : (uint32_t)COL_CAP_LINE;
-    if (!diagMode && sepA && sepB) {
-        lv_obj_set_style_bg_color(sepA, lv_color_hex(propLineCol), 0);
-        lv_obj_set_style_bg_color(sepB, lv_color_hex(propLineCol), 0);
-    }
+    const uint32_t col = propScore(k, sfi, xr, month, &sc) ? propColor(sc) : 0x4A6A8F;      // no data: a calm blue-grey
+    if (radioImg) lv_obj_set_style_img_recolor(radioImg, lv_color_hex(col), 0);
 }
 
 static void setStat(lv_obj_t *lbl, const char *text, bool high, uint32_t highCol = COL_HIGH)
@@ -3978,6 +4003,11 @@ static void settingsLoad()
     cfg.dxShL   = prefs.isKey("dxShL") ? prefs.getUChar("dxShL", 1) : (uint8_t)(prefs.getUChar("dxNonDx", 0) ? 0 : 1);   // the old "exclude non-DX" = local ordinary calls off
     cfg.dxShA   = prefs.getUChar("dxShA", 1);
     cfg.dxRus   = prefs.getUChar("dxRus", 0);
+    touchCalOk = prefs.isKey("tcal0") && prefs.isKey("tcal1") && prefs.isKey("tcal2");            // the touch calibration
+    if (touchCalOk) {
+        touchCalR[0] = prefs.getFloat("tcal0", 0); touchCalR[1] = prefs.getFloat("tcal1", 0); touchCalR[2] = prefs.getFloat("tcal2", 0);
+        if (touchCalR[1] - touchCalR[0] < 30.0f || touchCalR[2] - touchCalR[1] < 30.0f) touchCalOk = false;
+    }
     cfg.dxShE   = prefs.getUChar("dxShE", 1);
     cfg.dxShS   = prefs.getUChar("dxShS", 1);
     cfg.dxShU   = prefs.getUChar("dxShU", 1);
@@ -4104,12 +4134,12 @@ static void settingsSave()
 #define SET_ROW_H        26
 #define DX_HIT_W         44                      // DX spots settings: the touch area of a row (px from its right edge; the cluster host row reacts over its whole width)
 #define SET_PER_PAGE      6                      // rows per page
-#define SET_PAGES         3                      // main menu: 13 rows = 3 pages; the VOACAP menu has 2 (see setPages())
+#define SET_PAGES         3                      // main menu: 14 rows = 3 pages; the VOACAP menu has 2 (see setPages())
 
 // Main menu: SI_SSID ... SI_STORM (2 pages). VOACAP menu: SI_VC_URL ... SI_VC_TOA (page 1) and the 6 regions (page 2).
 static void dxHistTrim();
 static void dxClear();                                       // (defined with the DX spots list)
-enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_ST2, SI_ON, SI_OFF, SI_ES, SI_STORM, SI_DXC,
+enum SettingId { SI_SSID, SI_PASS, SI_BRIGHT, SI_LAT, SI_LON, SI_TZ, SI_ST1, SI_ST2, SI_ON, SI_OFF, SI_ES, SI_STORM, SI_TCAL, SI_DXC,
                  SI_VC_URL, SI_VC_POW, SI_VC_MODE, SI_VC_TOA, SI_VC_R0, SI_VC_R1, SI_VC_R2, SI_VC_R3, SI_VC_R4, SI_VC_R5,
                  SI_DX_HOST, SI_DX_PORT, SI_DX_CALL, SI_DX_INT, SI_DX_AGE, SI_DX_HIST, SI_DX_ACT, SI_DX_EXP, SI_DX_SPC, SI_DX_UNU, SI_DX_ODX, SI_DX_OLC,
                  SI_DX_B0, SI_DX_B1, SI_DX_B2, SI_DX_B3, SI_DX_B4, SI_DX_B5, SI_DX_B6, SI_DX_B7, SI_DX_B8, SI_DX_B9, SI_DX_B10,
@@ -4122,7 +4152,7 @@ static const char *const dxBandName[DX_BANDS] = { "<160 m", "160 m", "80 m", "60
 static const char *const dxModeName[3] = { "CW", "SSB", "Digital" };
 static const char *const settingName[SI_COUNT] = {
     "WiFi SSID", "WiFi password", "Background brightness", "QTH latitude", "QTH longitude", "Local time zone",
-    "Ionosonde", "Backup ionosonde", "Screen / data ON from", "Screen OFF from", "E sporadic alert", "Storm alert", "DX spots page",
+    "Ionosonde", "Backup ionosonde", "Screen / data ON from", "Screen OFF from", "E sporadic alert", "Storm alert", "Touch calibration", "DX spots page",
     "Server", "Power", "Emission", "Min. take-off angle", "", "", "", "", "", "",
     "Cluster host", "Port", "Your callsign", "Update every", "Max. spot age", "History pages", "Show IOTA/SOTA/etc.", "Show DX expeditions", "Show special calls", "Show unusual calls", "Show other DX", "Show other local",
     "Band <160 m", "Band 160 m", "Band 80 m", "Band 60 m", "Band 40 m", "Band 30 m", "Band 20 m", "Band 17 m", "Band 15 m", "Band 12 m", "Band 10 m",
@@ -4181,6 +4211,7 @@ static void settingValueText(int id, char *out, size_t n)
     case SI_ES:     snprintf(out, n, "%s", cfg.esNA ? "North America" : "Europe"); break;
     case SI_STORM:  snprintf(out, n, "%s", cfg.stormOn ? "ON" : "OFF"); break;
     case SI_DXC:    snprintf(out, n, "%s", cfg.dxcOn ? "ON" : "OFF"); break;
+    case SI_TCAL:   snprintf(out, n, "%s", touchCalOk ? "calibrated" : "default"); break;
     case SI_VC_URL: {
         const char *u = cfg.vcUrl;
         if (!u[0]) { snprintf(out, n, "(not set)"); break; }
@@ -4307,6 +4338,87 @@ static lv_obj_t *setButton(lv_obj_t *parent, const char *text, lv_coord_t x, lv_
     lv_obj_center(l);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)userData);
     return b;
+}
+
+// ---- touch calibration: three crosses; the raw position of every tap gives the correction of the vertical axis ----
+static lv_obj_t *tcalRoot = nullptr, *tcalCross = nullptr, *tcalMsg = nullptr;
+static int       tcalStep = 0;
+static float     tcalRaw[3];
+#define TCAL_X 60                                // the crosses stand on this vertical line
+
+static void tcalShow()
+{
+    char t[80];
+    snprintf(t, sizeof(t), "Touch the centre of\nthe cross (%d/3)", tcalStep + 1);
+    lv_label_set_text(tcalMsg, t);
+    lv_obj_set_pos(tcalCross, TCAL_X - 11, TOUCH_CAL_Y[tcalStep] - 11);
+}
+
+static void tcalClose()
+{
+    if (tcalRoot) lv_obj_del_async(tcalRoot);
+    tcalRoot = nullptr;
+    settingsRefreshRows();
+}
+
+static void tcalPressCb(lv_event_t *)
+{
+    if (tcalStep >= 3) return;
+    tcalRaw[tcalStep++] = (float)g_rawUy;                         // the position before any correction
+    if (tcalStep < 3) { tcalShow(); return; }
+    if (tcalRaw[1] - tcalRaw[0] >= 30.0f && tcalRaw[2] - tcalRaw[1] >= 30.0f) {
+        for (int i = 0; i < 3; i++) touchCalR[i] = tcalRaw[i];
+        touchCalOk = true;
+        prefs.begin("spaceclock", false);
+        prefs.putFloat("tcal0", tcalRaw[0]); prefs.putFloat("tcal1", tcalRaw[1]); prefs.putFloat("tcal2", tcalRaw[2]);
+        prefs.end();
+        Serial.printf("[TOUCH] calibrated: raw %.0f %.0f %.0f\n", tcalRaw[0], tcalRaw[1], tcalRaw[2]);
+    }
+    tcalClose();                                                  // (taps that were too close together are dropped)
+}
+
+static void tcalCancelCb(lv_event_t *) { tcalClose(); }
+
+static void tcalResetCb(lv_event_t *)                              // back to the rough default correction
+{
+    touchCalOk = false;
+    prefs.begin("spaceclock", false);
+    prefs.remove("tcal0"); prefs.remove("tcal1"); prefs.remove("tcal2");
+    prefs.end();
+    tcalClose();
+}
+
+static void touchCalOpen()
+{
+    if (tcalRoot) return;
+    tcalRoot = lv_obj_create(lv_scr_act());
+    lv_obj_remove_style_all(tcalRoot);
+    lv_obj_set_size(tcalRoot, UI_W, UI_H);
+    lv_obj_set_pos(tcalRoot, 0, 0);
+    lv_obj_set_style_bg_opa(tcalRoot, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(tcalRoot, lv_color_hex(0x000000), 0);
+    lv_obj_clear_flag(tcalRoot, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(tcalRoot, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(tcalRoot, tcalPressCb, LV_EVENT_PRESSED, nullptr);
+    tcalMsg = setLabel(tcalRoot, FONT_UNIT, 0xFFFFFF, "");
+    lv_obj_set_pos(tcalMsg, 120, 100);
+    tcalCross = lv_obj_create(tcalRoot);                           // a cross of two bars, 23 x 23 px, 3 px thick
+    lv_obj_remove_style_all(tcalCross);
+    lv_obj_set_size(tcalCross, 23, 23);
+    lv_obj_clear_flag(tcalCross, LV_OBJ_FLAG_CLICKABLE);
+    for (int k = 0; k < 2; k++) {
+        lv_obj_t *bar = lv_obj_create(tcalCross);
+        lv_obj_remove_style_all(bar);
+        lv_obj_set_size(bar, k ? 3 : 23, k ? 23 : 3);
+        lv_obj_set_pos(bar, k ? 10 : 0, k ? 0 : 10);
+        lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(bar, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_clear_flag(bar, LV_OBJ_FLAG_CLICKABLE);
+    }
+    setButton(tcalRoot, "Cancel", 220, 10, 90, 32, tcalCancelCb, 0);
+    setButton(tcalRoot, "Reset", 220, 52, 90, 32, tcalResetCb, 0);
+    tcalStep = 0;
+    tcalShow();
 }
 
 // An invisible clickable strip (it only widens the touch area of a button)
@@ -4770,6 +4882,7 @@ static void settingActivate(int id)
     case SI_TZ: case SI_ST1: case SI_ST2: case SI_ON: case SI_OFF: case SI_VC_MODE: openPicker(id); break;
     case SI_ES:    cfg.esNA = cfg.esNA ? 0 : 1;       settingsChanged |= CH_ES;    settingsSave(); settingsRefreshRows(); break;
     case SI_STORM: cfg.stormOn = cfg.stormOn ? 0 : 1; settingsChanged |= CH_STORM; settingsSave(); settingsRefreshRows(); break;
+    case SI_TCAL:  touchCalOpen(); break;
     case SI_DXC:   cfg.dxcOn = cfg.dxcOn ? 0 : 1;     settingsChanged |= CH_DXC; settingsSave(); settingsRefreshRows();
                    if (!cfg.dxcOn && bottomPage == 2) { bottomPage = 0; maximApply(); }    // the page is gone from the loop
                    break;

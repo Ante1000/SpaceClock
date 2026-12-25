@@ -23,7 +23,7 @@ One screen, everything inside one big rounded capsule:
   Green = excellent propagation: SFI / SN above a limit that follows the 11-year solar cycle (x0.8 in Nov-Feb).
   For an X-class flare only the reading is shown, without the `X` caption
 * **middle:** big clock (UTC or local time, normal or SAN digits)
-  The two thin lines above and below the clock show a **propagation figure** from the SFI, K index and X-ray class: red = bad, yellow = medium, green = excellent (blended smoothly; a flare lowers it).
+  The small **radio tower** under the K index shows a **propagation figure** from the SFI, K index and X-ray class by its colour: red = bad, yellow = medium, green = excellent (blended smoothly; a flare lowers it).
 * **bottom bar:** NCDXF beacon band, the beacon that transmits right now, its band frequency and QTH
 * **storm warning:** `APR. STORM X!` / `STORM X!` shown for 4 s every 10 s in the bottom field instead of the beacon info (the clock and the indices stay visible) when thunderstorms are detected (Open-Meteo), blue pulse on the RGB LED
 * **diagnostic mode** (dark orange): CAPE / lifted index, chip temperature, RTC drift and correction, brightness
@@ -105,6 +105,7 @@ everything is stored in flash and survives a restart. Leaving the menu repeats t
 | Screen / data ON from, Screen OFF from | local hours (default 07:00 and 01:00): data are downloaded from the ON hour to midnight, the screen is dark from the OFF hour to the ON hour |
 | E sporadic alert | Europe (`EsEU`) or North America |
 | Storm alert | ON / OFF (OFF switches off the storm mode and warnings; the weather is still downloaded from the same request) |
+| Touch calibration | tap three crosses (left edge, at the top, middle and bottom): the position of every tap corrects the vertical axis of the touch panel, which reports the upper part a little too low. Stored in flash; `Reset` goes back to the rough default correction |
 | DX spots page | ON / OFF: adds the DX spots page (the 4 newest spots) to the loop of the bottom field. While the DX spots page is shown (and for 5 minutes after you leave it) the WiFi stays connected and the cluster is read over telnet; after that the WiFi is switched off and used only in the usual short sessions, until you open the page again; a warning is shown under the row |
 
 In every settings menu the buttons are: first page `OK` + `next >`, pages between `< prev` + `next >`, last page `< prev` + `OK`.
