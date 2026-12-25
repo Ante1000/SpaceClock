@@ -2642,7 +2642,7 @@ static void applyView()
     lv_obj_set_style_border_color(capsule, lv_color_hex(diagMode ? COL_ORANGE_BORDER : COL_CAP_BORDER), 0);
     lv_obj_set_style_bg_color(sepA, lv_color_hex(diagMode ? COL_ORANGE_LINE : COL_CAP_LINE), 0);
     lv_obj_set_style_bg_color(sepB, lv_color_hex(diagMode ? COL_ORANGE_LINE : COL_CAP_LINE), 0);
-    setHidden(radioImg, diagMode || !radioData);
+    if (radioImg) setHidden(radioImg, diagMode || !radioData);      // (null while the UI is still being built)
     const uint32_t cap = diagMode ? COL_ORANGE_CAPTION : COL_CLOCK_CAPTION;
     lv_obj_set_style_text_color(lblTimeCap,  lv_color_hex(cap), 0);
     lv_obj_set_style_text_color(lblTimeCap2, lv_color_hex(cap), 0);
