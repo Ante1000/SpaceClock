@@ -689,6 +689,9 @@ static lv_indev_drv_t indev_drv;
 static lv_indev_t    *touchIndev = nullptr;
 static void settingsForceClose();               // defined below
 static bool      nightDimOn = false;            // the sun is below the horizon at the QTH: the brightness is lowered by 20 % (set by updateBacklight())
+static bool      wakeActive = false;            // the night-off display was switched on by a touch
+static uint32_t  wakeUntilMs = 0;               // ... and goes dark again at this millis() (15 s after the last touch)
+#define WAKE_MS 15000UL
 static int       backlightApplied = -1;         // last value written to the backlight (-1: unknown)
 static int       backlightLevel = BACKLIGHT_LEVEL;   // changed in the diagnostic mode
 static int       lastAdjMs = 0;                 // last correction passed to adjtime() [ms per 10 min]
@@ -5285,6 +5288,16 @@ static void handleTouch()
     if (down) { g_tx = x; g_ty = y; }
     touchHeld = down;
 
+    if (down) {                                     // a touch wakes the night-off display (it goes dark 15 s after the last touch)
+        if (wakeActive) wakeUntilMs = nowMs + WAKE_MS;
+        else if (backlightApplied == 0) {
+            wakeActive = true;
+            wakeUntilMs = nowMs + WAKE_MS;
+            backlightApplied = -1;                  // re-evaluated at once
+            touchIgnore = true;                     // this touch only wakes the screen, it does nothing else
+        }
+    }
+
     if (settingsOpen) {                             // the menu is handled by LVGL; here only the idle timeout
         if (down) lastTouchMs = nowMs;
         wasDown = down;
@@ -6201,6 +6214,10 @@ static void updateBacklight()
         struct tm lt;
         localtime_r(&now, &lt);
         if (lt.tm_hour >= DISPLAY_OFF_HOUR_FROM && lt.tm_hour < DOWNLOAD_HOUR_FROM) want = 0;
+    }
+    if (wakeActive) {                                                  // a touch switched the night-off display on: 15 s after the last touch
+        if ((int32_t)(nowMs - wakeUntilMs) < 0) { if (want == 0) want = backlightLevel; }
+        else wakeActive = false;
     }
     nightDimOn = false;
     if (want > 0 && timeIsValid(now) && solarZenithRad(qthLat, qthLong, now) > 1.4208f) {   // the sun is below the horizon (zenith > 90.83 deg) at the QTH:
