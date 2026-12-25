@@ -2701,7 +2701,7 @@ static void buildUi()
     radioDsc.data = sc_radio_map;
     radioImg = lv_img_create(lv_scr_act());
     lv_img_set_src(radioImg, &radioDsc);
-    lv_obj_set_pos(radioImg, STATS_X0 + 2, ZONE_STATS_Y1 + 4);
+    lv_obj_set_pos(radioImg, STATS_X0, ZONE_STATS_Y1 + 4);
     lv_obj_clear_flag(radioImg, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_img_recolor(radioImg, lv_color_hex(0x4A6A8F), 0);
     lv_obj_set_style_img_recolor_opa(radioImg, LV_OPA_COVER, 0);
@@ -2747,12 +2747,12 @@ static void buildUi()
     bootStep("ui: stats row");
 
     // ---- clock ----
-    lblTime = mkLabel(FONT_CLOCK, COL_VALUE, 15, 90, 300, LV_TEXT_ALIGN_CENTER, "--:--:--");   // shown until the RTC is set
+    lblTime = mkLabel(FONT_CLOCK, COL_VALUE, 20, 90, 300, LV_TEXT_ALIGN_CENTER, "--:--:--");   // shown until the RTC is set
     // normal digits: HH : MM : SS as separate labels in a row, so the gaps around the colons can be wider
     timeRow = lv_obj_create(lv_scr_act());
     lv_obj_remove_style_all(timeRow);
     lv_obj_set_size(timeRow, 300, 56);
-    lv_obj_set_pos(timeRow, 15, 90);
+    lv_obj_set_pos(timeRow, 20, 90);
     lv_obj_clear_flag(timeRow, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(timeRow, LV_OBJ_FLAG_CLICKABLE);
     lblHH = lv_label_create(timeRow);
@@ -2785,7 +2785,7 @@ static void buildUi()
     sanBox = lv_obj_create(lv_scr_act());            // SAN digits: same place as the normal digits
     lv_obj_remove_style_all(sanBox);
     lv_obj_set_size(sanBox, 300, SAN_H);
-    lv_obj_set_pos(sanBox, 15, 90 + 8);
+    lv_obj_set_pos(sanBox, 20, 90 + 8);
     lv_obj_clear_flag(sanBox, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(sanBox, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(sanBox, sanDrawCb, LV_EVENT_DRAW_MAIN, NULL);
