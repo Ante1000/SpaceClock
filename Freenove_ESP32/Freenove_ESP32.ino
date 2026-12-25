@@ -636,6 +636,7 @@ static lv_disp_drv_t      disp_drv;
 static lv_color_t        *frame_buf = nullptr;
 
 static lv_obj_t *capsule, *sepA, *sepB;
+static bool       radioData = false;             // false: no data, the tower is not shown
 static lv_obj_t *radioImg;                       // the small radio tower under the K index: its colour is the propagation figure
 static lv_obj_t *lblLufCap, *lblLuf, *lblMufCap, *lblMuf, *lblUnit, *lblUnit2, *lblAlert;
 static uint8_t statMode = 0;                       // indices row (long press): 0 all, 1 without SN, 2 without B, 3 without SN and B
@@ -2641,7 +2642,7 @@ static void applyView()
     lv_obj_set_style_border_color(capsule, lv_color_hex(diagMode ? COL_ORANGE_BORDER : COL_CAP_BORDER), 0);
     lv_obj_set_style_bg_color(sepA, lv_color_hex(diagMode ? COL_ORANGE_LINE : COL_CAP_LINE), 0);
     lv_obj_set_style_bg_color(sepB, lv_color_hex(diagMode ? COL_ORANGE_LINE : COL_CAP_LINE), 0);
-    setHidden(radioImg, diagMode);
+    setHidden(radioImg, diagMode || !radioData);
     const uint32_t cap = diagMode ? COL_ORANGE_CAPTION : COL_CLOCK_CAPTION;
     lv_obj_set_style_text_color(lblTimeCap,  lv_color_hex(cap), 0);
     lv_obj_set_style_text_color(lblTimeCap2, lv_color_hex(cap), 0);
@@ -2704,6 +2705,7 @@ static void buildUi()
     lv_obj_clear_flag(radioImg, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_img_recolor(radioImg, lv_color_hex(0x4A6A8F), 0);
     lv_obj_set_style_img_recolor_opa(radioImg, LV_OPA_COVER, 0);
+    lv_obj_add_flag(radioImg, LV_OBJ_FLAG_HIDDEN);                  // shown when there are data
     bootStep("ui: capsule");
 
     // ---- top row: LUF - MUF  MHz ----
@@ -3100,8 +3102,11 @@ static uint32_t propColor(float s)
 static void propLineUpdate(int k, int sfi, const char *xr, int month)
 {
     float sc;
-    const uint32_t col = propScore(k, sfi, xr, month, &sc) ? propColor(sc) : 0x4A6A8F;      // no data: a calm blue-grey
-    if (radioImg) lv_obj_set_style_img_recolor(radioImg, lv_color_hex(col), 0);
+    radioData = propScore(k, sfi, xr, month, &sc);                  // no data: the tower is not shown at all
+    if (radioImg) {
+        if (radioData) lv_obj_set_style_img_recolor(radioImg, lv_color_hex(propColor(sc)), 0);
+        setHidden(radioImg, diagMode || !radioData);
+    }
 }
 
 static void setStat(lv_obj_t *lbl, const char *text, bool high, uint32_t highCol = COL_HIGH)
@@ -5091,7 +5096,7 @@ static void settingsBuildPage()
     if (setMenu == 2 && SI_DX_FLT >= rowFrom && SI_DX_FLT < rowTo) {   // how to write the filter (below its row)
         lv_obj_t *w = setLabel(setPageBox, FONT_UNIT, COL_ORANGE_CAPTION,
           "SP9 = calls starting with SP9\n=G8ABC = exactly this call\n? = one character, * = any text\nSeveral callsigns wanted:\nSP9 =G8ABC FC* \n(up to 39 characters)");
-        lv_obj_set_pos(w, 24, SET_LIST_Y + (SI_DX_FLT - rowFrom + 1) * SET_ROW_H + 7);   // 3 px higher: farther from the Russian calls row
+        lv_obj_set_pos(w, 24, SET_LIST_Y + (SI_DX_FLT - rowFrom + 1) * SET_ROW_H + 5);   // 5 px higher than the first version: farther from the Russian calls row
     }
 
     // buttons: the first page "OK" + "next page >", the pages between "< prev" + "next page >", the last page "< prev" + "OK";
